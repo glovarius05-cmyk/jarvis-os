@@ -17,6 +17,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 import json
 import re
+import time
 from typing import Any
 
 import httpx
@@ -137,6 +138,23 @@ async def _execute_composio_action(
 
     def _is_definitive_tool_error(msg: str) -> bool:
         low = msg.lower()
+        # Fast-fail definitively on authentication or authorization errors
+        if any(
+            tok in low
+            for tok in (
+                "invalid api key",
+                "invalid key",
+                "invalid x-api-key",
+                "missing api key",
+                "invalid consumer key",
+                "bearer token rejected",
+                "unauthorized",
+                "authorization required",
+                "apikey_invalidapikey",
+                "invalidapikey",
+            )
+        ):
+            return True
         if any(
             tok in low
             for tok in (
@@ -146,11 +164,6 @@ async def _execute_composio_action(
                 "does not exist",
                 "no such tool",
                 "use direct",
-                "invalid api key",
-                "invalid key",
-                "invalid x-api-key",
-                "missing api key",
-                "invalid consumer key",
             )
         ):
             return False
@@ -161,6 +174,7 @@ async def _execute_composio_action(
                 "permission",
                 "scope",
                 "403",
+                "401",
                 "400",
                 "404",
                 "forbidden",
@@ -227,6 +241,12 @@ async def _execute_composio_action(
             for h_idx, headers in enumerate(headers_variants):
                 try:
                     res = await client.post("https://connect.composio.dev/mcp", headers=headers, json=rpc_payload)
+                    if res.status_code in {401, 403}:
+                        return {
+                            "success": False,
+                            "error": f"Ошибка авторизации Composio (HTTP {res.status_code}): {res.text[:200]}",
+                            "status_code": res.status_code,
+                        }
                     if res.status_code == 200:
                         mcp_headers_idx = h_idx
                         ok, resp_val, err_str, is_def = _extract_mcp_result(res)
@@ -248,6 +268,12 @@ async def _execute_composio_action(
                     for headers in headers_variants:
                         try:
                             res = await client.post(url, headers=headers, json=payload)
+                            if res.status_code in {401, 403}:
+                                return {
+                                    "success": False,
+                                    "error": f"Ошибка авторизации Composio (HTTP {res.status_code}): {res.text[:200]}",
+                                    "status_code": res.status_code,
+                                }
                             if res.status_code in {200, 201}:
                                 data = res.json()
                                 if isinstance(data, dict):
@@ -314,6 +340,12 @@ async def _execute_composio_action(
             for headers in ordered_headers:
                 try:
                     res = await client.post("https://connect.composio.dev/mcp", headers=headers, json=rpc_payload)
+                    if res.status_code in {401, 403}:
+                        return {
+                            "success": False,
+                            "error": f"Ошибка авторизации Composio (HTTP {res.status_code}): {res.text[:200]}",
+                            "status_code": res.status_code,
+                        }
                     if res.status_code == 200:
                         ok, resp_val, err_str, is_def = _extract_mcp_result(res)
                         if ok:
@@ -333,9 +365,25 @@ async def _execute_composio_action(
     return {"success": False, "error": err}
 
 
-async def _get_connected_apps(ctx, api_key: str, *, discover_gmail_profile: bool = True) -> dict[str, dict[str, Any]]:
-    """Gather all connected accounts from settings, REST API, and MCP."""
+_CONNECTED_APPS_CACHE: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
+_CONNECTED_APPS_CACHE_TTL = 60.0
+
+
+async def _get_connected_apps(
+    ctx,
+    api_key: str,
+    *,
+    discover_gmail_profile: bool = True,
+    force_refresh: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """Gather all connected accounts from settings, REST API, and MCP with in-memory TTL caching."""
+    if not force_refresh and api_key in _CONNECTED_APPS_CACHE:
+        cached_ts, cached_accs = _CONNECTED_APPS_CACHE[api_key]
+        if (time.time() - cached_ts) < _CONNECTED_APPS_CACHE_TTL:
+            return dict(cached_accs)
+
     accounts: dict[str, dict[str, Any]] = {}
+    auth_failed = False
 
     # 1. Check locally confirmed / persisted connections in settings
     settings = ctx.services.get("settings")
@@ -362,22 +410,22 @@ async def _get_connected_apps(ctx, api_key: str, *, discover_gmail_profile: bool
     if not api_key.startswith("ck"):
         rest_urls = [
             f"{COMPOSIO_API_BASE}/connected_accounts?account_type=ALL",
-            f"{COMPOSIO_API_BASE}/connected_accounts",
-            f"{COMPOSIO_API_BASE}/connected_accounts?user_ids=default",
             "https://backend.composio.dev/api/v3/connected_accounts?account_type=ALL",
-            "https://backend.composio.dev/api/v3/connected_accounts",
-            "https://backend.composio.dev/api/v3/connected_accounts?user_ids=default",
         ]
         headers_variants = [
             {"x-api-key": api_key, "Accept": "application/json"},
-            {"x-consumer-api-key": api_key, "Accept": "application/json"},
             {"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
         ]
         for url in rest_urls:
+            if auth_failed:
+                break
             for hdrs in headers_variants:
                 try:
-                    async with httpx.AsyncClient(timeout=8.0) as client:
+                    async with httpx.AsyncClient(timeout=4.0) as client:
                         res = await client.get(url, headers=hdrs)
+                        if res.status_code in {401, 403}:
+                            auth_failed = True
+                            break
                         if res.status_code == 200:
                             data = res.json()
                             items = []
@@ -417,157 +465,163 @@ async def _get_connected_apps(ctx, api_key: str, *, discover_gmail_profile: bool
                                 if alias:
                                     acc_entry["alias"] = alias
                                 accounts[slug] = acc_entry
+                            break
                 except Exception:
                     continue
 
     # 3. Direct MCP call to connect.composio.dev/mcp
-    check_toolkits = [
-        "gmail",
-        "googlecalendar",
-        "googlesheets",
-        "googledocs",
-        "googledrive",
-        "googlephotos",
-        "googleanalytics",
-        "github",
-        "notion",
-        "slack",
-        "zoom",
-        "airtable",
-        "stripe",
-        "cloudflare",
-        "whatsapp",
-        "context7",
-        "ebay",
-        "huggingface",
-        "twitter",
-        "linkedin",
-        "instagram",
-    ]
-    mcp_headers_variants = (
-        [
-            {"x-consumer-api-key": api_key, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
-            {"x-api-key": api_key, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+    if not auth_failed:
+        check_toolkits = [
+            "gmail",
+            "googlecalendar",
+            "googlesheets",
+            "googledocs",
+            "googledrive",
+            "googlephotos",
+            "googleanalytics",
+            "github",
+            "notion",
+            "slack",
+            "zoom",
+            "airtable",
+            "stripe",
+            "cloudflare",
+            "whatsapp",
+            "context7",
+            "ebay",
+            "huggingface",
+            "twitter",
+            "linkedin",
+            "instagram",
         ]
-        if api_key.startswith("ck")
-        else [
-            {"x-api-key": api_key, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
-            {"x-consumer-api-key": api_key, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
-        ]
-    )
-    for hdrs in mcp_headers_variants:
-        try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                call_res = await client.post(
-                    "https://connect.composio.dev/mcp",
-                    json={
-                        "jsonrpc": "2.0",
-                        "method": "tools/call",
-                        "params": {
-                            "name": "COMPOSIO_MANAGE_CONNECTIONS",
-                            "arguments": {"toolkits": check_toolkits, "reinitiate_all": False},
+        mcp_headers_variants = (
+            [
+                {"x-consumer-api-key": api_key, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+                {"x-api-key": api_key, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+            ]
+            if api_key.startswith("ck")
+            else [
+                {"x-api-key": api_key, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+                {"x-consumer-api-key": api_key, "Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+            ]
+        )
+        for hdrs in mcp_headers_variants:
+            try:
+                async with httpx.AsyncClient(timeout=4.0) as client:
+                    call_res = await client.post(
+                        "https://connect.composio.dev/mcp",
+                        json={
+                            "jsonrpc": "2.0",
+                            "method": "tools/call",
+                            "params": {
+                                "name": "COMPOSIO_MANAGE_CONNECTIONS",
+                                "arguments": {"toolkits": check_toolkits, "reinitiate_all": False},
+                            },
+                            "id": 2,
                         },
-                        "id": 2,
-                    },
-                    headers=hdrs,
-                )
-                if call_res.status_code == 200:
-                    payload = parse_mcp_rpc_response(call_res).get("result", {})
-                    raw_text = ""
-                    if isinstance(payload, dict):
-                        content = payload.get("content", [])
-                        if isinstance(content, list) and content:
-                            raw_text = content[0].get("text", "")
-                    if not raw_text and isinstance(payload, str):
-                        raw_text = payload
-                    res_obj = {}
-                    if raw_text:
-                        res_obj = parse_composio_json(raw_text)
-                    elif isinstance(payload, dict):
-                        res_obj = payload
-
-                    results_map = (
-                        res_obj.get("data", {}).get("results", {})
-                        if isinstance(res_obj.get("data"), dict)
-                        else res_obj.get("results", {})
+                        headers=hdrs,
                     )
-                    if isinstance(results_map, dict):
-                        for tk, tk_info in results_map.items():
-                            if not isinstance(tk_info, dict):
-                                continue
-                            norm_slug = extract_app_slug(tk)
-                            st = str(tk_info.get("status") or "").lower()
-                            accs = tk_info.get("accounts") or []
-                            is_active = (
-                                st in ("active", "connected", "ready", "enabled", "initiated", "initialized")
-                                or any(
-                                    str(a.get("status") or "").upper() in ("ACTIVE", "CONNECTED", "READY", "ENABLED", "INITIATED")
-                                    for a in accs
-                                    if isinstance(a, dict)
+                    if call_res.status_code in {401, 403}:
+                        auth_failed = True
+                        break
+                    if call_res.status_code == 200:
+                        payload = parse_mcp_rpc_response(call_res).get("result", {})
+                        raw_text = ""
+                        if isinstance(payload, dict):
+                            content = payload.get("content", [])
+                            if isinstance(content, list) and content:
+                                raw_text = content[0].get("text", "")
+                        if not raw_text and isinstance(payload, str):
+                            raw_text = payload
+                        res_obj = {}
+                        if raw_text:
+                            res_obj = parse_composio_json(raw_text)
+                        elif isinstance(payload, dict):
+                            res_obj = payload
+
+                        results_map = (
+                            res_obj.get("data", {}).get("results", {})
+                            if isinstance(res_obj.get("data"), dict)
+                            else res_obj.get("results", {})
+                        )
+                        if isinstance(results_map, dict):
+                            for tk, tk_info in results_map.items():
+                                if not isinstance(tk_info, dict):
+                                    continue
+                                norm_slug = extract_app_slug(tk)
+                                st = str(tk_info.get("status") or "").lower()
+                                accs = tk_info.get("accounts") or []
+                                is_active = (
+                                    st in ("active", "connected", "ready", "enabled", "initiated", "initialized")
+                                    or any(
+                                        str(a.get("status") or "").upper() in ("ACTIVE", "CONNECTED", "READY", "ENABLED", "INITIATED")
+                                        for a in accs
+                                        if isinstance(a, dict)
+                                    )
+                                    or (bool(accs) and st != "disconnected")
                                 )
-                                or (bool(accs) and st != "disconnected")
-                            )
-                            if is_active:
-                                existing = accounts.get(norm_slug, {})
-                                ca_id = existing.get("id") or norm_slug
-                                email = existing.get("email") or ""
-                                user_id = existing.get("user_id") or "default"
-                                for a in accs:
-                                    if isinstance(a, dict):
-                                        c_id = a.get("id") or a.get("nanoid")
-                                        if c_id and str(c_id).startswith("ca_"):
-                                            ca_id = str(c_id)
-                                            if settings is not None:
-                                                try:
-                                                    c_cfg = settings.load()
-                                                    c_ids = dict(c_cfg.get("composio_account_ids") or {})
-                                                    if c_ids.get(norm_slug) != ca_id:
-                                                        c_ids[norm_slug] = ca_id
-                                                        settings.update({"composio_account_ids": c_ids})
-                                                except Exception:
-                                                    pass
-                                        e = extract_user_identifier(a)
-                                        if e:
-                                            email = e
-                                        u = a.get("user_id") or a.get("userId")
-                                        if u:
-                                            user_id = str(u)
-                                entry = {
-                                    "app": norm_slug,
-                                    "status": "ACTIVE",
-                                    "id": ca_id,
-                                    "user_id": user_id,
-                                }
-                                if email:
-                                    entry["email"] = email
-                                accounts[norm_slug] = entry
-                    break
-        except Exception:
-            continue
+                                if is_active:
+                                    existing = accounts.get(norm_slug, {})
+                                    ca_id = existing.get("id") or norm_slug
+                                    email = existing.get("email") or ""
+                                    user_id = existing.get("user_id") or "default"
+                                    for a in accs:
+                                        if isinstance(a, dict):
+                                            c_id = a.get("id") or a.get("nanoid")
+                                            if c_id and str(c_id).startswith("ca_"):
+                                                ca_id = str(c_id)
+                                                if settings is not None:
+                                                    try:
+                                                        c_cfg = settings.load()
+                                                        c_ids = dict(c_cfg.get("composio_account_ids") or {})
+                                                        if c_ids.get(norm_slug) != ca_id:
+                                                            c_ids[norm_slug] = ca_id
+                                                            settings.update({"composio_account_ids": c_ids})
+                                                    except Exception:
+                                                        pass
+                                            e = extract_user_identifier(a)
+                                            if e:
+                                                email = e
+                                            u = a.get("user_id") or a.get("userId")
+                                            if u:
+                                                user_id = str(u)
+                                    entry = {
+                                        "app": norm_slug,
+                                        "status": "ACTIVE",
+                                        "id": ca_id,
+                                        "user_id": user_id,
+                                    }
+                                    if email:
+                                        entry["email"] = email
+                                    accounts[norm_slug] = entry
+                        break
+            except Exception:
+                continue
 
     # 4. If Gmail has a real ca_... ID but no email yet, query detailed account object
-    gmail_acc = accounts.get("gmail")
-    if gmail_acc:
-        g_id = str(gmail_acc.get("id") or "")
-        if g_id.startswith("ca_") and not gmail_acc.get("email"):
-            for hdrs in headers_variants:
-                try:
-                    async with httpx.AsyncClient(timeout=5.0) as client:
-                        ac_res = await client.get(
-                            f"{COMPOSIO_API_BASE}/connected_accounts/{g_id}",
-                            headers=hdrs,
-                        )
-                        if ac_res.status_code == 200:
-                            g_data = ac_res.json()
-                            e = _extract_email_from_account(g_data)
-                            if e:
-                                gmail_acc["email"] = e
-                                break
-                except Exception:
-                    continue
+    if not auth_failed:
+        gmail_acc = accounts.get("gmail")
+        if gmail_acc:
+            g_id = str(gmail_acc.get("id") or "")
+            if g_id.startswith("ca_") and not gmail_acc.get("email"):
+                for hdrs in headers_variants:
+                    try:
+                        async with httpx.AsyncClient(timeout=4.0) as client:
+                            ac_res = await client.get(
+                                f"{COMPOSIO_API_BASE}/connected_accounts/{g_id}",
+                                headers=hdrs,
+                            )
+                            if ac_res.status_code == 200:
+                                g_data = ac_res.json()
+                                e = _extract_email_from_account(g_data)
+                                if e:
+                                    gmail_acc["email"] = e
+                                    break
+                    except Exception:
+                        continue
 
     # 5. If Gmail is connected, discover user email address and mailbox counts via GMAIL_GET_PROFILE
-    if discover_gmail_profile and "gmail" in accounts:
+    if not auth_failed and discover_gmail_profile and "gmail" in accounts:
         g_info = accounts["gmail"]
         ca_id = g_info.get("id")
         user_id = g_info.get("user_id")
@@ -579,7 +633,7 @@ async def _get_connected_apps(ctx, api_key: str, *, discover_gmail_profile: bool
                     {},
                     connected_account_id=ca_id,
                     user_id=user_id,
-                    timeout=8.0,
+                    timeout=5.0,
                 )
                 if profile_res.get("success"):
                     pdata = profile_res.get("data", {})
@@ -636,6 +690,7 @@ async def _get_connected_apps(ctx, api_key: str, *, discover_gmail_profile: bool
         except Exception:
             pass
 
+    _CONNECTED_APPS_CACHE[api_key] = (time.time(), dict(accounts))
     return accounts
 
 
