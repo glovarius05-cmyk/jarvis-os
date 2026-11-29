@@ -23,6 +23,7 @@
     },
     "android": {
       "package": "com.jarvisos.mobile",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#09090b",
         "foregroundImage": "./assets/android-icon-foreground.png",

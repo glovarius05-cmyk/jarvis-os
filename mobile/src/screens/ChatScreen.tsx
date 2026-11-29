@@ -14,6 +14,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -96,8 +97,12 @@ export function ChatScreen({
   const [modelModal, setModelModal] = useState(false);
   const [customModelInput, setCustomModelInput] = useState("");
   const [brainModal, setBrainModal] = useState(false);
+  const [modeModal, setModeModal] = useState(false);
+  const [androidKbPad, setAndroidKbPad] = useState(0);
 
   const listRef = useRef<FlatList<MessageItem> | null>(null);
+  const baseHeightRef = useRef(0);
+  const curHeightRef = useRef(0);
   const activeSessionRef = useRef(sessionId);
   activeSessionRef.current = sessionId;
   const autoSpeakRef = useRef(autoSpeak);
@@ -415,11 +420,79 @@ export function ChatScreen({
     }
   };
 
-  const cycleRunMode = () => {
-    const order: RunMode[] = ["full", "auto", "suggest"];
-    const next = order[(order.indexOf(runMode) + 1) % order.length];
-    setRunMode(next);
-  };
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    let checkTimer: ReturnType<typeof setTimeout> | null = null;
+    const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
+      const kbH = e.endCoordinates?.height || 0;
+      if (checkTimer) clearTimeout(checkTimer);
+      checkTimer = setTimeout(() => {
+        const resizedByOs = baseHeightRef.current - curHeightRef.current > kbH * 0.4;
+        setAndroidKbPad(resizedByOs ? 0 : Math.max(0, kbH - 54));
+        listRef.current?.scrollToEnd({ animated: true });
+      }, 60);
+    });
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      if (checkTimer) clearTimeout(checkTimer);
+      setAndroidKbPad(0);
+    });
+    return () => {
+      if (checkTimer) clearTimeout(checkTimer);
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const RUN_MODE_OPTIONS: ReadonlyArray<{
+    id: RunMode;
+    label: string;
+    short: string;
+    desc: string;
+    color: string;
+    icon: keyof typeof Ionicons.glyphMap;
+  }> = [
+    {
+      id: "full",
+      label: "Full (MCP)",
+      short: "FULL",
+      desc: "Полный доступ к инструментам (опасные действия просят подтверждение)",
+      color: COLORS.amber,
+      icon: "flash-outline",
+    },
+    {
+      id: "auto",
+      label: "Auto (Safe)",
+      short: "AUTO",
+      desc: "Безопасный рабочий режим: почта, заметки и задачи без full-команд",
+      color: COLORS.sky,
+      icon: "shield-checkmark-outline",
+    },
+    {
+      id: "suggest",
+      label: "Suggest",
+      short: "SUGGEST",
+      desc: "Только чтение и советы без изменений и отправки данных",
+      color: COLORS.textSecondary,
+      icon: "eye-outline",
+    },
+    {
+      id: "consensus",
+      label: "Consensus (Multi-AI)",
+      short: "CONSENSUS",
+      desc: "Несколько моделей отвечают параллельно и собирают единый консенсус",
+      color: COLORS.emerald,
+      icon: "people-outline",
+    },
+    {
+      id: "debate",
+      label: "Debate (Multi-AI)",
+      short: "DEBATE",
+      desc: "Модели проверяют и оспаривают аргументы друг друга до вывода",
+      color: "#c084fc",
+      icon: "git-compare-outline",
+    },
+  ];
+  const currentModeMeta = RUN_MODE_OPTIONS.find((m) => m.id === runMode) || RUN_MODE_OPTIONS[0];
 
   const activeSessionObj = sessions.find((s) => s.id === sessionId);
 
@@ -441,9 +514,18 @@ export function ChatScreen({
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
+      style={[styles.container, Platform.OS === "android" && androidKbPad > 0 && { paddingBottom: androidKbPad }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       keyboardVerticalOffset={Platform.OS === "ios" ? 10 : 0}
+      onLayout={(ev) => {
+        const h = ev.nativeEvent.layout.height;
+        curHeightRef.current = h;
+        if (androidKbPad === 0 && h > baseHeightRef.current) {
+          baseHeightRef.current = h;
+        } else if (baseHeightRef.current === 0) {
+          baseHeightRef.current = h;
+        }
+      }}
     >
       {/* Header Bar */}
       <View style={styles.header}>
@@ -464,12 +546,23 @@ export function ChatScreen({
         </Pressable>
       </View>
 
-      {/* Uniform Equal-Width Top Controls + Full-Width Model Selector */}
+      {/* Top Controls: Prominent +Новый чат above Mode/Sound/Chats + Full-Width Model Selector */}
       <View style={styles.controlsWrap}>
+        <Pressable onPress={handleNewChat} style={styles.newChatHeroBtn}>
+          <Ionicons name="add-circle" size={20} color="#09090b" />
+          <Text style={styles.newChatHeroText}>Новый чат</Text>
+        </Pressable>
+
         <View style={styles.uniformRow}>
-          <Pressable onPress={cycleRunMode} style={styles.uniformBtn}>
-            <Ionicons name="shield-checkmark-outline" size={14} color={COLORS.amber} />
-            <Text style={styles.uniformBtnText}>{runMode.toUpperCase()}</Text>
+          <Pressable
+            onPress={() => setModeModal(true)}
+            style={[styles.uniformBtn, { borderColor: `${currentModeMeta.color}66` }]}
+          >
+            <Ionicons name={currentModeMeta.icon} size={14} color={currentModeMeta.color} />
+            <Text numberOfLines={1} style={[styles.uniformBtnText, { color: currentModeMeta.color }]}>
+              {currentModeMeta.short}
+            </Text>
+            <Ionicons name="chevron-down" size={12} color={COLORS.textMuted} />
           </Pressable>
 
           <Pressable
@@ -492,11 +585,6 @@ export function ChatScreen({
           <Pressable onPress={() => setSessionsModal(true)} style={styles.uniformBtn}>
             <Ionicons name="chatbubbles-outline" size={14} color={COLORS.textSecondary} />
             <Text style={styles.uniformBtnText}>Чаты</Text>
-          </Pressable>
-
-          <Pressable onPress={handleNewChat} style={styles.uniformBtn}>
-            <Ionicons name="add-circle-outline" size={14} color={COLORS.textSecondary} />
-            <Text style={styles.uniformBtnText}>Новый</Text>
           </Pressable>
         </View>
 
@@ -807,6 +895,41 @@ export function ChatScreen({
         </View>
       </Modal>
 
+      {/* Mode Selector Modal (Full, Auto, Suggest, Consensus, Debate) */}
+      <Modal visible={modeModal} transparent animationType="fade" onRequestClose={() => setModeModal(false)}>
+        <View style={styles.centerOverlay}>
+          <View style={styles.centerDialog}>
+            <Text style={styles.modalTitle}>Режим работы моделей</Text>
+            {RUN_MODE_OPTIONS.map((m) => {
+              const selected = m.id === runMode;
+              return (
+                <Pressable
+                  key={m.id}
+                  onPress={() => {
+                    setRunMode(m.id);
+                    setModeModal(false);
+                  }}
+                  style={[
+                    styles.modeOptionCard,
+                    selected && { borderColor: m.color, backgroundColor: `${m.color}18` },
+                  ]}
+                >
+                  <Ionicons name={m.icon} size={18} color={m.color} style={{ marginTop: 2 }} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={[styles.modeOptionTitle, selected && { color: m.color }]}>{m.label}</Text>
+                    <Text style={styles.modeOptionDesc}>{m.desc}</Text>
+                  </View>
+                  {selected && <Ionicons name="checkmark" size={18} color={m.color} />}
+                </Pressable>
+              );
+            })}
+            <Pressable onPress={() => setModeModal(false)} style={{ alignItems: "center", paddingTop: 6 }}>
+              <Text style={{ color: COLORS.textSecondary }}>Закрыть</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
       {/* Brain Switcher Modal */}
       <Modal visible={brainModal} transparent animationType="fade" onRequestClose={() => setBrainModal(false)}>
         <View style={styles.centerOverlay}>
@@ -873,6 +996,30 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
+  newChatHeroBtn: {
+    width: "100%",
+    height: 44,
+    borderRadius: 11,
+    backgroundColor: COLORS.amber,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+  },
+  newChatHeroText: { color: "#09090b", fontSize: 15, fontWeight: "800" },
+  modeOptionCard: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  modeOptionTitle: { color: COLORS.text, fontSize: 14, fontWeight: "700" },
+  modeOptionDesc: { color: COLORS.textSecondary, fontSize: 12, lineHeight: 16 },
   uniformRow: { flexDirection: "row", gap: 6 },
   uniformBtn: {
     flex: 1,
