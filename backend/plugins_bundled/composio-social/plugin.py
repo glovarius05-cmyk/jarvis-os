@@ -11,6 +11,7 @@ Provides:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from typing import Any
@@ -129,162 +130,199 @@ async def _execute_composio_action(
     ]
 
     last_error = ""
+    mcp_headers_idx = 0
 
-    # When using a Consumer Key (ck_...), Composio Connect MCP is the primary engine
-    if api_key.startswith("ck"):
-        call_params = {
-            "name": "COMPOSIO_EXECUTE_TOOL",
-            "arguments": {
-                "action_name": action_name,
-                "tool_name": action_name,
-                "arguments": args,
-                **({"connected_account_id": real_ca_id} if real_ca_id else {}),
-                "user_id": effective_user,
-            },
-        }
-        if real_ca_id and "connected_account_id" not in args:
-            call_params["arguments"]["arguments"] = {**args, "connected_account_id": real_ca_id}
+    def _is_definitive_tool_error(msg: str) -> bool:
+        low = msg.lower()
+        if any(
+            tok in low
+            for tok in (
+                "not found",
+                "unknown tool",
+                "unknown action",
+                "does not exist",
+                "no such tool",
+                "use direct",
+                "invalid api key",
+                "invalid key",
+                "invalid x-api-key",
+                "missing api key",
+                "invalid consumer key",
+            )
+        ):
+            return False
+        return any(
+            tok in low
+            for tok in (
+                "insufficient",
+                "permission",
+                "scope",
+                "403",
+                "400",
+                "404",
+                "forbidden",
+                "field required",
+                "validation",
+                "invalid",
+                "missing",
+            )
+        )
 
-        rpc_payload = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": call_params,
-        }
-        for headers in headers_variants:
-            try:
-                async with httpx.AsyncClient(timeout=timeout) as client:
-                    res = await client.post("https://connect.composio.dev/mcp", headers=headers, json=rpc_payload)
-                    if res.status_code == 200:
-                        data = parse_mcp_rpc_response(res).get("result", {})
-                        raw_text = ""
-                        if isinstance(data, dict):
-                            if data.get("isError"):
-                                err_content = data.get("content", [])
-                                if isinstance(err_content, list) and err_content and isinstance(err_content[0], dict):
-                                    last_error = str(err_content[0].get("text") or json.dumps(data))
-                                else:
-                                    last_error = json.dumps(data)
-                                continue
-                            content = data.get("content", [])
-                            if isinstance(content, list) and content:
-                                raw_text = content[0].get("text", "")
-                        if not raw_text and isinstance(data, str):
-                            raw_text = data
-                        if raw_text:
-                            parsed = parse_composio_json(raw_text)
-                            if parsed and isinstance(parsed, dict) and (parsed.get("successful") is False or parsed.get("success") is False):
-                                last_error = str(parsed.get("error") or parsed.get("message") or raw_text[:200])
-                                continue
-                            if parsed:
-                                return {"success": True, "data": parsed, "status_code": 200}
-                            return {"success": True, "data": raw_text, "status_code": 200}
-                        if data:
-                            return {"success": True, "data": data, "status_code": 200}
-            except Exception as ex:
-                last_error = str(ex)
-                continue
+    def _extract_mcp_result(res: httpx.Response) -> tuple[bool, Any, str, bool]:
+        """Return (ok, data_or_text, error_text, is_definitive_err)."""
+        data = parse_mcp_rpc_response(res).get("result", {})
+        raw_text = ""
+        if isinstance(data, dict):
+            if data.get("isError"):
+                err_content = data.get("content", [])
+                if isinstance(err_content, list) and err_content and isinstance(err_content[0], dict):
+                    err_str = str(err_content[0].get("text") or json.dumps(data))
+                else:
+                    err_str = json.dumps(data)
+                return False, None, err_str, _is_definitive_tool_error(err_str)
+            content = data.get("content", [])
+            if isinstance(content, list) and content:
+                raw_text = content[0].get("text", "")
+        if not raw_text and isinstance(data, str):
+            raw_text = data
+        if raw_text:
+            parsed = parse_composio_json(raw_text)
+            if parsed and isinstance(parsed, dict) and (parsed.get("successful") is False or parsed.get("success") is False):
+                err_str = str(parsed.get("error") or parsed.get("message") or raw_text[:200])
+                return False, None, err_str, _is_definitive_tool_error(err_str)
+            if parsed:
+                return True, parsed, "", False
+            return True, raw_text, "", False
+        if data:
+            return True, data, "", False
+        return False, None, "Empty MCP response", False
 
-    # REST endpoints (for standard ak_ project keys or if MCP is unavailable)
-    for url in endpoints:
-        for payload in payloads:
-            for headers in headers_variants:
-                try:
-                    async with httpx.AsyncClient(timeout=timeout) as client:
-                        res = await client.post(url, headers=headers, json=payload)
-                        if res.status_code in {200, 201}:
-                            data = res.json()
-                            if isinstance(data, dict):
-                                if data.get("successful") is False or data.get("success") is False:
-                                    last_error = str(data.get("error") or data.get("message") or "Tool returned unsuccessful status")
-                                    continue
-                            resp = (
-                                data.get("response_data")
-                                or data.get("data")
-                                or data.get("result")
-                                or data
-                            )
-                            return {"success": True, "data": resp, "status_code": res.status_code}
-                        else:
-                            last_error = f"HTTP {res.status_code}: {res.text[:200]}"
-                except Exception as ex:
-                    last_error = str(ex)
-                    continue
+    is_ck = api_key.startswith("ck")
 
-    # Fallback to connect MCP
-    mcp_tool_variants = [
-        action_name,
-        action_name.lower(),
-        f"mcp__composio__{action_name}",
-        "COMPOSIO_EXECUTE_TOOL",
-    ]
-    for tool_variant in mcp_tool_variants:
-        mcp_args = dict(args)
-        if tool_variant == "COMPOSIO_EXECUTE_TOOL":
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        # When using a Consumer Key (ck_...), Composio Connect MCP is the primary engine
+        if is_ck:
             call_params = {
                 "name": "COMPOSIO_EXECUTE_TOOL",
                 "arguments": {
                     "action_name": action_name,
+                    "tool_name": action_name,
                     "arguments": args,
                     **({"connected_account_id": real_ca_id} if real_ca_id else {}),
+                    "user_id": effective_user,
                 },
             }
-        else:
-            if real_ca_id:
-                mcp_args["connected_account_id"] = real_ca_id
-            if action_name.upper().startswith("GMAIL_"):
-                # Gmail API uses 'me' as mailbox userId rather than Composio's entity user_id ('default').
-                mcp_args.setdefault("user_id", "me")
-            else:
-                mcp_args.setdefault("user_id", effective_user)
-            call_params = {
-                "name": tool_variant,
-                "arguments": mcp_args,
+            if real_ca_id and "connected_account_id" not in args:
+                call_params["arguments"]["arguments"] = {**args, "connected_account_id": real_ca_id}
+
+            rpc_payload = {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": call_params,
             }
-
-        rpc_payload = {
-            "jsonrpc": "2.0",
-            "id": 99,
-            "method": "tools/call",
-            "params": call_params,
-        }
-
-        for headers in headers_variants:
-            try:
-                async with httpx.AsyncClient(timeout=timeout) as client:
+            for h_idx, headers in enumerate(headers_variants):
+                try:
                     res = await client.post("https://connect.composio.dev/mcp", headers=headers, json=rpc_payload)
                     if res.status_code == 200:
-                        data = parse_mcp_rpc_response(res).get("result", {})
-                        raw_text = ""
-                        if isinstance(data, dict):
-                            if data.get("isError"):
-                                err_content = data.get("content", [])
-                                if isinstance(err_content, list) and err_content and isinstance(err_content[0], dict):
-                                    last_error = str(err_content[0].get("text") or json.dumps(data))
-                                else:
-                                    last_error = json.dumps(data)
-                                continue
-                            content = data.get("content", [])
-                            if isinstance(content, list) and content:
-                                raw_text = content[0].get("text", "")
-                        if not raw_text and isinstance(data, str):
-                            raw_text = data
-                        if raw_text:
-                            try:
-                                parsed = parse_composio_json(raw_text)
-                                if parsed and isinstance(parsed, dict) and (parsed.get("successful") is False or parsed.get("success") is False):
-                                    last_error = str(parsed.get("error") or parsed.get("message") or raw_text[:200])
-                                    continue
-                                if parsed:
-                                    return {"success": True, "data": parsed, "status_code": 200}
-                                return {"success": True, "data": raw_text, "status_code": 200}
-                            except Exception:
-                                return {"success": True, "data": raw_text, "status_code": 200}
-                        if data:
-                            return {"success": True, "data": data, "status_code": 200}
-            except Exception as ex:
-                last_error = str(ex)
-                continue
+                        mcp_headers_idx = h_idx
+                        ok, resp_val, err_str, is_def = _extract_mcp_result(res)
+                        if ok:
+                            return {"success": True, "data": resp_val, "status_code": 200}
+                        last_error = err_str
+                        if is_def:
+                            return {"success": False, "error": f"Failed to execute action {action_name}: {last_error}"}
+                        break  # Auth succeeded on HTTP 200; no need to retry duplicate headers
+                    last_error = f"HTTP {res.status_code}: {res.text[:200]}"
+                except Exception as ex:
+                    last_error = str(ex)
+                    continue
+
+        # REST endpoints (for standard ak_ project keys only; ck_ consumer keys only support MCP)
+        if not is_ck:
+            for url in endpoints:
+                for payload in payloads:
+                    for headers in headers_variants:
+                        try:
+                            res = await client.post(url, headers=headers, json=payload)
+                            if res.status_code in {200, 201}:
+                                data = res.json()
+                                if isinstance(data, dict):
+                                    if data.get("successful") is False or data.get("success") is False:
+                                        last_error = str(data.get("error") or data.get("message") or "Tool returned unsuccessful status")
+                                        if _is_definitive_tool_error(last_error):
+                                            return {"success": False, "error": f"Failed to execute action {action_name}: {last_error}"}
+                                        break
+                                resp = (
+                                    data.get("response_data")
+                                    or data.get("data")
+                                    or data.get("result")
+                                    or data
+                                )
+                                return {"success": True, "data": resp, "status_code": res.status_code}
+                            last_error = f"HTTP {res.status_code}: {res.text[:200]}"
+                        except Exception as ex:
+                            last_error = str(ex)
+                            continue
+
+        # Fallback to connect MCP direct tool variants
+        mcp_tool_variants = [
+            action_name,
+            action_name.lower(),
+            f"mcp__composio__{action_name}",
+        ]
+        if not is_ck:
+            mcp_tool_variants.append("COMPOSIO_EXECUTE_TOOL")
+
+        ordered_headers = [headers_variants[mcp_headers_idx]] + [
+            h for i, h in enumerate(headers_variants) if i != mcp_headers_idx
+        ]
+        for tool_variant in mcp_tool_variants:
+            mcp_args = dict(args)
+            if tool_variant == "COMPOSIO_EXECUTE_TOOL":
+                call_params = {
+                    "name": "COMPOSIO_EXECUTE_TOOL",
+                    "arguments": {
+                        "action_name": action_name,
+                        "arguments": args,
+                        **({"connected_account_id": real_ca_id} if real_ca_id else {}),
+                    },
+                }
+            else:
+                if real_ca_id:
+                    mcp_args["connected_account_id"] = real_ca_id
+                if action_name.upper().startswith("GMAIL_"):
+                    # Gmail API uses 'me' as mailbox userId rather than Composio's entity user_id ('default').
+                    mcp_args.setdefault("user_id", "me")
+                else:
+                    mcp_args.setdefault("user_id", effective_user)
+                call_params = {
+                    "name": tool_variant,
+                    "arguments": mcp_args,
+                }
+
+            rpc_payload = {
+                "jsonrpc": "2.0",
+                "id": 99,
+                "method": "tools/call",
+                "params": call_params,
+            }
+
+            for headers in ordered_headers:
+                try:
+                    res = await client.post("https://connect.composio.dev/mcp", headers=headers, json=rpc_payload)
+                    if res.status_code == 200:
+                        ok, resp_val, err_str, is_def = _extract_mcp_result(res)
+                        if ok:
+                            return {"success": True, "data": resp_val, "status_code": 200}
+                        last_error = err_str
+                        if is_def:
+                            return {"success": False, "error": f"Failed to execute action {action_name}: {last_error}"}
+                        break
+                    last_error = f"HTTP {res.status_code}: {res.text[:200]}"
+                except Exception as ex:
+                    last_error = str(ex)
+                    continue
 
     err = f"Failed to execute action {action_name}"
     if last_error:
@@ -292,7 +330,7 @@ async def _execute_composio_action(
     return {"success": False, "error": err}
 
 
-async def _get_connected_apps(ctx, api_key: str) -> dict[str, dict[str, Any]]:
+async def _get_connected_apps(ctx, api_key: str, *, discover_gmail_profile: bool = True) -> dict[str, dict[str, Any]]:
     """Gather all connected accounts from settings, REST API, and MCP."""
     accounts: dict[str, dict[str, Any]] = {}
 
@@ -526,7 +564,7 @@ async def _get_connected_apps(ctx, api_key: str) -> dict[str, dict[str, Any]]:
                     continue
 
     # 5. If Gmail is connected, discover user email address and mailbox counts via GMAIL_GET_PROFILE
-    if "gmail" in accounts:
+    if discover_gmail_profile and "gmail" in accounts:
         g_info = accounts["gmail"]
         ca_id = g_info.get("id")
         user_id = g_info.get("user_id")
@@ -744,22 +782,38 @@ def register(ctx) -> None:
         else:
             permanent = bool(raw_perm)
 
-        accounts = await _get_connected_apps(ctx, api_key)
-        gmail_info = accounts.get("gmail", {})
-        ca_id = gmail_info.get("id")
-        user_id = gmail_info.get("user_id")
+        passed_ca = str(args.get("account_id") or args.get("connected_account_id") or "").strip()
+        is_profile_action = action in ("profile", "status", "whoami", "email", "info")
 
-        if not ca_id or not str(ca_id).startswith("ca_"):
+        if action in ("set_account", "configure", "bind", "set_id"):
+            accounts = {}
+            gmail_info = {}
+            ca_id = passed_ca or None
+            user_id = None
+        else:
+            ca_id = passed_ca if passed_ca.startswith("ca_") else None
+            user_id = None
+            accounts = {}
+            gmail_info = {}
             settings_svc = ctx.services.get("settings")
             if settings_svc is not None:
                 try:
-                    c_ids = settings_svc.load().get("composio_account_ids") or {}
-                    if c_ids.get("gmail"):
-                        ca_id = c_ids["gmail"]
+                    c_cfg = settings_svc.load()
+                    c_ids = dict(c_cfg.get("composio_account_ids") or {})
+                    if not ca_id and c_ids.get("gmail") and str(c_ids["gmail"]).startswith("ca_"):
+                        ca_id = str(c_ids["gmail"])
+                    c_emails = dict(c_cfg.get("composio_account_emails") or {})
+                    if c_emails.get("gmail"):
+                        gmail_info["email"] = c_emails["gmail"]
                 except Exception:
                     pass
 
-        passed_ca = str(args.get("account_id") or args.get("connected_account_id") or "").strip()
+            if is_profile_action or not ca_id or not str(ca_id).startswith("ca_"):
+                accounts = await _get_connected_apps(ctx, api_key, discover_gmail_profile=False)
+                gmail_info = {**gmail_info, **accounts.get("gmail", {})}
+                ca_id = ca_id or gmail_info.get("id")
+                user_id = gmail_info.get("user_id")
+
         if passed_ca.startswith("ca_"):
             ca_id = passed_ca
             settings_svc = ctx.services.get("settings")
@@ -1109,25 +1163,33 @@ def register(ctx) -> None:
                         op_label="окончательно удалить письма",
                     )
 
+            sem = asyncio.Semaphore(5)
+
+            async def _process_one_msg(mid: str) -> tuple[str, bool, str]:
+                async with sem:
+                    candidates = (
+                        [
+                            ("GMAIL_DELETE_MESSAGE", {"id": mid, "user_id": "me"}),
+                            ("GMAIL_DELETE_MESSAGE", {"message_id": mid, "user_id": "me"}),
+                        ]
+                        if is_permanent
+                        else [
+                            ("GMAIL_MOVE_TO_TRASH", {"message_id": mid, "user_id": "me"}),
+                            ("GMAIL_MOVE_TO_TRASH", {"id": mid, "user_id": "me"}),
+                        ]
+                    )
+                    r = await _try_gmail_candidates(candidates)
+                    if r.get("success"):
+                        return mid, True, ""
+                    return mid, False, str(r.get("error") or "неизвестная ошибка")
+
+            msg_outcomes = await asyncio.gather(*(_process_one_msg(mid) for mid in target_ids))
             succeeded: list[str] = []
             errors: list[str] = []
-            for mid in target_ids:
-                candidates = (
-                    [
-                        ("GMAIL_DELETE_MESSAGE", {"id": mid, "user_id": "me"}),
-                        ("GMAIL_DELETE_MESSAGE", {"message_id": mid, "user_id": "me"}),
-                    ]
-                    if is_permanent
-                    else [
-                        ("GMAIL_MOVE_TO_TRASH", {"message_id": mid, "user_id": "me"}),
-                        ("GMAIL_MOVE_TO_TRASH", {"id": mid, "user_id": "me"}),
-                    ]
-                )
-                res = await _try_gmail_candidates(candidates)
-                if res.get("success"):
+            for mid, ok, err_str in msg_outcomes:
+                if ok:
                     succeeded.append(mid)
                 else:
-                    err_str = str(res.get("error") or "неизвестная ошибка")
                     if _is_scope_or_perm_error(err_str):
                         return _format_gmail_delete_error(
                             err_str,
@@ -1171,17 +1233,25 @@ def register(ctx) -> None:
                     op_label="восстановить цепочку из корзины",
                 )
 
+            untrash_sem = asyncio.Semaphore(5)
+
+            async def _untrash_one(mid: str) -> tuple[str, bool, str]:
+                async with untrash_sem:
+                    r = await _try_gmail_candidates([
+                        ("GMAIL_UNTRASH_MESSAGE", {"id": mid, "user_id": "me"}),
+                        ("GMAIL_UNTRASH_MESSAGE", {"message_id": mid, "user_id": "me"}),
+                    ])
+                    if r.get("success"):
+                        return mid, True, ""
+                    return mid, False, str(r.get("error") or "неизвестная ошибка")
+
+            untrash_outcomes = await asyncio.gather(*(_untrash_one(mid) for mid in target_ids))
             restored: list[str] = []
             errors: list[str] = []
-            for mid in target_ids:
-                res = await _try_gmail_candidates([
-                    ("GMAIL_UNTRASH_MESSAGE", {"id": mid, "user_id": "me"}),
-                    ("GMAIL_UNTRASH_MESSAGE", {"message_id": mid, "user_id": "me"}),
-                ])
-                if res.get("success"):
+            for mid, ok, err_str in untrash_outcomes:
+                if ok:
                     restored.append(mid)
                 else:
-                    err_str = str(res.get("error") or "неизвестная ошибка")
                     if _is_scope_or_perm_error(err_str):
                         return _format_gmail_delete_error(
                             err_str,
@@ -1763,19 +1833,21 @@ def register(ctx) -> None:
 
         # Infer app from action_name prefix if omitted (e.g. GOOGLEPHOTOS_... -> googlephotos)
         app_slug = extract_app_slug(raw_app) if raw_app else extract_app_slug(action_name.split("_")[0])
-        accounts = await _get_connected_apps(ctx, api_key)
-        acc_info = accounts.get(app_slug, {})
-        ca_id = acc_info.get("id")
-        user_id = acc_info.get("user_id")
-        if not ca_id or not str(ca_id).startswith("ca_"):
-            settings_svc = ctx.services.get("settings")
-            if settings_svc is not None:
-                try:
-                    c_ids = settings_svc.load().get("composio_account_ids") or {}
-                    if c_ids.get(app_slug):
-                        ca_id = c_ids[app_slug]
-                except Exception:
-                    pass
+        ca_id = None
+        user_id = None
+        settings_svc = ctx.services.get("settings")
+        if settings_svc is not None:
+            try:
+                c_ids = settings_svc.load().get("composio_account_ids") or {}
+                if c_ids.get(app_slug) and str(c_ids[app_slug]).startswith("ca_"):
+                    ca_id = str(c_ids[app_slug])
+            except Exception:
+                pass
+        if not ca_id:
+            accounts = await _get_connected_apps(ctx, api_key, discover_gmail_profile=False)
+            acc_info = accounts.get(app_slug, {})
+            ca_id = acc_info.get("id")
+            user_id = acc_info.get("user_id")
 
         res = await _execute_composio_action(
             api_key,

@@ -76,7 +76,22 @@ class OpenAICompatEngine:
 
         async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
             max_rounds = max(1, request.max_tool_rounds)
-            for _round in range(max_rounds):
+            executed_any_tools = False
+            force_no_tools = False
+            summary_attempted = False
+            for _round in range(max_rounds + 1):
+                if _round >= max_rounds and not force_no_tools:
+                    if not executed_any_tools or summary_attempted or request.tool_executor is None:
+                        break
+                    force_no_tools = True
+                    summary_attempted = True
+                    conversation.append(
+                        {
+                            "role": "user",
+                            "content": "Tool execution limit reached. Summarize the exact results and any errors for the user in plain text.",
+                        }
+                    )
+
                 if request.cancel_event and request.cancel_event.is_set():
                     yield EngineEvent(
                         type="final",
@@ -109,7 +124,7 @@ class OpenAICompatEngine:
                 if self._provider_id == "local-llama":
                     payload["options"] = {"num_ctx": self._num_ctx}
 
-                effective_tools = request.tools
+                effective_tools = [] if force_no_tools else request.tools
                 if self._provider_id == "local-llama" and effective_tools:
                     # Filter out heavy external remote MCP schemas for local models to keep latency fast
                     # and prevent prompt context overflow.
@@ -133,6 +148,8 @@ class OpenAICompatEngine:
 
                 round_text_parts: list[str] = []
                 tool_calls_acc: dict[int, dict[str, Any]] = {}
+                stream_err = ""
+                round_finish_reason = ""
 
                 try:
                     async with client.stream("POST", url, headers=headers, json=payload) as resp:
@@ -167,6 +184,11 @@ class OpenAICompatEngine:
                             except json.JSONDecodeError:
                                 continue
 
+                            if isinstance(chunk.get("error"), dict):
+                                err_obj = chunk["error"]
+                                stream_err = str(err_obj.get("message") or err_obj.get("code") or json.dumps(err_obj))[:500]
+                                continue
+
                             usage = chunk.get("usage")
                             if isinstance(usage, dict):
                                 total_usage["input_tokens"] += int(usage.get("prompt_tokens") or 0)
@@ -175,6 +197,8 @@ class OpenAICompatEngine:
                             choices = chunk.get("choices") or []
                             if not choices:
                                 continue
+                            if choices[0].get("finish_reason"):
+                                round_finish_reason = str(choices[0]["finish_reason"])
                             delta = choices[0].get("delta") or {}
 
                             content_delta = delta.get("content")
@@ -232,8 +256,35 @@ class OpenAICompatEngine:
                 round_text = "".join(round_text_parts)
                 final_text_parts.extend(round_text_parts)
 
-                ordered_calls = [tool_calls_acc[k] for k in sorted(tool_calls_acc)]
+                ordered_calls = [] if force_no_tools else [tool_calls_acc[k] for k in sorted(tool_calls_acc)]
                 if not ordered_calls or request.tool_executor is None:
+                    if not "".join(final_text_parts).strip():
+                        if stream_err:
+                            yield EngineEvent(
+                                type="error",
+                                content=f"[{self._provider_id}] {stream_err}",
+                                provider=self._provider_id,
+                                model=request.model,
+                            )
+                            return
+                        if executed_any_tools and not summary_attempted:
+                            force_no_tools = True
+                            summary_attempted = True
+                            conversation.append(
+                                {
+                                    "role": "user",
+                                    "content": "All tool calls finished. Summarize the exact outcome and any errors concisely in plain text.",
+                                }
+                            )
+                            continue
+                        reason_note = f" (finish_reason={round_finish_reason})" if round_finish_reason else ""
+                        yield EngineEvent(
+                            type="error",
+                            content=f"[{self._provider_id}] Provider returned an empty response{reason_note}.",
+                            provider=self._provider_id,
+                            model=request.model,
+                        )
+                        return
                     yield EngineEvent(
                         type="final",
                         content="".join(final_text_parts),
@@ -242,6 +293,8 @@ class OpenAICompatEngine:
                         usage=total_usage,
                     )
                     return
+
+                executed_any_tools = True
 
                 conversation.append(
                     {
@@ -334,9 +387,19 @@ class OpenAICompatEngine:
                                 }
                             )
 
+        final_text = "".join(final_text_parts)
+        if not final_text.strip():
+            yield EngineEvent(
+                type="error",
+                content=f"[{self._provider_id}] Reached maximum tool steps without producing a final response.",
+                provider=self._provider_id,
+                model=request.model,
+            )
+            return
+
         yield EngineEvent(
             type="final",
-            content="".join(final_text_parts),
+            content=final_text,
             provider=self._provider_id,
             model=request.model,
             usage=total_usage,
@@ -472,7 +535,23 @@ class GeminiApiEngine:
         final_text_parts: list[str] = []
 
         async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
-            for _round in range(max(1, request.max_tool_rounds)):
+            max_rounds = max(1, request.max_tool_rounds)
+            executed_any_tools = False
+            force_no_tools = False
+            summary_attempted = False
+            for _round in range(max_rounds + 1):
+                if _round >= max_rounds and not force_no_tools:
+                    if not executed_any_tools or summary_attempted or request.tool_executor is None:
+                        break
+                    force_no_tools = True
+                    summary_attempted = True
+                    contents.append(
+                        {
+                            "role": "user",
+                            "parts": [{"text": "Tool execution limit reached. Summarize the exact results and any errors for the user in plain text."}],
+                        }
+                    )
+
                 if request.cancel_event and request.cancel_event.is_set():
                     yield EngineEvent(
                         type="final",
@@ -487,7 +566,7 @@ class GeminiApiEngine:
                     "systemInstruction": {"parts": [{"text": request.system_prompt}]},
                     "contents": contents,
                 }
-                if request.tools:
+                if request.tools and not force_no_tools:
                     decls = []
                     for t in request.tools:
                         orig = t["name"]
@@ -506,6 +585,9 @@ class GeminiApiEngine:
                 round_parts: list[dict[str, Any]] = []
                 function_calls: list[dict[str, Any]] = []
                 stream_success = False
+                last_stream_err = ""
+                last_finish_reason = ""
+                block_reason = ""
 
                 models_to_try = [model_name]
                 for candidate in (
@@ -591,12 +673,23 @@ class GeminiApiEngine:
                                     except json.JSONDecodeError:
                                         continue
 
+                                    if isinstance(chunk.get("error"), dict):
+                                        err_obj = chunk["error"]
+                                        last_stream_err = str(err_obj.get("message") or err_obj.get("status") or json.dumps(err_obj))[:500]
+                                        continue
+
+                                    pf = chunk.get("promptFeedback")
+                                    if isinstance(pf, dict) and pf.get("blockReason"):
+                                        block_reason = str(pf["blockReason"])
+
                                     meta = chunk.get("usageMetadata")
                                     if isinstance(meta, dict):
                                         total_usage["input_tokens"] = int(meta.get("promptTokenCount") or 0)
                                         total_usage["output_tokens"] = int(meta.get("candidatesTokenCount") or 0)
 
                                     for cand in chunk.get("candidates") or []:
+                                        if cand.get("finishReason"):
+                                            last_finish_reason = str(cand["finishReason"])
                                         content = cand.get("content") or {}
                                         for part in content.get("parts") or []:
                                             if "text" in part and isinstance(part["text"], str):
@@ -653,9 +746,44 @@ class GeminiApiEngine:
                         break
 
                 if not stream_success:
+                    yield EngineEvent(
+                        type="error",
+                        content=last_stream_err or f"[gemini-api] Failed to stream response from model '{request.model}'.",
+                        provider="gemini-api",
+                        model=request.model,
+                    )
                     return
 
-                if not function_calls or request.tool_executor is None:
+                active_calls = [] if force_no_tools else function_calls
+                if not active_calls or request.tool_executor is None:
+                    if not "".join(final_text_parts).strip():
+                        if last_stream_err:
+                            yield EngineEvent(
+                                type="error",
+                                content=f"[gemini-api] {last_stream_err}",
+                                provider="gemini-api",
+                                model=request.model,
+                            )
+                            return
+                        if executed_any_tools and not summary_attempted:
+                            force_no_tools = True
+                            summary_attempted = True
+                            contents.append(
+                                {
+                                    "role": "user",
+                                    "parts": [{"text": "All tool calls finished. Summarize the exact outcome and any errors concisely in plain text."}],
+                                }
+                            )
+                            continue
+                        reason_detail = block_reason or last_finish_reason
+                        reason_suffix = f" ({reason_detail})" if reason_detail else ""
+                        yield EngineEvent(
+                            type="error",
+                            content=f"[gemini-api] Gemini returned an empty response{reason_suffix}.",
+                            provider="gemini-api",
+                            model=request.model,
+                        )
+                        return
                     yield EngineEvent(
                         type="final",
                         content="".join(final_text_parts),
@@ -665,9 +793,10 @@ class GeminiApiEngine:
                     )
                     return
 
+                executed_any_tools = True
                 contents.append({"role": "model", "parts": round_parts})
                 parsed_gemini_calls = []
-                for idx, fc in enumerate(function_calls):
+                for idx, fc in enumerate(active_calls):
                     call_name = str(fc.get("name") or "")
                     orig_name = name_map.get(call_name, call_name)
                     args = fc.get("args") if isinstance(fc.get("args"), dict) else {}
@@ -740,9 +869,19 @@ class GeminiApiEngine:
                             response_parts.append({"functionResponse": resp_data})
                     contents.append({"role": "user", "parts": response_parts})
 
+        final_text = "".join(final_text_parts)
+        if not final_text.strip():
+            yield EngineEvent(
+                type="error",
+                content="[gemini-api] Reached maximum tool steps without producing a final response.",
+                provider="gemini-api",
+                model=request.model,
+            )
+            return
+
         yield EngineEvent(
             type="final",
-            content="".join(final_text_parts),
+            content=final_text,
             provider="gemini-api",
             model=request.model,
             usage=total_usage,

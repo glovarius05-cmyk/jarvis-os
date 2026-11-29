@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 _TRANSIENT_ERR_RE = re.compile(
     r"(429|500|502|503|504|rate.?limit|quota|overloaded|unavailable|timeout|timed out|"
-    r"connection|connecterror|readtimeout|service unavailable|bad gateway|temporarily)",
+    r"connection|connecterror|readtimeout|service unavailable|bad gateway|temporarily|empty response)",
     re.IGNORECASE,
 )
 

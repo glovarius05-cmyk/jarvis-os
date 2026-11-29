@@ -425,9 +425,6 @@ class ChatRuntime:
             if not had_error:
                 job = self._jobs.get(session_id)
                 raw_answer = final_text or (job.accumulated_text if job is not None else "")
-                answer, honesty_flag = apply_honesty_guard(
-                    raw_answer, created_background_job=created_bg_job
-                )
                 tool_history = [
                     {
                         "type": str(te.get("type") or ""),
@@ -436,6 +433,35 @@ class ChatRuntime:
                     }
                     for te in (job.tool_events if job is not None else [])
                 ]
+                empty_fallback = False
+                if not str(raw_answer or "").strip() and not cancel_event.is_set():
+                    tool_results = [t for t in tool_history if t["type"] == "tool_result" and t["content"].strip()]
+                    if tool_results:
+                        summary_lines = [
+                            "Модель завершила ход без текстового комментария. Фактические результаты инструментов:"
+                        ]
+                        for tr in tool_results[-8:]:
+                            t_label = tr["tool_name"] or "tool"
+                            summary_lines.append(f"- `{t_label}`: {tr['content'][:400]}")
+                        raw_answer = "\n".join(summary_lines)
+                        empty_fallback = True
+                    else:
+                        had_error = True
+                        error_text = f"[{effective_provider}/{effective_model}] Модель завершила запрос без текста ответа (пустой ответ провайдера)."
+                        self.publish(
+                            {
+                                "type": "error",
+                                "session_id": session_id,
+                                "content": error_text,
+                                "provider": effective_provider,
+                                "model": effective_model,
+                            }
+                        )
+
+            if not had_error:
+                answer, honesty_flag = apply_honesty_guard(
+                    raw_answer, created_background_job=created_bg_job
+                )
                 saved = self._sessions.add_message(
                     session_id,
                     "assistant",
@@ -446,6 +472,7 @@ class ChatRuntime:
                         "usage": final_usage,
                         "cancelled": cancel_event.is_set(),
                         "honesty_guard": honesty_flag,
+                        "empty_answer_fallback": empty_fallback,
                         "trace_id": trace_handle.trace_id if trace_handle is not None else "",
                         "tools": tool_history,
                     },

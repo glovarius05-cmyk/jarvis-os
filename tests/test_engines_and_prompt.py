@@ -372,3 +372,119 @@ async def test_concurrent_tool_execution_parallel_speedup() -> None:
     assert elapsed < 0.15
 
 
+@pytest.mark.asyncio
+async def test_openai_compat_empty_after_tools_triggers_summary_pass() -> None:
+    payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode())
+        payloads.append(body)
+        turn = len(payloads)
+        if turn == 1:
+            sse = (
+                'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"t1","function":{"name":"composio_gmail","arguments":"{\\"action\\":\\"trash\\",\\"message_id\\":\\"m1\\"}"}}]}}]}\n\n'
+                "data: [DONE]\n\n"
+            )
+            return httpx.Response(200, content=sse.encode(), headers={"content-type": "text/event-stream"})
+        if turn == 2:
+            # Provider finishes with empty delta right after tool execution
+            sse = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+            return httpx.Response(200, content=sse.encode(), headers={"content-type": "text/event-stream"})
+        # Third turn has tools stripped so model returns a clean text summary
+        assert "tools" not in body
+        sse3 = 'data: {"choices":[{"delta":{"content":"Письмо m1 перемещено в корзину."}}]}\n\ndata: [DONE]\n\n'
+        return httpx.Response(200, content=sse3.encode(), headers={"content-type": "text/event-stream"})
+
+    engine = OpenAICompatEngine(
+        provider_id="openrouter",
+        base_url="https://mock.local/v1",
+        api_key="test",
+        transport=httpx.MockTransport(handler),
+    )
+
+    async def exec_tool(_name: str, _args: dict) -> str:
+        return "Письмо m1 перемещено в корзину."
+
+    req = EngineRequest(
+        session_id="s_empty_summary",
+        brain="Brain Default",
+        system_prompt="You are Jarvis.",
+        messages=[{"role": "user", "content": "Удали письмо"}],
+        provider="openrouter",
+        model="openrouter/auto",
+        tools=[{"name": "composio_gmail", "description": "Gmail", "parameters": {"type": "object"}}],
+        tool_executor=exec_tool,
+    )
+
+    events = [ev async for ev in engine.stream(req)]
+    assert len(payloads) == 3
+    assert events[-1].type == "final"
+    assert "перемещено в корзину" in events[-1].content
+
+
+@pytest.mark.asyncio
+async def test_openai_compat_inline_sse_error_surfaces_error() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        sse = 'data: {"error":{"message":"Upstream provider timed out","code":504}}\n\ndata: [DONE]\n\n'
+        return httpx.Response(200, content=sse.encode(), headers={"content-type": "text/event-stream"})
+
+    engine = OpenAICompatEngine(
+        provider_id="openrouter",
+        base_url="https://mock.local/v1",
+        api_key="test",
+        transport=httpx.MockTransport(handler),
+    )
+    req = EngineRequest(
+        session_id="s_sse_err",
+        brain="Brain Default",
+        system_prompt="You are Jarvis.",
+        messages=[{"role": "user", "content": "Удали письма"}],
+        provider="openrouter",
+        model="openrouter/auto",
+    )
+    events = [ev async for ev in engine.stream(req)]
+    assert len(events) == 1
+    assert events[0].type == "error"
+    assert "Upstream provider timed out" in events[0].content
+
+
+@pytest.mark.asyncio
+async def test_gemini_api_empty_after_tools_triggers_summary_pass() -> None:
+    payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.read().decode())
+        payloads.append(body)
+        turn = len(payloads)
+        if turn == 1:
+            chunk = {"candidates": [{"content": {"parts": [{"functionCall": {"name": "composio_gmail", "args": {"action": "trash"}}}]}}]}
+            return httpx.Response(200, content=f"data: {json.dumps(chunk)}\n\n".encode(), headers={"content-type": "text/event-stream"})
+        if turn == 2:
+            chunk = {"candidates": [{"finishReason": "MALFORMED_FUNCTION_CALL", "content": {"parts": []}}]}
+            return httpx.Response(200, content=f"data: {json.dumps(chunk)}\n\n".encode(), headers={"content-type": "text/event-stream"})
+        assert "tools" not in body
+        chunk3 = {"candidates": [{"content": {"parts": [{"text": "Письма удалены в корзину."}]}}]}
+        return httpx.Response(200, content=f"data: {json.dumps(chunk3)}\n\n".encode(), headers={"content-type": "text/event-stream"})
+
+    engine = GeminiApiEngine(api_key="gem-key", transport=httpx.MockTransport(handler))
+
+    async def exec_tool(_name: str, _args: dict) -> str:
+        return "Готово"
+
+    req = EngineRequest(
+        session_id="s_gem_summary",
+        brain="Brain Default",
+        system_prompt="You are Jarvis.",
+        messages=[{"role": "user", "content": "Удали письма"}],
+        provider="gemini-api",
+        model="gemini-2.0-flash",
+        tools=[{"name": "composio_gmail", "description": "Gmail", "parameters": {"type": "object"}}],
+        tool_executor=exec_tool,
+    )
+    events = [ev async for ev in engine.stream(req)]
+    assert len(payloads) == 3
+    assert events[-1].type == "final"
+    assert events[-1].content == "Письма удалены в корзину."
+
+
+

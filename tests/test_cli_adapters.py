@@ -281,3 +281,34 @@ print(json.dumps({"event": "step_update", "text_delta": "Still works"}))
     assert events[-1].type == "final"
     assert events[-1].content == "Still works"
     assert user_cfg.read_text(encoding="utf-8") == "{broken json"
+
+
+@pytest.mark.asyncio
+async def test_cli_empty_output_emits_error_not_empty_final(tmp_path: Path) -> None:
+    mock_bin = _write_mock_cli(
+        tmp_path / "mock_agy_empty.py",
+        """
+import sys
+sys.stderr.write("Eligibility check failed")
+""",
+    )
+    engine = AntigravityCliEngine(
+        binary=str(mock_bin),
+        hub_url="http://127.0.0.1:7777/hub/mcp",
+        hub_token="tok",
+        cwd=tmp_path,
+        run_mode="full",
+    )
+    req = EngineRequest(
+        session_id="s_cli_empty",
+        brain="Brain Default",
+        system_prompt="You are Jarvis",
+        messages=[{"role": "user", "content": "Hello"}],
+        provider="antigravity-cli",
+        model="agy-default",
+    )
+    events = [ev async for ev in engine.stream(req)]
+    assert len(events) == 1
+    assert events[0].type == "error"
+    assert "Eligibility check failed" in events[0].content
+

@@ -447,11 +447,19 @@ class BaseCliEngine:
                     model=request.model,
                 )
 
-            if rc != 0 and not acc_text:
+            final_cli_text = "".join(acc_text).strip()
+            if not final_cli_text:
                 err_txt = "".join(stderr_chunks).strip()[:500]
+                if rc != 0:
+                    msg = f"[{self.provider_id}] CLI exited with code {rc}: {err_txt or 'no stderr'}"
+                else:
+                    msg = (
+                        f"[{self.provider_id}] CLI finished without returning a response"
+                        + (f": {err_txt}" if err_txt else ".")
+                    )
                 yield EngineEvent(
                     type="error",
-                    content=f"[{self.provider_id}] CLI exited with code {rc}: {err_txt or 'no stderr'}",
+                    content=msg,
                     provider=self.provider_id,
                     model=request.model,
                 )
@@ -459,7 +467,7 @@ class BaseCliEngine:
 
             yield EngineEvent(
                 type="final",
-                content="".join(acc_text).strip(),
+                content=final_cli_text,
                 provider=self.provider_id,
                 model=request.model,
                 usage=acc_usage,

@@ -142,3 +142,53 @@ def test_websocket_chat_end_to_end_and_providers_endpoint(tmp_path: Path, projec
         history = tc.get(f"/api/sessions/{sid}").json()["messages"]
         assert len(history) == 2
         assert history[1]["content"] == "Hello world!"
+
+
+@pytest.mark.asyncio
+async def test_chat_runtime_never_saves_empty_assistant_bubble(tmp_path: Path, project_root: Path) -> None:
+    class _EmptyAfterToolEngine:
+        async def stream(self, request: EngineRequest) -> AsyncIterator[EngineEvent]:
+            yield EngineEvent(type="tool_call", tool_name="composio_gmail", tool_args={"action": "trash"})
+            yield EngineEvent(type="tool_result", tool_name="composio_gmail", content="Письмо m1 перемещено в корзину.")
+            yield EngineEvent(type="final", content="", provider=request.provider, model=request.model)
+
+    class _PureEmptyEngine:
+        async def stream(self, request: EngineRequest) -> AsyncIterator[EngineEvent]:
+            yield EngineEvent(type="final", content="", provider=request.provider, model=request.model)
+
+    # 1. Tools ran, model emitted empty final text -> fallback summarizes tool results
+    ctr1 = AppContainer.build(
+        code_dir=project_root,
+        state_dir=tmp_path / "st1",
+        brains_dir=tmp_path / "br1",
+        engine_override=_EmptyAfterToolEngine(),
+    )
+    s1 = ctr1.sessions.create_session(brain="Brain Default", title="Tool fallback")
+    ctr1.chat_runtime.start_turn(session_id=s1.id, user_text="Удали письмо")
+    await ctr1.chat_runtime.wait_turn(s1.id, timeout=5.0)
+    msgs1 = ctr1.sessions.list_messages(s1.id)
+    assert len(msgs1) == 2
+    assert "composio_gmail" in msgs1[1].content
+    assert "перемещено в корзину" in msgs1[1].content
+    assert msgs1[1].meta.get("empty_answer_fallback") is True
+
+    # 2. Pure empty output with no tools -> emits error event, never saves empty assistant bubble
+    ctr2 = AppContainer.build(
+        code_dir=project_root,
+        state_dir=tmp_path / "st2",
+        brains_dir=tmp_path / "br2",
+        engine_override=_PureEmptyEngine(),
+    )
+    s2 = ctr2.sessions.create_session(brain="Brain Default", title="Empty error")
+    published: list[dict] = []
+
+    async def _cap(ev: dict) -> None:
+        published.append(ev)
+
+    ctr2.chat_runtime.add_client("c1", _cap)
+    ctr2.chat_runtime.start_turn(session_id=s2.id, user_text="Удали письмо")
+    await ctr2.chat_runtime.wait_turn(s2.id, timeout=5.0)
+    msgs2 = ctr2.sessions.list_messages(s2.id)
+    assert len(msgs2) == 1  # only user message, no blank assistant message
+    assert any(ev.get("type") == "error" for ev in published)
+
