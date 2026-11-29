@@ -57,6 +57,8 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
   mutedRef.current = muted;
   const pcmBufferRef = useRef<{ chunks: string[]; rate: number }>({ chunks: [], rate: 24000 });
   const playbackChainRef = useRef<Promise<void>>(Promise.resolve());
+  const isPlayingLiveRef = useRef(false);
+  const echoGuardUntilRef = useRef(0);
 
   const { speakingId, speakText, playAudioBytes, stop: stopPlayback } = useVoicePlayer(client);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
@@ -81,11 +83,16 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
     const batch = [...chunks];
     pcmBufferRef.current.chunks = [];
     playbackChainRef.current = playbackChainRef.current.then(async () => {
+      isPlayingLiveRef.current = true;
       try {
         const wavB64 = pcm16ChunksToWavBase64(batch, rate);
         const wavBytes = base64ToBytes(wavB64);
-        await playAudioBytes(wavBytes, `live_${Date.now()}.wav`, "gemini-live");
-      } catch {}
+        await playAudioBytes(wavBytes, `live_${Date.now()}.wav`, "gemini-live", { keepAudioMode: true });
+      } catch {
+      } finally {
+        isPlayingLiveRef.current = false;
+        echoGuardUntilRef.current = Date.now() + 350;
+      }
     });
   }, [playAudioBytes]);
 
@@ -95,7 +102,15 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
     encoding: "int16",
     onBuffer: (buf) => {
       const ws = wsRef.current;
-      if (!ws || ws.readyState !== WebSocket.OPEN || mutedRef.current) return;
+      if (
+        !ws ||
+        ws.readyState !== WebSocket.OPEN ||
+        mutedRef.current ||
+        isPlayingLiveRef.current ||
+        Date.now() < echoGuardUntilRef.current
+      ) {
+        return;
+      }
       const raw = new Int16Array(buf.data);
       const pcm16 = resampleInt16To16k(raw, buf.sampleRate || 16000);
       const b64 = bytesToBase64(new Uint8Array(pcm16.buffer, pcm16.byteOffset, pcm16.byteLength));
@@ -171,16 +186,21 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
         } else if (msg.type === "audio" && msg.data) {
           pcmBufferRef.current.rate = msg.rate || 24000;
           pcmBufferRef.current.chunks.push(msg.data);
-          if (pcmBufferRef.current.chunks.length >= 16) {
+          if (pcmBufferRef.current.chunks.length >= 24) {
             flushLiveAudio();
           }
         } else if (msg.type === "turn_complete") {
           flushLiveAudio();
         } else if (msg.type === "interrupted") {
           pcmBufferRef.current.chunks = [];
+          isPlayingLiveRef.current = false;
           stopPlayback();
         } else if (msg.type === "end_conversation") {
           flushLiveAudio();
+          await Promise.race([
+            playbackChainRef.current,
+            new Promise<void>((r) => setTimeout(r, 4000)),
+          ]);
           disconnectLive();
         } else if (msg.type === "error") {
           appendLine("system", `Ошибка: ${msg.message || "Gemini Live error"}`);
@@ -255,9 +275,10 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
     setTurnBusy(true);
     try {
       await recorder.stop();
+      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
       const uri = recorder.uri;
       if (!uri) throw new Error("Аудио не записано");
-      const transcript = await client.transcribeAudioFile(uri, "voice.m4a", "audio/m4a");
+      const transcript = await client.transcribeAudioFile(uri, "voice.m4a", "audio/mp4");
       if (!transcript.trim()) {
         appendLine("system", "Речь не распознана, попробуйте ещё раз");
         setTurnBusy(false);

@@ -101,13 +101,28 @@ async def transcribe_audio_file(file_path: str, language: str = "ru") -> str:
     return await asyncio.to_thread(_transcribe_sync, file_path, language)
 
 
+def _guess_audio_mime(filename: str) -> str:
+    ext = Path(filename or "").suffix.lower()
+    return {
+        ".m4a": "audio/mp4",
+        ".mp4": "audio/mp4",
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".ogg": "audio/ogg",
+        ".webm": "audio/webm",
+        ".aac": "audio/aac",
+    }.get(ext, "audio/mp4")
+
+
 async def _transcribe_cloud(
     data: bytes,
     filename: str = "audio.ogg",
     language: str = "ru",
     openai_key: str = "",
     groq_key: str = "",
+    gemini_key: str = "",
 ) -> str:
+    import base64
     import httpx
 
     # 1. Try Groq Whisper (free & ultra-fast)
@@ -154,6 +169,45 @@ async def _transcribe_cloud(
         except Exception:
             pass
 
+    # 3. Try Google Gemini Flash inline audio transcription (works without ffmpeg/whisper)
+    clean_gemini = str(gemini_key or "").strip()
+    if clean_gemini:
+        mime = _guess_audio_mime(filename)
+        b64_audio = base64.b64encode(data).decode("ascii")
+        prompt = (
+            f"Transcribe the user's speech in this audio verbatim (primary language: {language or 'auto'}). "
+            "Return ONLY the transcribed text, without quotes, labels, or commentary. "
+            "If there is no intelligible speech, return an empty string."
+        )
+        payload = {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {"text": prompt},
+                        {"inlineData": {"mimeType": mime, "data": b64_audio}},
+                    ],
+                }
+            ]
+        }
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            for model_id in ("gemini-2.5-flash", "gemini-2.0-flash"):
+                try:
+                    res = await client.post(
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent",
+                        params={"key": clean_gemini},
+                        json=payload,
+                    )
+                    if res.status_code == 200:
+                        cands = res.json().get("candidates") or []
+                        parts = (cands[0].get("content") or {}).get("parts") or [] if cands else []
+                        txt = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict)).strip()
+                        if txt:
+                            return txt
+                        break
+                except Exception:
+                    continue
+
     return ""
 
 
@@ -163,8 +217,9 @@ async def transcribe_audio_bytes(
     language: str = "ru",
     openai_key: str = "",
     groq_key: str = "",
+    gemini_key: str = "",
 ) -> str:
-    """Transcribe in-memory audio bytes (.ogg from Telegram or .webm from browser mic)."""
+    """Transcribe in-memory audio bytes (.ogg from Telegram, .webm, or .m4a from mobile)."""
     if not data:
         return ""
 
@@ -186,14 +241,15 @@ async def transcribe_audio_bytes(
                 except OSError:
                     pass
 
-    # 2. Fall back to cloud Whisper (Groq / OpenAI)
-    if groq_key or openai_key:
+    # 2. Fall back to cloud Whisper / Gemini
+    if groq_key or openai_key or gemini_key:
         cloud_text = await _transcribe_cloud(
             data,
             filename=f"audio{suffix}",
             language=language,
             openai_key=openai_key,
             groq_key=groq_key,
+            gemini_key=gemini_key,
         )
         if cloud_text:
             return cloud_text

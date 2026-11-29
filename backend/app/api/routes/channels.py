@@ -96,27 +96,73 @@ async def voice_tts(
     }
 
 
+class STTBase64Payload(BaseModel):
+    audio_base64: str = Field(..., min_length=1)
+    filename: str = "dictation.m4a"
+    language: str = "ru"
+
+
+async def _run_stt_bytes(
+    data: bytes,
+    *,
+    filename: str,
+    language: str,
+    container: AppContainer,
+) -> dict[str, str]:
+    from pathlib import Path
+    from app.voice.stt import transcribe_audio_bytes
+
+    suffix = Path(filename or "audio.webm").suffix or ".webm"
+    settings = container.settings.load()
+    openai_key = str(settings.get("openai_api_key") or "")
+    groq_key = str(settings.get("groq_api_key") or "")
+    gemini_key = str(settings.get("gemini_api_key") or "")
+    try:
+        text = await transcribe_audio_bytes(
+            data,
+            suffix=suffix,
+            language=language,
+            openai_key=openai_key,
+            groq_key=groq_key,
+            gemini_key=gemini_key,
+        )
+    except TypeError:
+        text = await transcribe_audio_bytes(data, suffix=suffix, language=language)
+    return {"text": text}
+
+
 @router.post("/api/voice/stt")
 async def voice_stt(
     file: UploadFile = File(...),
     container: AppContainer = Depends(get_container),
 ) -> dict[str, str]:
-    from pathlib import Path
-    from app.voice.stt import transcribe_audio_bytes
-
     data = await file.read()
-    suffix = Path(file.filename or "audio.webm").suffix or ".webm"
-    settings = container.settings.load()
-    openai_key = str(settings.get("openai_api_key") or "")
-    groq_key = str(settings.get("groq_api_key") or "")
+    return await _run_stt_bytes(
+        data,
+        filename=file.filename or "audio.webm",
+        language="ru",
+        container=container,
+    )
+
+
+@router.post("/api/voice/stt-base64")
+async def voice_stt_base64(
+    payload: STTBase64Payload,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, str]:
+    import base64
+    from fastapi import HTTPException
+
+    raw_b64 = payload.audio_base64
+    if "," in raw_b64:
+        raw_b64 = raw_b64.split(",", 1)[1]
     try:
-        text = await transcribe_audio_bytes(
-            data,
-            suffix=suffix,
-            language="ru",
-            openai_key=openai_key,
-            groq_key=groq_key,
-        )
-    except TypeError:
-        text = await transcribe_audio_bytes(data, suffix=suffix, language="ru")
-    return {"text": text}
+        data = base64.b64decode(raw_b64)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid base64 audio payload") from exc
+    return await _run_stt_bytes(
+        data,
+        filename=payload.filename,
+        language=payload.language,
+        container=container,
+    )

@@ -374,16 +374,21 @@ export function ChatScreen({
   const toggleDictation = async () => {
     if (transcribing) return;
     if (!recording) {
-      const perm = await requestRecordingPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert("Микрофон", "Разрешите доступ к микрофону для голосового ввода.");
-        return;
+      try {
+        const perm = await requestRecordingPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert("Микрофон", "Разрешите доступ к микрофону для голосового ввода.");
+          return;
+        }
+        await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+        await recorder.prepareToRecordAsync();
+        recorder.record();
+        setRecording(true);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      } catch (e) {
+        setRecording(false);
+        Alert.alert("Ошибка микрофона", e instanceof Error ? e.message : String(e));
       }
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-      await recorder.prepareToRecordAsync();
-      recorder.record();
-      setRecording(true);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       return;
     }
 
@@ -392,15 +397,20 @@ export function ChatScreen({
     try {
       await recorder.stop();
       const uri = recorder.uri;
-      if (uri) {
-        const text = await client.transcribeAudioFile(uri, "dictation.m4a", "audio/m4a");
-        if (text.trim()) {
-          setInputText((prev) => (prev ? `${prev} ${text.trim()}` : text.trim()));
-        }
+      if (!uri) {
+        Alert.alert("Голосовой ввод", "Не удалось сохранить аудиозапись с микрофона.");
+        return;
+      }
+      const text = await client.transcribeAudioFile(uri, "dictation.m4a", "audio/mp4");
+      if (text.trim()) {
+        setInputText((prev) => (prev ? `${prev} ${text.trim()}` : text.trim()));
+      } else {
+        Alert.alert("Голосовой ввод", "Речь не распознана. Проверьте микрофон или ключ STT/Gemini на сервере.");
       }
     } catch (e) {
       Alert.alert("Ошибка диктовки", e instanceof Error ? e.message : String(e));
     } finally {
+      setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
       setTranscribing(false);
     }
   };

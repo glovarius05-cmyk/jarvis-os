@@ -56,13 +56,36 @@ def resolve_edge_voice_and_pitch(voice: str) -> tuple[str, str]:
     return "ru-RU-DmitryNeural", "+0Hz"
 
 
+def _split_tts_chunks(text: str, max_len: int = 2400) -> list[str]:
+    """Split long text on sentence/word boundaries so edge-tts never cuts off replies."""
+    if len(text) <= max_len:
+        return [text]
+    chunks: list[str] = []
+    rest = text
+    while rest:
+        if len(rest) <= max_len:
+            chunks.append(rest)
+            break
+        window = rest[:max_len]
+        split_at = max(window.rfind(". "), window.rfind("! "), window.rfind("? "), window.rfind("; "))
+        if split_at < max_len // 3:
+            split_at = window.rfind(" ")
+        if split_at <= 0:
+            split_at = max_len
+        else:
+            split_at += 1
+        chunks.append(rest[:split_at].strip())
+        rest = rest[split_at:].strip()
+    return [c for c in chunks if c]
+
+
 async def synthesize_edge_tts(
     text: str,
     *,
     voice: str = "ru-RU-DmitryNeural",
     rate: str = "+0%",
 ) -> tuple[bytes | None, str]:
-    """Synthesize MP3 audio via edge-tts with automatic retry; returns (mp3_bytes, error_or_empty)."""
+    """Synthesize MP3 audio via edge-tts with automatic retry and chunking; returns (mp3_bytes, error_or_empty)."""
     clean = strip_markdown_for_tts(text)
     if not clean:
         return None, "Empty text"
@@ -73,24 +96,35 @@ async def synthesize_edge_tts(
         return None, "edge_tts_not_installed"
 
     edge_voice, edge_pitch = resolve_edge_voice_and_pitch(voice)
+    parts = _split_tts_chunks(clean, max_len=2400)
+    full_buf = io.BytesIO()
     last_err = ""
-    for attempt in range(3):
-        try:
-            kwargs: dict[str, str] = {"voice": edge_voice}
-            if rate and rate != "+0%" and attempt < 2:
-                kwargs["rate"] = rate
-            if edge_pitch and edge_pitch != "+0Hz" and attempt == 0:
-                kwargs["pitch"] = edge_pitch
-            comm = edge_tts.Communicate(clean[:3000], **kwargs)
-            buf = io.BytesIO()
-            async for chunk in comm.stream():
-                if chunk.get("type") == "audio":
-                    buf.write(chunk["data"])
-            audio = buf.getvalue()
-            if audio:
-                return audio, ""
-        except Exception as exc:  # noqa: BLE001
-            last_err = str(exc)
-            await asyncio.sleep(0.5 * (attempt + 1))
 
+    for chunk_text in parts:
+        chunk_audio = b""
+        for attempt in range(3):
+            try:
+                kwargs: dict[str, str] = {"voice": edge_voice}
+                if rate and rate != "+0%" and attempt < 2:
+                    kwargs["rate"] = rate
+                if edge_pitch and edge_pitch != "+0Hz" and attempt == 0:
+                    kwargs["pitch"] = edge_pitch
+                comm = edge_tts.Communicate(chunk_text, **kwargs)
+                buf = io.BytesIO()
+                async for chunk in comm.stream():
+                    if chunk.get("type") == "audio":
+                        buf.write(chunk["data"])
+                chunk_audio = buf.getvalue()
+                if chunk_audio:
+                    break
+            except Exception as exc:  # noqa: BLE001
+                last_err = str(exc)
+                await asyncio.sleep(0.5 * (attempt + 1))
+        if not chunk_audio:
+            return (full_buf.getvalue() or None), (last_err or "No audio generated")
+        full_buf.write(chunk_audio)
+
+    audio = full_buf.getvalue()
+    if audio:
+        return audio, ""
     return None, last_err or "No audio generated"

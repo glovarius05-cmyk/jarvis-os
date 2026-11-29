@@ -225,3 +225,72 @@ async def test_telegram_voice_inbound_and_outbound(
     assert handled is True
     assert len(sent_messages) == 1
     assert len(sent_voices) == 1
+
+
+@pytest.mark.asyncio
+async def test_tts_chunk_splitting_and_stt_gemini_fallback(tmp_path: Path, project_root: Path, monkeypatch) -> None:
+    import base64
+    from app.voice.tts import _split_tts_chunks
+    from app.voice import stt
+
+    long_txt = ("Это первое предложение для проверки озвучки. " * 90).strip()
+    parts = _split_tts_chunks(long_txt, max_len=2400)
+    assert len(parts) >= 2
+    assert all(len(p) <= 2400 for p in parts)
+    assert " ".join(parts) == long_txt
+
+    # Simulate server without ffmpeg/faster-whisper but with gemini_api_key configured
+    monkeypatch.setattr(stt, "_is_ffmpeg_available", lambda: False)
+
+    class _MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def post(self, url, params=None, json=None, **kwargs):
+            assert "generativelanguage.googleapis.com" in url
+            assert json["contents"][0]["parts"][1]["inlineData"]["mimeType"] == "audio/mp4"
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "удали эти письма"}]}}]},
+            )
+
+    monkeypatch.setattr(httpx, "AsyncClient", _MockClient)
+    out = await stt.transcribe_audio_bytes(
+        b"fake-m4a-bytes",
+        suffix=".m4a",
+        language="ru",
+        gemini_key="gem-test-key",
+    )
+    assert out == "удали эти письма"
+
+    # Verify /api/voice/stt-base64 endpoint decodes base64 audio cleanly
+    async def fake_transcribe_b64(data: bytes, suffix: str = ".m4a", **kwargs) -> str:
+        assert data == b"hello-audio"
+        assert suffix == ".m4a"
+        return "тест диктовки"
+
+    monkeypatch.setattr(stt, "transcribe_audio_bytes", fake_transcribe_b64)
+    ctr = AppContainer.build(
+        code_dir=project_root,
+        state_dir=tmp_path / "st_stt",
+        brains_dir=tmp_path / "br_stt",
+        force_login=False,
+    )
+    app = create_app(ctr)
+    with TestClient(app) as tc:
+        resp = tc.post(
+            "/api/voice/stt-base64",
+            json={
+                "audio_base64": base64.b64encode(b"hello-audio").decode("ascii"),
+                "filename": "dictation.m4a",
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.json()["text"] == "тест диктовки"
+

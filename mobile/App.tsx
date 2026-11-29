@@ -183,7 +183,7 @@ export default function App() {
           {(
             [
               { id: "chat", label: "Чат", icon: "chatbubbles" },
-              { id: "voice", label: "Голос", icon: "mic" },
+              { id: "voice", label: "Общение", icon: "headset" },
               { id: "vault", label: "Заметки", icon: "library" },
               { id: "tasks", label: "Задачи", icon: "checkbox" },
             ] as const

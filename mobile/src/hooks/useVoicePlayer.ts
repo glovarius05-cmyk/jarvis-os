@@ -9,8 +9,14 @@ export function useVoicePlayer(client: JarvisApiClient | null) {
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const playerRef = useRef<AudioPlayer | null>(null);
   const tempFileRef = useRef<File | null>(null);
+  const activeResolveRef = useRef<(() => void) | null>(null);
+  const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const stop = useCallback(() => {
+    if (watchdogRef.current) {
+      clearTimeout(watchdogRef.current);
+      watchdogRef.current = null;
+    }
     try {
       Speech.stop();
     } catch {}
@@ -27,19 +33,33 @@ export function useVoicePlayer(client: JarvisApiClient | null) {
       } catch {}
       tempFileRef.current = null;
     }
+    if (activeResolveRef.current) {
+      const res = activeResolveRef.current;
+      activeResolveRef.current = null;
+      res();
+    }
     setSpeakingId(null);
   }, []);
 
   useEffect(() => stop, [stop]);
 
   const playAudioBytes = useCallback(
-    async (bytes: Uint8Array, filename: string, itemId: string): Promise<void> => {
+    async (
+      bytes: Uint8Array,
+      filename: string,
+      itemId: string,
+      opts?: { keepAudioMode?: boolean; timeoutMs?: number }
+    ): Promise<void> => {
       stop();
       setSpeakingId(itemId);
-      await setAudioModeAsync({
-        playsInSilentMode: true,
-        allowsRecording: false,
-      });
+      if (!opts?.keepAudioMode) {
+        try {
+          await setAudioModeAsync({
+            playsInSilentMode: true,
+            allowsRecording: false,
+          });
+        } catch {}
+      }
 
       const file = new File(Paths.cache, filename);
       if (file.exists) file.delete();
@@ -51,13 +71,45 @@ export function useVoicePlayer(client: JarvisApiClient | null) {
       playerRef.current = player;
 
       await new Promise<void>((resolve) => {
-        const sub = player.addListener("playbackStatusUpdate", (st) => {
-          if (st.didJustFinish || st.error) {
-            sub.remove();
-            if (playerRef.current === player) {
-              stop();
+        let settled = false;
+        let sub: { remove: () => void } | null = null;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (watchdogRef.current) {
+            clearTimeout(watchdogRef.current);
+            watchdogRef.current = null;
+          }
+          try {
+            sub?.remove();
+          } catch {}
+          if (activeResolveRef.current === finish) {
+            activeResolveRef.current = null;
+          }
+          if (playerRef.current === player) {
+            try {
+              player.pause();
+              player.remove();
+            } catch {}
+            playerRef.current = null;
+            if (tempFileRef.current) {
+              try {
+                if (tempFileRef.current.exists) tempFileRef.current.delete();
+              } catch {}
+              tempFileRef.current = null;
             }
-            resolve();
+            setSpeakingId(null);
+          }
+          resolve();
+        };
+
+        activeResolveRef.current = finish;
+        const maxWait = opts?.timeoutMs ?? Math.max(15000, Math.min(180000, Math.round(bytes.length / 4) + 5000));
+        watchdogRef.current = setTimeout(finish, maxWait);
+
+        sub = player.addListener("playbackStatusUpdate", (st) => {
+          if (st.didJustFinish || st.error) {
+            finish();
           }
         });
         player.play();

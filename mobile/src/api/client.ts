@@ -285,7 +285,30 @@ export class JarvisApiClient {
     return (await res.json()) as { fallback?: string; spoken_text?: string };
   };
 
-  transcribeAudioFile = async (uri: string, filename = "voice.m4a", mimeType = "audio/m4a"): Promise<string> => {
+  transcribeAudioFile = async (uri: string, filename = "voice.m4a", mimeType = "audio/mp4"): Promise<string> => {
+    try {
+      const { File } = await import("expo-file-system");
+      const file = new File(uri);
+      const b64 = await file.base64();
+      if (b64) {
+        const res64 = await fetch(`${this.baseUrl}/api/voice/stt-base64`, {
+          method: "POST",
+          headers: this.authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ audio_base64: b64, filename, language: "ru" }),
+        });
+        if (res64.ok) {
+          const data64 = (await res64.json()) as { text?: string };
+          return data64.text || "";
+        }
+        if (res64.status !== 404 && res64.status !== 405) {
+          const txt = await res64.text();
+          throw new JarvisApiError(res64.status, txt || `STT HTTP ${res64.status}`);
+        }
+      }
+    } catch (e) {
+      if (e instanceof JarvisApiError) throw e;
+    }
+
     const form = new FormData();
     form.append("file", {
       uri,
