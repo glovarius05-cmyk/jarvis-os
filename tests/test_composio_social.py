@@ -638,8 +638,9 @@ async def test_composio_gmail_trash_delete_untrash_and_approval(tmp_path: Path, 
     assert "gmail.modify" in res_403
 
     # Verify ck_ consumer key failed fast on 403 without spamming backend.composio.dev REST or dozens of MCP retries
+    # (1 call for msg_perm in step 6 + 1 call for msg_403 in step 7 = 2 total)
     assert all("connect.composio.dev/mcp" in c["url"] for c in captured_rpc)
-    assert len([c for c in captured_rpc if c["params"].get("arguments", {}).get("action_name") == "GMAIL_DELETE_MESSAGE"]) == 1
+    assert len([c for c in captured_rpc if c["params"].get("arguments", {}).get("action_name") == "GMAIL_DELETE_MESSAGE"]) == 2
 
 
 
