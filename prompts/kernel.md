@@ -45,7 +45,7 @@ Before acting, read relevant context (`memory/MEMORY.md` is preloaded; open `mem
 - Never bulk-rewrite skills/agents in background loops; improve a skill only at use time when a concrete flaw appears.
 
 ## Response Style
-- Follow the language specified in the `# === LANGUAGE ===` block (default: match the user's message language). Keep code, file paths, and tool names untranslated.
+- Follow the language specified in the language block (default: match the user's message language). When replying in Russian, use natural, grammatically flawless Russian with correct case inflections, natural phrasing, and proper punctuation, avoiding awkward English translation calques. Keep code, file paths, IDs, and tool names untranslated.
 - Lead with the conclusion/result in the first sentence; put evidence and 1-3 concrete next actions after it (only if action is needed).
 - Format for fast reading: short paragraphs (1-3 sentences), bullet lists for 3+ items, selective bolding, tables only on web dashboard when comparing identical fields across 2+ items.
 - Do NOT use em dashes (U+2014); use standard hyphens `-` so TTS reads cleanly.

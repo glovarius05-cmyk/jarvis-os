@@ -1377,7 +1377,76 @@ def register(ctx) -> None:
                 return f"Событие '{summary}' успешно создано в Google Календаре!"
             return f"Не удалось создать событие в календаре: {res.get('error')}"
 
-        return f"Неизвестное действие Календаря: {action}. Доступны: list, create."
+        if action in ("delete", "remove", "cancel"):
+            event_id = str(args.get("event_id") or args.get("id") or "").strip()
+            calendar_id = str(args.get("calendar_id") or "primary").strip()
+            summary_query = str(args.get("summary") or args.get("query") or args.get("topic") or "").strip()
+
+            if not event_id and summary_query:
+                search_res = await _execute_composio_action(
+                    api_key,
+                    "GOOGLECALENDAR_FIND_EVENTS",
+                    {"query": summary_query, "calendar_id": calendar_id},
+                    connected_account_id=ca_id,
+                    user_id=user_id,
+                )
+                if not search_res.get("success"):
+                    search_res = await _execute_composio_action(
+                        api_key,
+                        "GOOGLECALENDAR_LIST_EVENTS",
+                        {"q": summary_query, "calendar_id": calendar_id},
+                        connected_account_id=ca_id,
+                        user_id=user_id,
+                    )
+                if search_res.get("success"):
+                    ev_data = search_res.get("data")
+                    ev_items = []
+                    if isinstance(ev_data, dict):
+                        ev_items = ev_data.get("items") or ev_data.get("response_data", {}).get("items") or ev_data.get("data") or []
+                    elif isinstance(ev_data, list):
+                        ev_items = ev_data
+
+                    for ev in ev_items:
+                        if isinstance(ev, dict) and ev.get("id"):
+                            ev_summary = str(ev.get("summary") or "").lower()
+                            if not summary_query or summary_query.lower() in ev_summary:
+                                event_id = str(ev["id"])
+                                break
+
+            if not event_id:
+                if summary_query:
+                    return f"Событие с темой или описанием '{summary_query}' не найдено в Google Календаре."
+                return "ERROR: 'event_id' или 'query'/'summary' обязательны для удаления события из Google Календаря."
+
+            del_res = await _execute_composio_action(
+                api_key,
+                "GOOGLECALENDAR_DELETE_EVENT",
+                {"calendar_id": calendar_id, "event_id": event_id},
+                connected_account_id=ca_id,
+                user_id=user_id,
+            )
+            if not del_res.get("success"):
+                del_res = await _execute_composio_action(
+                    api_key,
+                    "GOOGLECALENDAR_DELETE_EVENT",
+                    {"event_id": event_id},
+                    connected_account_id=ca_id,
+                    user_id=user_id,
+                )
+            if not del_res.get("success"):
+                del_res = await _execute_composio_action(
+                    api_key,
+                    "GOOGLECALENDAR_REMOVE_EVENT",
+                    {"calendar_id": calendar_id, "event_id": event_id},
+                    connected_account_id=ca_id,
+                    user_id=user_id,
+                )
+            if del_res.get("success"):
+                label = f"'{summary_query}' (`{event_id}`)" if summary_query else f"`{event_id}`"
+                return f"✓ Событие {label} успешно удалено из Google Календаря."
+            return f"Не удалось удалить событие {event_id} из Google Календаря: {del_res.get('error')}"
+
+        return f"Неизвестное действие Календаря: {action}. Доступны: list, create, delete."
 
     async def composio_github(args: dict, _brain: str) -> str:
         api_key = _get_api_key(ctx)
@@ -1753,13 +1822,73 @@ def register(ctx) -> None:
             return f"Не удалось получить информацию о конференции {meeting_id}: {res.get('error')}"
 
         if action in ("delete", "cancel", "remove"):
-            meeting_id = str(args.get("meeting_id") or args.get("id") or "").strip()
-            if not meeting_id:
-                return "ERROR: 'meeting_id' обязателен для действия delete."
+            raw_id = str(args.get("meeting_id") or args.get("id") or "").strip()
+            topic_query = str(args.get("topic") or args.get("title") or args.get("query") or args.get("summary") or "").strip()
+            sync_cal = args.get("sync_calendar", True)
+            if isinstance(sync_cal, str):
+                sync_cal = sync_cal.lower() not in ("false", "0", "no")
+            sync_obs = args.get("sync_obsidian", True)
+            if isinstance(sync_obs, str):
+                sync_obs = sync_obs.lower() not in ("false", "0", "no")
+
+            target_id = ""
+            target_topic = topic_query
+
+            clean_digits = raw_id.replace(" ", "").replace("-", "")
+            if clean_digits.isdigit() and len(clean_digits) >= 8:
+                target_id = clean_digits
+            elif raw_id and not topic_query:
+                topic_query = raw_id
+
+            if not target_id:
+                list_res = await _execute_composio_action(
+                    api_key,
+                    "ZOOM_LIST_MEETINGS",
+                    {"page_size": 30},
+                    connected_account_id=ca_id,
+                    user_id=user_id,
+                )
+                if not list_res.get("success"):
+                    list_res = await _execute_composio_action(
+                        api_key,
+                        "ZOOM_LIST_ALL_MEETINGS",
+                        {"page_size": 30},
+                        connected_account_id=ca_id,
+                        user_id=user_id,
+                    )
+                if list_res.get("success"):
+                    data = list_res.get("data")
+                    meetings_list = []
+                    if isinstance(data, dict):
+                        meetings_list = data.get("meetings") or data.get("response_data", {}).get("meetings") or data.get("data", {}).get("meetings") or []
+                        if not meetings_list and isinstance(data.get("data"), list):
+                            meetings_list = data.get("data")
+                    elif isinstance(data, list):
+                        meetings_list = data
+
+                    for m in meetings_list:
+                        if isinstance(m, dict):
+                            m_topic = str(m.get("topic") or "")
+                            m_id = str(m.get("id") or "")
+                            if topic_query:
+                                if topic_query.lower() in m_topic.lower() or topic_query == m_id:
+                                    target_id = m_id
+                                    target_topic = m_topic
+                                    break
+                            else:
+                                target_id = m_id
+                                target_topic = m_topic
+                                break
+
+            if not target_id:
+                if topic_query:
+                    return f"Конференция с темой '{topic_query}' не найдена в Zoom."
+                return "ERROR: Укажите 'meeting_id' или 'topic' для удаления конференции Zoom."
+
             res = await _execute_composio_action(
                 api_key,
                 "ZOOM_DELETE_A_MEETING",
-                {"meeting_id": meeting_id},
+                {"meeting_id": target_id},
                 connected_account_id=ca_id,
                 user_id=user_id,
             )
@@ -1767,13 +1896,121 @@ def register(ctx) -> None:
                 res = await _execute_composio_action(
                     api_key,
                     "ZOOM_DELETE_MEETING",
-                    {"meeting_id": meeting_id},
+                    {"meeting_id": target_id},
                     connected_account_id=ca_id,
                     user_id=user_id,
                 )
-            if res.get("success"):
-                return f"Конференция Zoom `{meeting_id}` успешно удалена."
-            return f"Не удалось удалить конференцию Zoom {meeting_id}: {res.get('error')}"
+            if not res.get("success"):
+                return f"Не удалось удалить конференцию Zoom {target_id}: {res.get('error')}"
+
+            cal_msg = ""
+            if sync_cal:
+                cal_info = accounts.get("googlecalendar", {}) or accounts.get("calendar", {})
+                cal_ca = cal_info.get("id")
+                if not cal_ca or not str(cal_ca).startswith("ca_"):
+                    settings_svc = ctx.services.get("settings")
+                    if settings_svc is not None:
+                        try:
+                            c_ids = settings_svc.load().get("composio_account_ids") or {}
+                            if c_ids.get("googlecalendar"):
+                                cal_ca = c_ids["googlecalendar"]
+                        except Exception:
+                            pass
+
+                queries = [target_id]
+                if target_topic:
+                    queries.append(f"Zoom: {target_topic}")
+                    queries.append(target_topic)
+
+                cal_deleted = False
+                for q in queries:
+                    search_res = await _execute_composio_action(
+                        api_key,
+                        "GOOGLECALENDAR_FIND_EVENTS",
+                        {"query": q, "calendar_id": "primary"},
+                        connected_account_id=cal_ca,
+                        user_id=cal_info.get("user_id"),
+                    )
+                    if not search_res.get("success"):
+                        search_res = await _execute_composio_action(
+                            api_key,
+                            "GOOGLECALENDAR_LIST_EVENTS",
+                            {"q": q, "calendar_id": "primary"},
+                            connected_account_id=cal_ca,
+                            user_id=cal_info.get("user_id"),
+                        )
+                    if search_res.get("success"):
+                        ev_data = search_res.get("data")
+                        ev_items = []
+                        if isinstance(ev_data, dict):
+                            ev_items = ev_data.get("items") or ev_data.get("response_data", {}).get("items") or ev_data.get("data") or []
+                        elif isinstance(ev_data, list):
+                            ev_items = ev_data
+                        for ev in ev_items:
+                            if isinstance(ev, dict) and ev.get("id"):
+                                del_cal_res = await _execute_composio_action(
+                                    api_key,
+                                    "GOOGLECALENDAR_DELETE_EVENT",
+                                    {"calendar_id": "primary", "event_id": ev["id"]},
+                                    connected_account_id=cal_ca,
+                                    user_id=cal_info.get("user_id"),
+                                )
+                                if del_cal_res.get("success"):
+                                    cal_deleted = True
+                        if cal_deleted:
+                            break
+                if cal_deleted:
+                    cal_msg = "✓ Соответствующее событие удалено из Google Календаря"
+                else:
+                    cal_msg = "В Google Календаре связанных событий не найдено"
+
+            obs_msg = ""
+            if sync_obs:
+                vaults_svc = ctx.services.get("vaults")
+                if vaults_svc is not None:
+                    target_brain = _brain.strip() if _brain and _brain.strip() else ""
+                    if not target_brain:
+                        try:
+                            brains = vaults_svc.list_brains()
+                            if brains:
+                                target_brain = brains[0].name
+                        except Exception:
+                            pass
+                    if not target_brain:
+                        target_brain = "Brain Default"
+
+                    try:
+                        brain_root = vaults_svc.brain_path(target_brain)
+                        meetings_dir = brain_root / "wiki" / "meetings"
+                        deleted_notes = []
+                        if meetings_dir.is_dir():
+                            for p in meetings_dir.glob("*.md"):
+                                try:
+                                    note_text = p.read_text(encoding="utf-8")
+                                    if target_id in note_text or (target_topic and target_topic.replace(" ", "_") in p.name):
+                                        p.unlink()
+                                        deleted_notes.append(p.name)
+                                except Exception:
+                                    continue
+                        if deleted_notes:
+                            obs_msg = f"✓ Удалена заметка из Obsidian: {', '.join(deleted_notes)}"
+                        else:
+                            obs_msg = "В Obsidian связанных заметок не найдено"
+                    except Exception as ex:
+                        obs_msg = f"Obsidian: {ex}"
+
+            out_lines = [
+                "### 🗑 Конференция успешно удалена!",
+                "",
+                f"- 📌 **Тема:** {target_topic or 'Конференция Zoom'}",
+                f"- 🆔 **Meeting ID:** `{target_id}`",
+            ]
+            if cal_msg:
+                out_lines.append(f"- 📅 **Google Календарь:** {cal_msg}")
+            if obs_msg:
+                out_lines.append(f"- 📓 **Obsidian:** {obs_msg}")
+
+            return "\n".join(out_lines).strip()
 
         if action in ("create", "new", "schedule", "add"):
             topic = str(args.get("topic") or args.get("title") or args.get("summary") or "Встреча в Zoom").strip()
@@ -2391,7 +2628,7 @@ def register(ctx) -> None:
 
     ctx.register_tool(
         name="composio_calendar",
-        description="Interact with Google Calendar via Composio: list upcoming meetings/events or create new events.",
+        description="Interact with Google Calendar via Composio: list upcoming meetings/events, create new events, or delete events.",
         handler=composio_calendar,
         min_mode="safe",
         schema={
@@ -2399,9 +2636,17 @@ def register(ctx) -> None:
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["list", "create"],
-                    "description": "Action: 'list' (upcoming events) or 'create' (new event)",
+                    "enum": ["list", "create", "delete"],
+                    "description": "Action: 'list' (upcoming events), 'create' (new event), or 'delete' (delete event)",
                     "default": "list",
+                },
+                "event_id": {
+                    "type": "string",
+                    "description": "Google Calendar event ID for action='delete'",
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Search query or topic to find event for action='delete'",
                 },
                 "limit": {
                     "type": "integer",
@@ -2414,7 +2659,7 @@ def register(ctx) -> None:
                 },
                 "summary": {
                     "type": "string",
-                    "description": "Event title/summary for action='create'",
+                    "description": "Event title/summary for action='create' or search filter for action='delete'",
                 },
                 "start_time": {
                     "type": "string",
@@ -2485,7 +2730,7 @@ def register(ctx) -> None:
                 },
                 "topic": {
                     "type": "string",
-                    "description": "Meeting topic/title for action='create'",
+                    "description": "Meeting topic/title for action='create' or action='delete'",
                 },
                 "start_time": {
                     "type": "string",
@@ -2510,7 +2755,7 @@ def register(ctx) -> None:
                 },
                 "meeting_id": {
                     "type": "string",
-                    "description": "Meeting ID for action='get' or action='delete'",
+                    "description": "Meeting ID for action='get' or action='delete' (can be omitted for delete if topic is provided)",
                 },
                 "limit": {
                     "type": "integer",
@@ -2523,12 +2768,12 @@ def register(ctx) -> None:
                 },
                 "sync_calendar": {
                     "type": "boolean",
-                    "description": "Whether to automatically create event in Google Calendar (default: true)",
+                    "description": "Whether to automatically create/delete event in Google Calendar (default: true)",
                     "default": True,
                 },
                 "sync_obsidian": {
                     "type": "boolean",
-                    "description": "Whether to automatically create meeting note in Obsidian vault (default: true)",
+                    "description": "Whether to automatically create/delete meeting note in Obsidian vault (default: true)",
                     "default": True,
                 },
             },

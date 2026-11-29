@@ -723,6 +723,16 @@ async def test_composio_zoom_workflow_and_sync(tmp_path: Path, monkeypatch: pyte
                     200,
                     json={"response_data": {"id": "cal_evt_789"}},
                 )
+            if "GOOGLECALENDAR_FIND_EVENTS" in u or "GOOGLECALENDAR_LIST_EVENTS" in u:
+                return httpx.Response(
+                    200,
+                    json={"response_data": {"items": [{"id": "cal_evt_789", "summary": "Zoom: Обсуждение релиза"}]}},
+                )
+            if "GOOGLECALENDAR_DELETE_EVENT" in u:
+                return httpx.Response(
+                    200,
+                    json={"response_data": {"success": True}},
+                )
             if "ZOOM_LIST_MEETINGS" in u:
                 return httpx.Response(
                     200,
@@ -820,14 +830,30 @@ async def test_composio_zoom_workflow_and_sync(tmp_path: Path, monkeypatch: pyte
     )
     assert "Синхронизация по проекту" in feed_out
 
-    # 5. Delete meeting
-    del_out = await hub.call_tool(
-        name="composio_zoom",
-        args={"action": "delete", "meeting_id": "89212345678"},
+    # 5. Direct delete from Google Calendar
+    cal_del_out = await hub.call_tool(
+        name="composio_calendar",
+        args={"action": "delete", "summary": "Обсуждение релиза"},
         brain="Brain Default",
         run_mode="safe",
     )
-    assert "успешно удалена" in del_out
+    assert "успешно удалено из Google Календаря" in cal_del_out
+
+    # 6. Smart delete conference from Zoom + Calendar + Obsidian note cleanup
+    del_out = await hub.call_tool(
+        name="composio_zoom",
+        args={"action": "delete", "topic": "Обсуждение релиза", "sync_calendar": True, "sync_obsidian": True},
+        brain="Brain Default",
+        run_mode="safe",
+    )
+    assert "Конференция успешно удалена" in del_out
+    assert "89212345678" in del_out
+    assert "✓ Соответствующее событие удалено из Google Календаря" in del_out
+    assert "✓ Удалена заметка из Obsidian" in del_out
+
+    # Verify Obsidian note was deleted from vault
+    remaining_notes = list((brain_path / "wiki" / "meetings").glob("*.md"))
+    assert len(remaining_notes) == 0
 
 
 

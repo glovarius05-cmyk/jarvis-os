@@ -176,7 +176,8 @@ class PromptBuilder:
                         "To check Gmail inbox or search emails, prefer `composio_gmail(action='list', query='in:inbox')` which returns full subjects, senders, dates, and snippets.\n"
                         "To delete Gmail messages safely (move to Trash), first get message IDs via `list`/`search` and then call `composio_gmail(action='trash', message_id='...')` or pass `message_ids=[...]` (use `permanent=True` only when the user explicitly asks to bypass Trash forever, which triggers confirmation and requires full mail.google.com OAuth scope).\n"
                         "To check GitHub repositories, issues, or PRs, call `composio_github(action='repos')` or `composio_github(action='issues', repo='owner/repo')`.\n"
-                        "To create, schedule, list, or delete Zoom meetings, use `composio_zoom(action='create', topic='...', start_time='...', duration=45, agenda='...', sync_calendar=True, sync_obsidian=True)` which returns direct join links, passcode, and auto-syncs to Google Calendar and Obsidian.\n"
+                        "To manage Google Calendar events, use `composio_calendar(action='list')`, `composio_calendar(action='create', summary='...', start_time='...')`, or delete events via `composio_calendar(action='delete', event_id='...')` (or pass summary/query to find and delete).\n"
+                        "To create, schedule, list, or delete Zoom meetings, use `composio_zoom`. When the user asks to delete a conference or cancel a meeting ('удали эту конференцию', 'удали встречу'), call `composio_zoom(action='delete', topic='...')` or pass `meeting_id` if known; by default it automatically deletes the meeting from Zoom, removes the corresponding event from Google Calendar, and cleans up the note in Obsidian. NEVER say there is a sync error without calling the tool.\n"
                         "For other connected services (Google Photos, Google Drive, Google Docs, Google Sheets, Slack, Stripe, Airtable, Cloudflare, WhatsApp, Notion, Hugging Face, eBay, Context7), call `composio_feed(platform='...')` or discover/run any tool via `composio_search(app='...')` + `composio_action(app='...', action_name='...', arguments={...})`.\n"
                         "IMPORTANT RESPONSE RULE: Always present the full, complete answer directly inside your chat message (including email subjects, senders, dates, summaries, or task results). Never reply with only a `.md` file path or bare message IDs."
                     )
@@ -188,14 +189,39 @@ class PromptBuilder:
         ch_desc = _CHANNEL_INSTRUCTIONS.get(channel, _CHANNEL_INSTRUCTIONS["web"])
         sections.append(f"# === CURRENT CHANNEL ===\n{ch_desc}")
 
-        # 5. Language block
-        if pinned_lang:
-            lang_block = f"Always reply in `{pinned_lang}` unless the user explicitly asks to switch."
+        # 5. Language & Linguistic Quality block
+        active_lang = pinned_lang.strip()
+        if not active_lang and self._settings is not None:
+            try:
+                active_lang = str(self._settings.load().get("language") or "").strip()
+            except Exception:
+                pass
+
+        if not active_lang and core_mem:
+            if "Language: Russian" in core_mem or "язык: русский" in core_mem.lower():
+                active_lang = "Russian"
+
+        if active_lang.lower() in ("ru", "russian", "русский"):
+            lang_block = (
+                "Основной язык общения: РУССКИЙ (Russian).\n"
+                "- ВСЕГДА отвечай на безупречном, грамотном и естественном русском языке.\n"
+                "- Строго соблюдай правила русской грамматики, орфографии и пунктуации: правильные падежи, окончания, согласование родов и времён.\n"
+                "- Категорически избегай машинного дословного перевода и калек с английского (не используй 'это делает смысл', 'я являюсь', корявые неестественные фразы).\n"
+                "- Чётко понимай русский контекст: если пользователь пишет 'эту встречу', 'удали то, что создал', 'последнюю запись' - определи контекст и сразу выполни действие через соответствующие инструменты, не требуя от пользователя технические ID.\n"
+                "- Технические идентификаторы, пути к файлам, названия инструментов и код оставляй в оригинальном виде."
+            )
+        elif active_lang:
+            lang_block = (
+                f"Always reply in `{active_lang}` unless the user explicitly asks to switch.\n"
+                "Maintain high grammatical precision, natural phrasing, and appropriate tone. "
+                "Keep code, file paths, IDs, and tool names untranslated."
+            )
         else:
             lang_block = (
-                "Reply in the exact language the user wrote their latest message in. "
-                "Keep code, file paths, and tool names untranslated."
+                "Reply in the exact language the user wrote their latest message in.\n"
+                "When communicating in Russian: write in flawless, natural, grammatically correct Russian with proper case inflections, syntax, and natural professional tone, avoiding literal translation calques from English.\n"
+                "Keep code, file paths, IDs, and tool names untranslated."
             )
-        sections.append(f"# === LANGUAGE ===\n{lang_block}")
+        sections.append(f"# === LANGUAGE & LINGUISTIC QUALITY ===\n{lang_block}")
 
         return "\n\n".join(sections)
