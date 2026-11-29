@@ -54,3 +54,36 @@ def test_vault_write_bytes(tmp_path: Path) -> None:
     p = manager.write_bytes("TestBrain", "uploads/test.png", data)
     assert p.is_file()
     assert p.read_bytes() == data
+
+
+def test_brain_manifest_endpoint_for_obsidian_sync(tmp_path: Path, project_root: Path) -> None:
+    import hashlib
+    from fastapi.testclient import TestClient
+    from app.container import AppContainer
+    from app.main import create_app
+
+    ctr = AppContainer.build(
+        code_dir=project_root,
+        state_dir=tmp_path / "state",
+        brains_dir=tmp_path / "brains",
+        force_login=False,
+    )
+    app = create_app(ctr)
+    with TestClient(app) as tc:
+        put_res = tc.put(
+            "/api/brain/file",
+            json={"path": "wiki/notes/obsidian_sync_test.md", "content": "Привет Obsidian!"},
+        )
+        assert put_res.status_code == 200
+        put_data = put_res.json()
+        expected_hash = hashlib.sha256("Привет Obsidian!".encode("utf-8")).hexdigest()
+        assert put_data["sha256"] == expected_hash
+
+        man = tc.get("/api/brain/manifest")
+        assert man.status_code == 200
+        files = man.json()["files"]
+        hit = next((f for f in files if f["path"] == "wiki/notes/obsidian_sync_test.md"), None)
+        assert hit is not None
+        assert hit["sha256"] == expected_hash
+        assert hit["size"] > 0
+

@@ -237,12 +237,66 @@ def write_brain_file(
     brain: str | None = Query(default=None),
     container: AppContainer = Depends(get_container),
 ) -> dict:
+    import hashlib
+
     b = _active_brain(container, brain)
     try:
-        container.vaults.write_text(b, payload.path, payload.content)
+        target = container.vaults.write_text(b, payload.path, payload.content)
     except (ValueError, VaultPathError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"ok": True, "brain": b, "path": payload.path}
+    raw_bytes = payload.content.encode("utf-8")
+    st = target.stat() if hasattr(target, "stat") else None
+    return {
+        "ok": True,
+        "brain": b,
+        "path": payload.path,
+        "sha256": hashlib.sha256(raw_bytes).hexdigest(),
+        "mtime": st.st_mtime if st else 0.0,
+    }
+
+
+@router.get("/api/brain/manifest")
+def get_brain_manifest(
+    brain: str | None = Query(default=None),
+    container: AppContainer = Depends(get_container),
+) -> dict:
+    """Return file manifest (path, mtime, size, sha256) for 2-way Obsidian mobile sync."""
+    import hashlib
+
+    b = _active_brain(container, brain)
+    root = container.vaults.brain_path(b)
+    skip_dirs = {".git", ".obsidian", ".trash", "uploads", "__pycache__", "node_modules"}
+    allowed_exts = {".md", ".txt"}
+    items: list[dict[str, object]] = []
+
+    if root.exists():
+        for p in sorted(root.rglob("*")):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(root)
+            if any(part in skip_dirs or part.startswith(".") for part in rel.parts[:-1]):
+                continue
+            if p.suffix.lower() not in allowed_exts:
+                continue
+            try:
+                st = p.stat()
+                if st.st_size > 2 * 1024 * 1024:
+                    continue
+                digest = hashlib.sha256(p.read_bytes()).hexdigest()
+                items.append(
+                    {
+                        "path": rel.as_posix(),
+                        "mtime": round(st.st_mtime, 3),
+                        "size": st.st_size,
+                        "sha256": digest,
+                    }
+                )
+            except OSError:
+                continue
+            if len(items) >= 2000:
+                break
+
+    return {"brain": b, "files": items}
 
 
 @router.get("/api/brain/raw")

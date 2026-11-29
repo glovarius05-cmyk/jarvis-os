@@ -92,6 +92,32 @@ export interface BrainGraphResponse {
   edges?: Array<{ source: string; target: string }>;
 }
 
+export interface BrainManifestItem {
+  path: string;
+  mtime: number;
+  size: number;
+  sha256: string;
+}
+
+export interface ObsidianSyncConfig {
+  folderUri: string;
+  folderName: string;
+  brain: string;
+  autoSync: boolean;
+  intervalSec: number;
+  lastSyncAt: number;
+  lastSummary?: string;
+  knownHashes: Record<string, string>;
+}
+
+export interface ObsidianSyncResult {
+  uploaded: number;
+  downloaded: number;
+  unchanged: number;
+  errors: string[];
+  nextConfig: ObsidianSyncConfig;
+}
+
 export interface SessionItem {
   id: string;
   title: string;

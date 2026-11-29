@@ -15,7 +15,7 @@ import {
 } from "react-native";
 import type { JarvisApiClient } from "../api/client";
 import { COLORS } from "../constants/theme";
-import type { BrainGraphNode, BrainItem, BrainSearchHit } from "../types/api";
+import type { BrainGraphNode, BrainItem, BrainSearchHit, ObsidianSyncConfig } from "../types/api";
 
 interface Props {
   client: JarvisApiClient;
@@ -23,9 +23,27 @@ interface Props {
   brains: BrainItem[];
   onChangeBrain: (brainName: string) => Promise<void>;
   onRefreshBrains: () => Promise<void>;
+  syncConfig: ObsidianSyncConfig | null;
+  syncingVault: boolean;
+  onPickSyncFolder: () => Promise<void>;
+  onToggleAutoSync: () => Promise<void>;
+  onSyncNow: () => Promise<void>;
+  onClearSyncFolder: () => Promise<void>;
 }
 
-export function VaultScreen({ client, activeBrain, brains, onChangeBrain, onRefreshBrains }: Props) {
+export function VaultScreen({
+  client,
+  activeBrain,
+  brains,
+  onChangeBrain,
+  onRefreshBrains,
+  syncConfig,
+  syncingVault,
+  onPickSyncFolder,
+  onToggleAutoSync,
+  onSyncNow,
+  onClearSyncFolder,
+}: Props) {
   const [nodes, setNodes] = useState<BrainGraphNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
@@ -216,6 +234,65 @@ export function VaultScreen({ client, activeBrain, brains, onChangeBrain, onRefr
           <Pressable onPress={() => setNewNoteModal(true)} style={styles.newNoteBtn}>
             <Ionicons name="add" size={20} color="#09090b" />
           </Pressable>
+        </View>
+
+        {/* Android Local Obsidian Auto-Sync Bar */}
+        <View style={styles.syncBar}>
+          <Pressable onPress={onPickSyncFolder} style={styles.syncFolderBtn}>
+            <Ionicons name="folder-open-outline" size={15} color={COLORS.amber} />
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={styles.syncFolderTitle}>
+                {syncConfig?.folderUri ? `Obsidian: ${syncConfig.folderName}` : "Подключить папку Obsidian"}
+              </Text>
+              <Text numberOfLines={1} style={styles.syncFolderSub}>
+                {syncConfig?.folderUri
+                  ? syncConfig.lastSyncAt
+                    ? `${syncConfig.lastSummary || "Готово"} · ${new Date(syncConfig.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                    : "Готово к синхронизации"
+                  : "Выберите локальный Vault на телефоне для авто-синхронизации"}
+              </Text>
+            </View>
+          </Pressable>
+
+          {syncConfig?.folderUri && (
+            <View style={styles.syncActions}>
+              <Pressable
+                onPress={onToggleAutoSync}
+                style={[styles.autoPill, syncConfig.autoSync && styles.autoPillActive]}
+              >
+                <Text style={[styles.autoPillText, syncConfig.autoSync && { color: COLORS.emerald }]}>
+                  {syncConfig.autoSync ? "Авто ВКЛ" : "Авто ВЫКЛ"}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={async () => {
+                  await onSyncNow();
+                  await loadGraph();
+                }}
+                disabled={syncingVault}
+                style={styles.syncNowBtn}
+              >
+                {syncingVault ? (
+                  <ActivityIndicator size="small" color={COLORS.amber} />
+                ) : (
+                  <Ionicons name="sync" size={16} color={COLORS.amber} />
+                )}
+              </Pressable>
+
+              <Pressable
+                onPress={() =>
+                  Alert.alert("Отключить папку?", `Отвязать "${syncConfig.folderName}" от авто-синхронизации?`, [
+                    { text: "Отмена", style: "cancel" },
+                    { text: "Отвязать", style: "destructive", onPress: () => void onClearSyncFolder() },
+                  ])
+                }
+                style={{ padding: 4 }}
+              >
+                <Ionicons name="close-circle-outline" size={16} color={COLORS.textMuted} />
+              </Pressable>
+            </View>
+          )}
         </View>
       </View>
 
@@ -425,6 +502,51 @@ const styles = StyleSheet.create({
   },
   addChipText: { color: COLORS.amber, fontSize: 13, fontWeight: "600" },
   searchRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8 },
+  syncBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 12,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 11,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  syncFolderBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  syncFolderTitle: { color: COLORS.text, fontSize: 12, fontWeight: "700" },
+  syncFolderSub: { color: COLORS.textMuted, fontSize: 11 },
+  syncActions: { flexDirection: "row", alignItems: "center", gap: 6 },
+  autoPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    backgroundColor: COLORS.bg,
+  },
+  autoPillActive: {
+    borderColor: "rgba(16, 185, 129, 0.45)",
+    backgroundColor: COLORS.emeraldSoft,
+  },
+  autoPillText: { color: COLORS.textSecondary, fontSize: 10, fontWeight: "700" },
+  syncNowBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: COLORS.amberSoft,
+    borderWidth: 1,
+    borderColor: COLORS.amberBorder,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   searchBox: {
     flex: 1,
     flexDirection: "row",

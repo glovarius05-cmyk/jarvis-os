@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { JarvisApiClient, JarvisApiError } from "./src/api/client";
 import { COLORS } from "./src/constants/theme";
@@ -12,12 +12,15 @@ import { VaultScreen } from "./src/screens/VaultScreen";
 import { VoiceScreen } from "./src/screens/VoiceScreen";
 import {
   clearServerToken,
+  loadObsidianSyncConfig,
   loadSavedVoice,
   loadServerConfig,
+  saveObsidianSyncConfig,
   saveServerConfig,
   saveVoice,
 } from "./src/storage/credentials";
-import type { BrainItem, ProviderStatus, ServerConfig, SystemStatus } from "./src/types/api";
+import type { BrainItem, ObsidianSyncConfig, ProviderStatus, ServerConfig, SystemStatus } from "./src/types/api";
+import { pickObsidianVaultFolder, syncObsidianVault } from "./src/utils/obsidianSync";
 
 type TabId = "chat" | "voice" | "vault" | "tasks";
 
@@ -33,6 +36,9 @@ export default function App() {
   const [activeBrain, setActiveBrain] = useState("Brain Default");
   const [activeSessionId, setActiveSessionId] = useState("");
   const [selectedVoice, setSelectedVoice] = useState("Charon");
+  const [syncConfig, setSyncConfig] = useState<ObsidianSyncConfig | null>(null);
+  const [syncingVault, setSyncingVault] = useState(false);
+  const syncInFlightRef = useRef(false);
 
   const client = useMemo(
     () => (serverConfig ? new JarvisApiClient(serverConfig.baseUrl, serverConfig.token) : null),
@@ -68,8 +74,13 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const [savedCfg, savedVoice] = await Promise.all([loadServerConfig(), loadSavedVoice()]);
+        const [savedCfg, savedVoice, savedSync] = await Promise.all([
+          loadServerConfig(),
+          loadSavedVoice(),
+          loadObsidianSyncConfig(),
+        ]);
         setSelectedVoice(savedVoice);
+        if (savedSync) setSyncConfig(savedSync);
         if (savedCfg) {
           setServerConfig(savedCfg);
           await loadWorkspace(new JarvisApiClient(savedCfg.baseUrl, savedCfg.token));
@@ -111,6 +122,93 @@ export default function App() {
       await client.patchSettings({ voice: { tts_voice: voiceId } }).catch(() => {});
     }
   };
+
+  const runObsidianSync = useCallback(
+    async (overrideCfg?: ObsidianSyncConfig | null, silent = true) => {
+      const cfg = overrideCfg ?? syncConfig;
+      if (!client || !cfg?.folderUri || syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
+      setSyncingVault(true);
+      try {
+        const targetCfg: ObsidianSyncConfig = { ...cfg, brain: cfg.brain || activeBrain };
+        const res = await syncObsidianVault(client, targetCfg);
+        setSyncConfig(res.nextConfig);
+        await saveObsidianSyncConfig(res.nextConfig);
+        if (res.uploaded > 0 || res.downloaded > 0) {
+          const br = await client.listBrains().catch(() => null);
+          if (br?.brains) setBrains(br.brains);
+        }
+        if (!silent) {
+          Alert.alert(
+            "Синхронизация Obsidian",
+            `Загружено на сервер: ${res.uploaded}\nСкачано на телефон: ${res.downloaded}\nБез изменений: ${res.unchanged}${res.errors.length ? `\nОшибки (${res.errors.length}): ${res.errors[0]}` : ""}`
+          );
+        }
+      } catch (e) {
+        if (!silent) {
+          Alert.alert("Ошибка синхронизации", e instanceof Error ? e.message : String(e));
+        }
+      } finally {
+        syncInFlightRef.current = false;
+        setSyncingVault(false);
+      }
+    },
+    [activeBrain, client, syncConfig]
+  );
+
+  const handlePickSyncFolder = async () => {
+    try {
+      const folder = await pickObsidianVaultFolder();
+      if (!folder) return;
+      const nextCfg: ObsidianSyncConfig = {
+        folderUri: folder.uri,
+        folderName: folder.name,
+        brain: activeBrain,
+        autoSync: true,
+        intervalSec: 60,
+        lastSyncAt: 0,
+        knownHashes: syncConfig?.folderUri === folder.uri ? syncConfig.knownHashes : {},
+      };
+      setSyncConfig(nextCfg);
+      await saveObsidianSyncConfig(nextCfg);
+      await runObsidianSync(nextCfg, false);
+    } catch (e) {
+      Alert.alert("Папка Obsidian", e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleToggleAutoSync = async () => {
+    if (!syncConfig) return;
+    const nextCfg = { ...syncConfig, autoSync: !syncConfig.autoSync, brain: activeBrain };
+    setSyncConfig(nextCfg);
+    await saveObsidianSyncConfig(nextCfg);
+    if (nextCfg.autoSync) {
+      runObsidianSync(nextCfg, true);
+    }
+  };
+
+  const handleClearSyncFolder = async () => {
+    setSyncConfig(null);
+    await saveObsidianSyncConfig(null);
+  };
+
+  useEffect(() => {
+    if (!client || !syncConfig?.folderUri || !syncConfig.autoSync) return;
+    runObsidianSync(syncConfig, true);
+    const intervalMs = Math.max(20, syncConfig.intervalSec || 60) * 1000;
+    const timer = setInterval(() => {
+      runObsidianSync(undefined, true);
+    }, intervalMs);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        runObsidianSync(undefined, true);
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [client, runObsidianSync, syncConfig?.autoSync, syncConfig?.folderUri, syncConfig?.intervalSec]);
 
   if (booting) {
     return (
@@ -174,6 +272,12 @@ export default function App() {
               brains={brains}
               onChangeBrain={handleChangeBrain}
               onRefreshBrains={handleRefreshBrains}
+              syncConfig={syncConfig}
+              syncingVault={syncingVault}
+              onPickSyncFolder={handlePickSyncFolder}
+              onToggleAutoSync={handleToggleAutoSync}
+              onSyncNow={() => runObsidianSync(undefined, false)}
+              onClearSyncFolder={handleClearSyncFolder}
             />
           )}
           {tab === "tasks" && <TasksScreen client={client} activeBrain={activeBrain} />}

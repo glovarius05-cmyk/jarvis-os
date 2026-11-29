@@ -169,10 +169,20 @@ export class JarvisApiClient {
 
   writeBrainFile = (path: string, content: string, brain?: string) => {
     const qs = brain ? `?brain=${encodeURIComponent(brain)}` : "";
-    return this.requestJson<{ ok: boolean; path: string }>(`/api/brain/file${qs}`, {
-      method: "PUT",
-      body: JSON.stringify({ path, content }),
-    });
+    return this.requestJson<{ ok: boolean; path: string; sha256?: string; mtime?: number }>(
+      `/api/brain/file${qs}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ path, content }),
+      }
+    );
+  };
+
+  getBrainManifest = (brain?: string) => {
+    const qs = brain ? `?brain=${encodeURIComponent(brain)}` : "";
+    return this.requestJson<{ brain: string; files: import("../types/api").BrainManifestItem[] }>(
+      `/api/brain/manifest${qs}`
+    );
   };
 
   // ---- Sessions & Chat ----

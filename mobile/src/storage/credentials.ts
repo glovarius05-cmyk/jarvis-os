@@ -1,6 +1,7 @@
+import { File, Paths } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
-import type { ServerConfig } from "../types/api";
+import type { ObsidianSyncConfig, ServerConfig } from "../types/api";
 
 const KEYS = {
   baseUrl: "jarvis_mobile_base_url",
@@ -77,4 +78,38 @@ export async function loadLastSessionId(): Promise<string> {
 export async function saveLastSessionId(sessionId: string): Promise<void> {
   if (sessionId) await setItem(KEYS.sessionId, sessionId);
   else await deleteItem(KEYS.sessionId);
+}
+
+const SYNC_FILE_NAME = "obsidian_sync_config.json";
+
+export async function loadObsidianSyncConfig(): Promise<ObsidianSyncConfig | null> {
+  try {
+    if (Platform.OS === "web") {
+      const raw = globalThis.localStorage?.getItem(SYNC_FILE_NAME);
+      return raw ? (JSON.parse(raw) as ObsidianSyncConfig) : null;
+    }
+    const f = new File(Paths.document, SYNC_FILE_NAME);
+    if (!f.exists) return null;
+    const raw = await f.text();
+    return raw ? (JSON.parse(raw) as ObsidianSyncConfig) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveObsidianSyncConfig(cfg: ObsidianSyncConfig | null): Promise<void> {
+  try {
+    if (Platform.OS === "web") {
+      if (cfg) globalThis.localStorage?.setItem(SYNC_FILE_NAME, JSON.stringify(cfg));
+      else globalThis.localStorage?.removeItem(SYNC_FILE_NAME);
+      return;
+    }
+    const f = new File(Paths.document, SYNC_FILE_NAME);
+    if (!cfg) {
+      if (f.exists) f.delete();
+      return;
+    }
+    if (!f.exists) f.create();
+    f.write(JSON.stringify(cfg));
+  } catch {}
 }
