@@ -65,6 +65,13 @@ def test_voice_live_tools_and_date_instruction(tmp_path: Path):
     assert "jarvis_task" in names
     assert "end_voice_conversation" in names
 
+    gmail_tool = next(f for f in fn_decls if f["name"] == "composio_gmail")
+    gmail_actions = gmail_tool["parameters"]["properties"]["action"]["enum"]
+    for act in ("trash", "delete", "untrash"):
+        assert act in gmail_actions
+    assert "message_ids" in gmail_tool["parameters"]["properties"]
+    assert "permanent" in gmail_tool["parameters"]["properties"]
+
 
 def test_voice_stop_phrase_detection():
     from app.api.routes.voice_live import _is_voice_stop_phrase

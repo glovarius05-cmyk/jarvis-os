@@ -133,8 +133,30 @@ export interface ChatToolEvent {
   content?: string;
 }
 
+export interface PendingApprovalItem {
+  approval_id: string;
+  session_id: string;
+  brain: string;
+  tool_name: string;
+  args: Record<string, unknown>;
+  reason: string;
+  channel: string;
+  status: string;
+  created_at: number;
+}
+
 export interface ChatWsEvent {
-  type: "hello" | "pong" | "turn_start" | "stream" | "tool_call" | "tool_result" | "error" | "final";
+  type:
+    | "hello"
+    | "pong"
+    | "turn_start"
+    | "stream"
+    | "tool_call"
+    | "tool_result"
+    | "approval_request"
+    | "approval_resolved"
+    | "error"
+    | "final";
   session_id?: string;
   content?: string;
   provider?: string;
@@ -142,6 +164,13 @@ export interface ChatWsEvent {
   mode?: string;
   tool_name?: string;
   tool_args?: Record<string, unknown>;
+  approval_id?: string;
+  args?: Record<string, unknown>;
+  reason?: string;
+  brain?: string;
+  channel?: string;
+  status?: string;
+  created_at?: number;
   active_jobs?: Array<{ session_id: string; accumulated_text?: string; provider?: string; model?: string }>;
 }
 

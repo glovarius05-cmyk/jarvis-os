@@ -3,7 +3,7 @@
 Provides:
 - composio_status (readonly): inspect API key status and list connected accounts (Gmail with email address, Calendar, etc.).
 - composio_connect (safe): initiate OAuth connection flow for Gmail, Calendar, Twitter, LinkedIn, etc.
-- composio_gmail (safe): inspect Gmail profile, search/read emails, or send emails.
+- composio_gmail (safe): inspect Gmail profile, search/read emails, send emails, move emails to trash (or permanently delete), and restore from trash.
 - composio_calendar (safe): list upcoming calendar events or create new events.
 - composio_feed (readonly): fetch recent posts, mentions, emails, or events.
 - composio_post (full): publish posts, threads, or updates with strict platform constraints.
@@ -160,7 +160,11 @@ async def _execute_composio_action(
                         raw_text = ""
                         if isinstance(data, dict):
                             if data.get("isError"):
-                                last_error = json.dumps(data)
+                                err_content = data.get("content", [])
+                                if isinstance(err_content, list) and err_content and isinstance(err_content[0], dict):
+                                    last_error = str(err_content[0].get("text") or json.dumps(data))
+                                else:
+                                    last_error = json.dumps(data)
                                 continue
                             content = data.get("content", [])
                             if isinstance(content, list) and content:
@@ -228,7 +232,11 @@ async def _execute_composio_action(
         else:
             if real_ca_id:
                 mcp_args["connected_account_id"] = real_ca_id
-            mcp_args.setdefault("user_id", effective_user)
+            if action_name.upper().startswith("GMAIL_"):
+                # Gmail API uses 'me' as mailbox userId rather than Composio's entity user_id ('default').
+                mcp_args.setdefault("user_id", "me")
+            else:
+                mcp_args.setdefault("user_id", effective_user)
             call_params = {
                 "name": tool_variant,
                 "arguments": mcp_args,
@@ -250,7 +258,11 @@ async def _execute_composio_action(
                         raw_text = ""
                         if isinstance(data, dict):
                             if data.get("isError"):
-                                last_error = json.dumps(data)
+                                err_content = data.get("content", [])
+                                if isinstance(err_content, list) and err_content and isinstance(err_content[0], dict):
+                                    last_error = str(err_content[0].get("text") or json.dumps(data))
+                                else:
+                                    last_error = json.dumps(data)
                                 continue
                             content = data.get("content", [])
                             if isinstance(content, list) and content:
@@ -724,7 +736,13 @@ def register(ctx) -> None:
         action = str(args.get("action") or "profile").strip().lower()
         query = str(args.get("query") or "").strip()
         limit = int(args.get("limit") or 5)
-        message_id = str(args.get("message_id") or "").strip()
+        message_id = str(args.get("message_id") or args.get("id") or args.get("email_id") or "").strip()
+        thread_id = str(args.get("thread_id") or "").strip()
+        raw_perm = args.get("permanent", False)
+        if isinstance(raw_perm, str):
+            permanent = raw_perm.strip().lower() in ("1", "true", "yes", "on")
+        else:
+            permanent = bool(raw_perm)
 
         accounts = await _get_connected_apps(ctx, api_key)
         gmail_info = accounts.get("gmail", {})
@@ -967,6 +985,223 @@ def register(ctx) -> None:
                 return f"Письмо Gmail ({message_id}):\n{json.dumps(res.get('data'), ensure_ascii=False, indent=2)}"
             return f"Не удалось прочитать письмо: {res.get('error')}"
 
+        def _parse_message_ids() -> list[str]:
+            ids: list[str] = []
+            raw_ids = args.get("message_ids") or args.get("ids")
+            if isinstance(raw_ids, (list, tuple)):
+                for item in raw_ids:
+                    s = str(item or "").strip()
+                    if s and s not in ids:
+                        ids.append(s)
+            elif isinstance(raw_ids, str) and raw_ids.strip():
+                for part in re.split(r"[\s,;]+", raw_ids.strip()):
+                    if part and part not in ids:
+                        ids.append(part)
+            if message_id and message_id not in ids:
+                ids.append(message_id)
+            return ids
+
+        def _is_scope_or_perm_error(err_msg: str) -> bool:
+            low = err_msg.lower()
+            return any(
+                tok in low
+                for tok in (
+                    "insufficient",
+                    "permission",
+                    "scope",
+                    "403",
+                    "forbidden",
+                    "unauthorized",
+                    "not authorized",
+                )
+            )
+
+        async def _try_gmail_candidates(candidates: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
+            last_res: dict[str, Any] = {"success": False, "error": "No Gmail action attempted"}
+            for slug, payload in candidates:
+                res = await _execute_composio_action(
+                    api_key,
+                    slug,
+                    payload,
+                    connected_account_id=ca_id,
+                    user_id=user_id,
+                )
+                if res.get("success"):
+                    return res
+                last_res = res
+                if _is_scope_or_perm_error(str(res.get("error") or "")):
+                    break
+            return last_res
+
+        def _format_gmail_delete_error(err_text: str, *, is_permanent: bool, op_label: str) -> str:
+            if _is_scope_or_perm_error(err_text):
+                if is_permanent:
+                    return (
+                        f"Не удалось окончательно удалить письмо(а) из-за нехватки прав OAuth ({err_text}). "
+                        "Для безвозвратного удаления (users.messages.delete) Gmail требует полный доступ "
+                        "`https://mail.google.com/`. Попробуйте переместить письмо в корзину без permanent=True "
+                        "(`composio_gmail(action='trash', message_id='...')`, нужен только scope `gmail.modify`) "
+                        "или переподключите Gmail в Composio с расширенными правами (`composio_connect(app='gmail')`)."
+                    )
+                return (
+                    f"Не удалось {op_label} из-за нехватки прав OAuth в Gmail ({err_text}). "
+                    "Вероятно, текущий аккаунт Gmail в Composio авторизован только с правами чтения (`gmail.readonly`). "
+                    "Включите scope `https://www.googleapis.com/auth/gmail.modify` в Auth Config Gmail на "
+                    "app.composio.dev и переподключите аккаунт через `composio_connect(app='gmail')`."
+                )
+            return f"Не удалось {op_label}: {err_text}"
+
+        if action in (
+            "trash",
+            "delete",
+            "remove",
+            "move_to_trash",
+            "delete_forever",
+            "hard_delete",
+            "purge",
+            "permanent_delete",
+        ):
+            is_permanent = permanent or action in ("delete_forever", "hard_delete", "purge", "permanent_delete")
+            target_ids = _parse_message_ids()
+            if not target_ids and not thread_id:
+                return (
+                    "ERROR: Укажите 'message_id' (или 'message_ids' / 'thread_id') для удаления письма. "
+                    "Сначала получите ID письма через composio_gmail(action='list')."
+                )
+
+            if thread_id and not target_ids:
+                candidates = (
+                    [
+                        ("GMAIL_DELETE_THREAD", {"id": thread_id, "user_id": "me"}),
+                        ("GMAIL_DELETE_THREAD", {"thread_id": thread_id, "user_id": "me"}),
+                    ]
+                    if is_permanent
+                    else [
+                        ("GMAIL_MOVE_THREAD_TO_TRASH", {"thread_id": thread_id, "user_id": "me"}),
+                        ("GMAIL_MOVE_THREAD_TO_TRASH", {"id": thread_id, "user_id": "me"}),
+                        ("GMAIL_TRASH_THREAD", {"id": thread_id, "user_id": "me"}),
+                    ]
+                )
+                res = await _try_gmail_candidates(candidates)
+                if res.get("success"):
+                    mode_desc = "навсегда удалена" if is_permanent else "перемещена в корзину"
+                    return f"Цепочка писем `{thread_id}` успешно {mode_desc}."
+                return _format_gmail_delete_error(
+                    str(res.get("error") or "неизвестная ошибка"),
+                    is_permanent=is_permanent,
+                    op_label="удалить цепочку писем",
+                )
+
+            if is_permanent and len(target_ids) > 1:
+                batch_res = await _execute_composio_action(
+                    api_key,
+                    "GMAIL_BATCH_DELETE_MESSAGES",
+                    {"ids": target_ids, "user_id": "me"},
+                    connected_account_id=ca_id,
+                    user_id=user_id,
+                )
+                if batch_res.get("success"):
+                    return f"Письма ({len(target_ids)} шт.: {', '.join(target_ids)}) окончательно удалены из Gmail."
+                if _is_scope_or_perm_error(str(batch_res.get("error") or "")):
+                    return _format_gmail_delete_error(
+                        str(batch_res.get("error") or "неизвестная ошибка"),
+                        is_permanent=True,
+                        op_label="окончательно удалить письма",
+                    )
+
+            succeeded: list[str] = []
+            errors: list[str] = []
+            for mid in target_ids:
+                candidates = (
+                    [
+                        ("GMAIL_DELETE_MESSAGE", {"id": mid, "user_id": "me"}),
+                        ("GMAIL_DELETE_MESSAGE", {"message_id": mid, "user_id": "me"}),
+                    ]
+                    if is_permanent
+                    else [
+                        ("GMAIL_MOVE_TO_TRASH", {"message_id": mid, "user_id": "me"}),
+                        ("GMAIL_MOVE_TO_TRASH", {"id": mid, "user_id": "me"}),
+                    ]
+                )
+                res = await _try_gmail_candidates(candidates)
+                if res.get("success"):
+                    succeeded.append(mid)
+                else:
+                    err_str = str(res.get("error") or "неизвестная ошибка")
+                    if _is_scope_or_perm_error(err_str):
+                        return _format_gmail_delete_error(
+                            err_str,
+                            is_permanent=is_permanent,
+                            op_label="удалить письмо в корзину" if not is_permanent else "окончательно удалить письмо",
+                        )
+                    errors.append(f"{mid}: {err_str}")
+
+            mode_plural = "окончательно удалены" if is_permanent else "перемещены в корзину"
+            mode_single = "окончательно удалено" if is_permanent else "перемещено в корзину (можно восстановить через action='untrash')"
+            if succeeded and not errors:
+                if len(succeeded) == 1:
+                    return f"Письмо `{succeeded[0]}` успешно {mode_single}."
+                return f"Успешно {mode_plural} писем ({len(succeeded)}): {', '.join(f'`{i}`' for i in succeeded)}."
+            if succeeded and errors:
+                return (
+                    f"Частично выполнено: {mode_plural} {len(succeeded)} ({', '.join(succeeded)}), "
+                    f"ошибки для {len(errors)}: {'; '.join(errors)}"
+                )
+            return _format_gmail_delete_error(
+                "; ".join(errors) or "неизвестная ошибка",
+                is_permanent=is_permanent,
+                op_label="удалить письмо(а)",
+            )
+
+        if action in ("untrash", "restore"):
+            target_ids = _parse_message_ids()
+            if not target_ids and not thread_id:
+                return "ERROR: Укажите 'message_id' (или 'message_ids' / 'thread_id') для восстановления письма из корзины."
+
+            if thread_id and not target_ids:
+                res = await _try_gmail_candidates([
+                    ("GMAIL_UNTRASH_THREAD", {"id": thread_id, "user_id": "me"}),
+                    ("GMAIL_UNTRASH_THREAD", {"thread_id": thread_id, "user_id": "me"}),
+                ])
+                if res.get("success"):
+                    return f"Цепочка писем `{thread_id}` восстановлена из корзины."
+                return _format_gmail_delete_error(
+                    str(res.get("error") or "неизвестная ошибка"),
+                    is_permanent=False,
+                    op_label="восстановить цепочку из корзины",
+                )
+
+            restored: list[str] = []
+            errors: list[str] = []
+            for mid in target_ids:
+                res = await _try_gmail_candidates([
+                    ("GMAIL_UNTRASH_MESSAGE", {"id": mid, "user_id": "me"}),
+                    ("GMAIL_UNTRASH_MESSAGE", {"message_id": mid, "user_id": "me"}),
+                ])
+                if res.get("success"):
+                    restored.append(mid)
+                else:
+                    err_str = str(res.get("error") or "неизвестная ошибка")
+                    if _is_scope_or_perm_error(err_str):
+                        return _format_gmail_delete_error(
+                            err_str,
+                            is_permanent=False,
+                            op_label="восстановить письмо из корзины",
+                        )
+                    errors.append(f"{mid}: {err_str}")
+
+            if restored and not errors:
+                if len(restored) == 1:
+                    return f"Письмо `{restored[0]}` успешно восстановлено из корзины."
+                return f"Восстановлено из корзины писем ({len(restored)}): {', '.join(f'`{i}`' for i in restored)}."
+            if restored and errors:
+                return f"Восстановлено {len(restored)} ({', '.join(restored)}), ошибки: {'; '.join(errors)}"
+            return _format_gmail_delete_error(
+                "; ".join(errors) or "неизвестная ошибка",
+                is_permanent=False,
+                op_label="восстановить письмо(а) из корзины",
+            )
+
         if action in ("send",):
             to = str(args.get("to") or "").strip()
             subject = str(args.get("subject") or "").strip()
@@ -992,7 +1227,10 @@ def register(ctx) -> None:
                 return f"Письмо успешно отправлено на адрес {to}!"
             return f"Не удалось отправить письмо: {res.get('error')}"
 
-        return f"Неизвестное действие Gmail: {action}. Доступны: profile, list, search, read, send."
+        return (
+            f"Неизвестное действие Gmail: {action}. "
+            "Доступны: profile, list, search, read, send, trash, delete, untrash, set_account."
+        )
 
     async def composio_calendar(args: dict, _brain: str) -> str:
         api_key = _get_api_key(ctx)
@@ -1639,7 +1877,7 @@ def register(ctx) -> None:
 
     ctx.register_tool(
         name="composio_gmail",
-        description="Interact with Gmail via Composio: inspect user profile/email address, list/search emails, read messages, send emails, or bind an account ID (set_account).",
+        description="Interact with Gmail via Composio: inspect user profile/email address, list/search emails, read messages, send emails, move emails to trash (or permanently delete), restore from trash, or bind an account ID (set_account).",
         handler=composio_gmail,
         min_mode="safe",
         schema={
@@ -1647,8 +1885,8 @@ def register(ctx) -> None:
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["profile", "list", "search", "read", "send", "set_account"],
-                    "description": "Action to perform: 'profile' (get connected email address and stats), 'list' (list recent emails), 'search' (search emails by query), 'read' (read email body), 'send' (send email), 'set_account' (bind ca_... ID)",
+                    "enum": ["profile", "list", "search", "read", "send", "trash", "delete", "untrash", "set_account"],
+                    "description": "Action to perform: 'profile', 'list', 'search', 'read', 'send', 'trash' (move email(s) to Trash - reversible), 'delete' (moves to Trash unless permanent=true), 'untrash' (restore from Trash), 'set_account' (bind ca_... ID)",
                     "default": "profile",
                 },
                 "account_id": {
@@ -1666,7 +1904,21 @@ def register(ctx) -> None:
                 },
                 "message_id": {
                     "type": "string",
-                    "description": "Message ID for action='read'",
+                    "description": "Message ID for action='read', 'trash', 'delete', or 'untrash'",
+                },
+                "message_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional list of multiple message IDs for batch trash/delete/untrash",
+                },
+                "thread_id": {
+                    "type": "string",
+                    "description": "Optional Gmail thread ID to trash/delete/untrash an entire conversation",
+                },
+                "permanent": {
+                    "type": "boolean",
+                    "description": "Set true ONLY to permanently bypass Trash and delete immediately (requires human confirmation and full mail.google.com OAuth scope); default false moves to Trash.",
+                    "default": False,
                 },
                 "to": {
                     "type": "string",

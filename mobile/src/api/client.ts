@@ -229,6 +229,22 @@ export class JarvisApiClient {
   stopChat = (sessionId: string) =>
     this.requestJson<{ ok: boolean; stopped: boolean }>(`/api/chat/stop/${sessionId}`, { method: "POST" });
 
+  listPendingApprovals = (sessionId?: string) => {
+    const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+    return this.requestJson<{ ok: boolean; pending: import("../types/api").PendingApprovalItem[] }>(
+      `/api/hub/approvals/pending${qs}`
+    );
+  };
+
+  resolveApproval = (approvalId: string, decision: "approve" | "deny") =>
+    this.requestJson<{ ok: boolean; approval: import("../types/api").PendingApprovalItem }>(
+      `/api/hub/approvals/${encodeURIComponent(approvalId)}/resolve`,
+      {
+        method: "POST",
+        body: JSON.stringify({ decision }),
+      }
+    );
+
   uploadBase64 = (payload: {
     filename: string;
     content_base64: string;

@@ -127,7 +127,7 @@ def _build_live_system_instruction(
             [
                 "Если вопрос касается актуальных событий, новостей, курсов или информации в сети на сегодня - ОБЯЗАТЕЛЬНО вызови web_search / web_fetch / jarvis_browser_navigate / jarvis_browser_task.",
                 "Для погоды используй jarvis_weather. Для задач Kanban используй jarvis_task (op='list' или op='add').",
-                "Для работы с подключёнными сервисами пользователя через Composio (почта Gmail, Google Calendar, GitHub, Google Drive/Docs/Sheets/Photos, Notion, Slack, Zoom, Stripe, Cloudflare, WhatsApp и др.) ОБЯЗАТЕЛЬНО используй composio_status, composio_gmail, composio_calendar, composio_github, composio_feed, composio_search и composio_action.",
+                "Для работы с подключёнными сервисами пользователя через Composio (почта Gmail, Google Calendar, GitHub, Google Drive/Docs/Sheets/Photos, Notion, Slack, Zoom, Stripe, Cloudflare, WhatsApp и др.) ОБЯЗАТЕЛЬНО используй composio_status, composio_gmail, composio_calendar, composio_github, composio_feed, composio_search и composio_action. Для удаления писем в Gmail сначала получи ID через composio_gmail(action='list'), затем вызови composio_gmail(action='trash', message_id='...') (или message_ids).",
                 "Если пользователь просит записать заметку, идею или найти/прочитать заметки во Втором мозге (Obsidian Vault) - ОБЯЗАТЕЛЬНО вызови vault_write (сохраняй в wiki/notes/<slug>.md), vault_edit, vault_search, vault_read или vault_list.",
                 "КРИТИЧЕСКИ ВАЖНО: Никогда не говори, что проверил почту/календарь/сервис или записал заметку, если ты реально не вызвал инструмент и не получил результат от него!",
                 "Если пользователь просит закончить или завершить голосовой разговор (например, 'закончим разговор', 'завершить', 'отбой', 'пока'), сразу вызови инструмент end_voice_conversation.",
@@ -280,18 +280,25 @@ def _build_live_tools() -> list[dict[str, Any]]:
                 },
                 {
                     "name": "composio_gmail",
-                    "description": "Interact with Gmail via Composio: profile, list/search/read emails, or send an email.",
+                    "description": "Interact with Gmail via Composio: profile, list/search/read emails, send an email, move emails to trash (delete), or restore from trash.",
                     "parameters": {
                         "type": "OBJECT",
                         "properties": {
                             "action": {
                                 "type": "STRING",
-                                "enum": ["profile", "list", "search", "read", "send"],
-                                "description": "Action to perform in Gmail",
+                                "enum": ["profile", "list", "search", "read", "send", "trash", "delete", "untrash"],
+                                "description": "Action to perform in Gmail (use 'trash' or 'delete' to move email to Trash cleanly; set permanent=true only to bypass Trash)",
                             },
                             "query": {"type": "STRING", "description": "Search query (e.g. is:unread newer_than:1d)"},
                             "limit": {"type": "INTEGER", "description": "Max emails to retrieve"},
-                            "message_id": {"type": "STRING", "description": "Email message ID for action=read"},
+                            "message_id": {"type": "STRING", "description": "Email message ID for action=read/trash/delete/untrash"},
+                            "message_ids": {
+                                "type": "ARRAY",
+                                "items": {"type": "STRING"},
+                                "description": "List of Gmail message IDs to trash/delete/untrash together",
+                            },
+                            "thread_id": {"type": "STRING", "description": "Gmail thread ID to trash/delete/untrash"},
+                            "permanent": {"type": "BOOLEAN", "description": "True only to permanently delete bypassing Trash (default false)"},
                             "to": {"type": "STRING", "description": "Recipient email for action=send"},
                             "subject": {"type": "STRING", "description": "Subject for action=send"},
                             "body": {"type": "STRING", "description": "Email body for action=send"},

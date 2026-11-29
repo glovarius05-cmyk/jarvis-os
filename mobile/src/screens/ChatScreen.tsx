@@ -34,6 +34,7 @@ import type {
   ChatWsEvent,
   FileUploadResult,
   MessageItem,
+  PendingApprovalItem,
   ProviderStatus,
   RunMode,
   SessionItem,
@@ -75,6 +76,8 @@ export function ChatScreen({
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [streamingText, setStreamingText] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
+  const [pendingApprovals, setPendingApprovals] = useState<PendingApprovalItem[]>([]);
+  const [resolvingApprovalId, setResolvingApprovalId] = useState<string | null>(null);
 
   const [provider, setProvider] = useState(defaultProvider || "openrouter");
   const [model, setModel] = useState(defaultModel || "openrouter/auto");
@@ -111,6 +114,10 @@ export function ChatScreen({
       try {
         const res = await client.getSession(sid);
         setMessages(res.messages || []);
+      } catch {}
+      try {
+        const pend = await client.listPendingApprovals(sid);
+        setPendingApprovals(pend.pending || []);
       } catch {}
     },
     [client]
@@ -164,12 +171,30 @@ export function ChatScreen({
       } else if (ev.type === "stream") {
         setIsStreaming(true);
         setStreamingText((prev) => prev + (ev.content || ""));
+      } else if (ev.type === "approval_request" && ev.approval_id) {
+        const item: PendingApprovalItem = {
+          approval_id: ev.approval_id,
+          session_id: ev.session_id || sid || "",
+          brain: ev.brain || activeBrain,
+          tool_name: ev.tool_name || "tool",
+          args: ev.args || {},
+          reason: ev.reason || "Требуется подтверждение действия",
+          channel: ev.channel || "web",
+          status: ev.status || "pending",
+          created_at: ev.created_at || Date.now() / 1000,
+        };
+        setPendingApprovals((prev) =>
+          prev.some((x) => x.approval_id === item.approval_id) ? prev : [...prev, item]
+        );
+      } else if (ev.type === "approval_resolved" && ev.approval_id) {
+        setPendingApprovals((prev) => prev.filter((x) => x.approval_id !== ev.approval_id));
       } else if (ev.type === "error") {
         setIsStreaming(false);
         setStreamingText("");
         Alert.alert("Ошибка модели", ev.content || "Неизвестная ошибка");
       } else if (ev.type === "final") {
         setIsStreaming(false);
+        setPendingApprovals([]);
         const finalContent = ev.content || "";
         setStreamingText("");
         if (sid) {
@@ -180,8 +205,20 @@ export function ChatScreen({
         }
       }
     },
-    [loadSessionMessages, selectedVoice, speakText]
+    [activeBrain, loadSessionMessages, selectedVoice, speakText]
   );
+
+  const handleResolveApproval = async (approvalId: string, decision: "approve" | "deny") => {
+    setResolvingApprovalId(approvalId);
+    try {
+      await client.resolveApproval(approvalId, decision);
+      setPendingApprovals((prev) => prev.filter((x) => x.approval_id !== approvalId));
+    } catch (e) {
+      Alert.alert("Ошибка подтверждения", e instanceof Error ? e.message : String(e));
+    } finally {
+      setResolvingApprovalId(null);
+    }
+  };
 
   const { connected, sendMessage, stopTurn } = useChatSocket(client, handleWsEvent);
 
@@ -195,6 +232,7 @@ export function ChatScreen({
       setMessages([]);
       setStreamingText("");
       setIsStreaming(false);
+      setPendingApprovals([]);
       setSessionsModal(false);
     } catch (e) {
       Alert.alert("Ошибка", e instanceof Error ? e.message : String(e));
@@ -208,6 +246,7 @@ export function ChatScreen({
     setSessionsModal(false);
     setStreamingText("");
     setIsStreaming(false);
+    setPendingApprovals([]);
     await loadSessionMessages(s.id);
   };
 
@@ -509,12 +548,46 @@ export function ChatScreen({
         }}
       />
 
-      {isStreaming && !streamingText && (
+      {isStreaming && !streamingText && pendingApprovals.length === 0 && (
         <View style={styles.thinkingBar}>
           <ActivityIndicator size="small" color={COLORS.amber} />
           <Text style={styles.thinkingText}>Jarvis думает...</Text>
         </View>
       )}
+
+      {/* Pending Human-in-the-Loop Approvals */}
+      {pendingApprovals.map((apr) => {
+        const busy = resolvingApprovalId === apr.approval_id;
+        return (
+          <View key={apr.approval_id} style={styles.approvalBanner}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Ionicons name="shield-checkmark-outline" size={16} color={COLORS.amber} />
+              <Text style={styles.approvalTitle} numberOfLines={1}>
+                Подтверждение: {apr.tool_name}
+              </Text>
+            </View>
+            <Text style={styles.approvalReason} numberOfLines={3}>
+              {apr.reason}
+            </Text>
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+              <Pressable
+                disabled={busy}
+                onPress={() => handleResolveApproval(apr.approval_id, "approve")}
+                style={[styles.approvalBtn, styles.approvalBtnAllow]}
+              >
+                <Text style={styles.approvalBtnAllowText}>{busy ? "..." : "Разрешить"}</Text>
+              </Pressable>
+              <Pressable
+                disabled={busy}
+                onPress={() => handleResolveApproval(apr.approval_id, "deny")}
+                style={[styles.approvalBtn, styles.approvalBtnDeny]}
+              >
+                <Text style={styles.approvalBtnDenyText}>Отклонить</Text>
+              </Pressable>
+            </View>
+          </View>
+        );
+      })}
 
       {/* Attachments Strip */}
       {attachments.length > 0 && (
@@ -853,6 +926,33 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   thinkingText: { color: COLORS.textSecondary, fontSize: 12 },
+  approvalBanner: {
+    marginHorizontal: 10,
+    marginBottom: 6,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.amberBorder,
+    gap: 4,
+  },
+  approvalTitle: { color: COLORS.amber, fontSize: 13, fontWeight: "700", flex: 1 },
+  approvalReason: { color: COLORS.textSecondary, fontSize: 12, lineHeight: 16 },
+  approvalBtn: {
+    flex: 1,
+    height: 34,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  approvalBtnAllow: { backgroundColor: COLORS.emerald },
+  approvalBtnAllowText: { color: "#09090b", fontSize: 13, fontWeight: "700" },
+  approvalBtnDeny: {
+    backgroundColor: COLORS.roseSoft,
+    borderWidth: 1,
+    borderColor: "rgba(244, 63, 94, 0.5)",
+  },
+  approvalBtnDenyText: { color: COLORS.rose, fontSize: 13, fontWeight: "700" },
   attStrip: { paddingHorizontal: 10, paddingVertical: 6, gap: 8 },
   attChip: {
     flexDirection: "row",

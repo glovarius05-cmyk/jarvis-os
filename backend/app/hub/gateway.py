@@ -291,6 +291,25 @@ class MCPHubGateway:
                 act_str = str(args.get("action_name") or args.get("tool_name") or "").strip()
                 if act_str and _DANGEROUS_ACTION_RE.search(act_str):
                     destructive_action = act_str
+            elif name == "composio_gmail" and isinstance(args, dict):
+                g_act = str(args.get("action") or "").strip().lower()
+                raw_perm = args.get("permanent", False)
+                is_perm = (
+                    raw_perm.strip().lower() in ("1", "true", "yes", "on")
+                    if isinstance(raw_perm, str)
+                    else bool(raw_perm)
+                ) or g_act in ("delete_forever", "hard_delete", "purge", "permanent_delete")
+                if is_perm and g_act in (
+                    "trash",
+                    "delete",
+                    "remove",
+                    "move_to_trash",
+                    "delete_forever",
+                    "hard_delete",
+                    "purge",
+                    "permanent_delete",
+                ):
+                    destructive_action = "GMAIL_DELETE_MESSAGE"
 
             if name not in auto_approved:
                 if require_for_full and req_level == PermLevel.FULL:

@@ -452,6 +452,193 @@ async def test_composio_github_tool_execution(tmp_path: Path, monkeypatch: pytes
     assert ctr.settings.load()["composio_account_emails"]["gmail"] == "mytest@gmail.com"
 
 
+@pytest.mark.asyncio
+async def test_composio_gmail_trash_delete_untrash_and_approval(tmp_path: Path, monkeypatch) -> None:
+    import asyncio
+    import httpx
+
+    code_dir = Path(__file__).resolve().parent.parent
+    ctr = AppContainer.build(
+        code_dir=code_dir,
+        state_dir=tmp_path / "state",
+        brains_dir=tmp_path / "brains",
+        force_login=False,
+    )
+    hub = ctr.hub
+
+    ctr.settings.update({
+        "composio_api_key": "ck_test_consumer_key_12345",
+        "composio_connected_apps": ["gmail"],
+        "composio_account_ids": {"gmail": "ca_test_gmail_999"},
+        "composio_account_emails": {"gmail": "owner@gmail.com"},
+    })
+
+    captured_rpc: list[dict] = []
+    mode_state = {"force_fallback": False, "force_403_delete": False}
+
+    class MockAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_val, exc_tb):
+            pass
+
+        async def post(self, url, headers=None, json=None):
+            if "connect.composio.dev/mcp" not in url:
+                return httpx.Response(404)
+            params = (json or {}).get("params", {})
+            captured_rpc.append({"url": url, "params": params})
+            tool_name = params.get("name")
+            args = params.get("arguments", {})
+
+            if tool_name == "COMPOSIO_EXECUTE_TOOL":
+                act = args.get("action_name")
+                act_args = args.get("arguments", {})
+                if mode_state["force_fallback"] and act == "GMAIL_MOVE_TO_TRASH":
+                    return httpx.Response(200, json={"result": {"isError": True, "content": [{"type": "text", "text": "Use direct tool"}]}})
+                if act == "GMAIL_MOVE_TO_TRASH":
+                    assert act_args.get("message_id")
+                    assert act_args.get("user_id") == "me"
+                    return httpx.Response(200, json={"result": {"content": [{"type": "text", "text": '{"id": "' + act_args["message_id"] + '", "labelIds": ["TRASH"]}'}]}})
+                if act == "GMAIL_UNTRASH_MESSAGE":
+                    assert act_args.get("id")
+                    assert act_args.get("user_id") == "me"
+                    return httpx.Response(200, json={"result": {"content": [{"type": "text", "text": '{"id": "' + act_args["id"] + '", "labelIds": ["INBOX"]}'}]}})
+                if act == "GMAIL_DELETE_MESSAGE":
+                    if mode_state["force_403_delete"]:
+                        return httpx.Response(
+                            200,
+                            json={
+                                "result": {
+                                    "content": [
+                                        {
+                                            "type": "text",
+                                            "text": '{"successful": false, "error": "HttpError 403: Request had insufficient authentication scopes."}',
+                                        }
+                                    ]
+                                }
+                            },
+                        )
+                    assert act_args.get("id")
+                    assert act_args.get("user_id") == "me"
+                    return httpx.Response(200, json={"result": {"content": [{"type": "text", "text": '{"deleted": true}'}]}})
+                if act == "GMAIL_MOVE_THREAD_TO_TRASH":
+                    return httpx.Response(200, json={"result": {"content": [{"type": "text", "text": '{"id": "' + act_args.get("thread_id", "") + '"}'}]}})
+
+            # Direct MCP fallback path should pass Gmail user_id="me", never "default"
+            if tool_name == "GMAIL_MOVE_TO_TRASH":
+                assert args.get("user_id") == "me"
+                return httpx.Response(200, json={"result": {"content": [{"type": "text", "text": '{"id": "' + str(args.get("message_id")) + '", "labelIds": ["TRASH"]}'}]}})
+
+            return httpx.Response(404)
+
+    monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
+
+    # 1. action="trash" and default action="delete" move to Trash cleanly without blocking approval
+    res_trash = await hub.call_tool(
+        name="composio_gmail",
+        args={"action": "trash", "message_id": "msg_101"},
+        brain="Brain Default",
+        run_mode="full",
+        session_id="s-gmail-trash",
+    )
+    assert "msg_101" in res_trash
+    assert "корзину" in res_trash
+
+    res_del_safe = await hub.call_tool(
+        name="composio_gmail",
+        args={"action": "delete", "message_id": "msg_102"},
+        brain="Brain Default",
+        run_mode="safe",
+        session_id="s-gmail-del-safe",
+    )
+    assert "msg_102" in res_del_safe
+    assert "корзину" in res_del_safe
+
+    # 2. Batch trash with message_ids list
+    res_batch = await hub.call_tool(
+        name="composio_gmail",
+        args={"action": "trash", "message_ids": ["msg_201", "msg_202"]},
+        brain="Brain Default",
+        run_mode="safe",
+    )
+    assert "msg_201" in res_batch and "msg_202" in res_batch
+
+    # 3. Untrash message
+    res_untrash = await hub.call_tool(
+        name="composio_gmail",
+        args={"action": "untrash", "message_id": "msg_101"},
+        brain="Brain Default",
+        run_mode="safe",
+    )
+    assert "восстановлено из корзины" in res_untrash
+
+    # 4. Thread trash
+    res_thread = await hub.call_tool(
+        name="composio_gmail",
+        args={"action": "trash", "thread_id": "thr_999"},
+        brain="Brain Default",
+        run_mode="safe",
+    )
+    assert "thr_999" in res_thread
+    assert "корзину" in res_thread
+
+    # 5. Direct MCP fallback uses user_id="me" rather than "default"
+    mode_state["force_fallback"] = True
+    res_fallback = await hub.call_tool(
+        name="composio_gmail",
+        args={"action": "trash", "message_id": "msg_fallback"},
+        brain="Brain Default",
+        run_mode="safe",
+    )
+    assert "msg_fallback" in res_fallback
+    direct_calls = [c for c in captured_rpc if c["params"].get("name") == "GMAIL_MOVE_TO_TRASH"]
+    assert direct_calls and direct_calls[0]["params"]["arguments"]["user_id"] == "me"
+    mode_state["force_fallback"] = False
+
+    # 6. Permanent delete triggers Human-in-the-Loop approval gate and executes GMAIL_DELETE_MESSAGE
+    perm_task = asyncio.create_task(
+        hub.call_tool(
+            name="composio_gmail",
+            args={"action": "delete", "message_id": "msg_perm", "permanent": True},
+            brain="Brain Default",
+            run_mode="full",
+            session_id="s-gmail-perm",
+        )
+    )
+    await asyncio.sleep(0.05)
+    pending = ctr.approvals.list_pending("s-gmail-perm")
+    assert len(pending) == 1
+    assert "GMAIL_DELETE_MESSAGE" in pending[0]["reason"]
+    await ctr.approvals.resolve(pending[0]["approval_id"], approved=True)
+
+    res_perm = await perm_task
+    assert "окончательно удалено" in res_perm
+
+    # 7. Insufficient OAuth scope (403) explains gmail.modify vs mail.google.com cleanly
+    mode_state["force_403_delete"] = True
+    perm_403_task = asyncio.create_task(
+        hub.call_tool(
+            name="composio_gmail",
+            args={"action": "delete", "message_id": "msg_403", "permanent": True},
+            brain="Brain Default",
+            run_mode="full",
+            session_id="s-gmail-403",
+        )
+    )
+    await asyncio.sleep(0.05)
+    pend_403 = ctr.approvals.list_pending("s-gmail-403")
+    assert len(pend_403) == 1
+    await ctr.approvals.resolve(pend_403[0]["approval_id"], approved=True)
+    res_403 = await perm_403_task
+    assert "mail.google.com" in res_403
+    assert "gmail.modify" in res_403
+
+
+
 
 
 
