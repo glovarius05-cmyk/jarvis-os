@@ -1,17 +1,20 @@
-"""Bundled plugin: composio-social - unified social media, Gmail, and Google Calendar management via Composio.
+"""Bundled plugin: composio-social - unified social media, Gmail, Google Calendar, GitHub, and Zoom management via Composio.
 
 Provides:
-- composio_status (readonly): inspect API key status and list connected accounts (Gmail with email address, Calendar, etc.).
-- composio_connect (safe): initiate OAuth connection flow for Gmail, Calendar, Twitter, LinkedIn, etc.
+- composio_status (readonly): inspect API key status and list connected accounts (Gmail with email address, Calendar, Zoom, etc.).
+- composio_connect (safe): initiate OAuth connection flow for Gmail, Calendar, Zoom, Twitter, LinkedIn, etc.
 - composio_gmail (safe): inspect Gmail profile, search/read emails, send emails, move emails to trash (or permanently delete), and restore from trash.
 - composio_calendar (safe): list upcoming calendar events or create new events.
-- composio_feed (readonly): fetch recent posts, mentions, emails, or events.
+- composio_zoom (safe): create Zoom meetings with direct links, list/manage conferences, and auto-sync with Google Calendar & Obsidian.
+- composio_github (safe): inspect repos, issues, pull requests, create issues.
+- composio_feed (readonly): fetch recent posts, mentions, emails, meetings, or events.
 - composio_post (full): publish posts, threads, or updates with strict platform constraints.
 """
 
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 import json
 import re
 from typing import Any
@@ -1615,6 +1618,381 @@ def register(ctx) -> None:
 
         return f"Неизвестное действие GitHub: {action}. Доступны: profile, repos, issues, pulls, create_issue, star."
 
+    async def composio_zoom(args: dict, _brain: str) -> str:
+        api_key = _get_api_key(ctx)
+        if not api_key:
+            return "ERROR: Composio API key is not configured. Add 'composio_api_key' in Settings."
+
+        action = str(args.get("action") or "create").strip().lower()
+        limit = int(args.get("limit") or 10)
+
+        accounts = await _get_connected_apps(ctx, api_key)
+        zoom_info = accounts.get("zoom", {})
+        ca_id = zoom_info.get("id")
+        user_id = zoom_info.get("user_id")
+
+        if not ca_id or not str(ca_id).startswith("ca_"):
+            settings_svc = ctx.services.get("settings")
+            if settings_svc is not None:
+                try:
+                    c_ids = settings_svc.load().get("composio_account_ids") or {}
+                    if c_ids.get("zoom"):
+                        ca_id = c_ids["zoom"]
+                except Exception:
+                    pass
+
+        passed_ca = str(args.get("account_id") or args.get("connected_account_id") or "").strip()
+        if passed_ca.startswith("ca_"):
+            ca_id = passed_ca
+            settings_svc = ctx.services.get("settings")
+            if settings_svc is not None:
+                try:
+                    c_cfg = settings_svc.load()
+                    c_ids = dict(c_cfg.get("composio_account_ids") or {})
+                    if c_ids.get("zoom") != passed_ca:
+                        c_ids["zoom"] = passed_ca
+                        settings_svc.update({"composio_account_ids": c_ids})
+                except Exception:
+                    pass
+
+        if action in ("set_account", "configure", "bind", "set_id"):
+            new_ca = str(args.get("account_id") or args.get("connected_account_id") or args.get("id") or "").strip()
+            if not new_ca.startswith("ca_"):
+                return "ERROR: 'account_id' (начинается с ca_...) обязателен для действия set_account."
+            settings_svc = ctx.services.get("settings")
+            if settings_svc is not None:
+                c_cfg = settings_svc.load()
+                c_ids = dict(c_cfg.get("composio_account_ids") or {})
+                c_ids["zoom"] = new_ca
+                c_apps = list(c_cfg.get("composio_connected_apps") or [])
+                if "zoom" not in c_apps:
+                    c_apps.append("zoom")
+                settings_svc.update({
+                    "composio_account_ids": c_ids,
+                    "composio_connected_apps": c_apps,
+                })
+                return f"Zoom аккаунт успешно привязан: `{new_ca}`"
+            return "ERROR: Settings service недоступен."
+
+        if action in ("status", "check"):
+            if ca_id and str(ca_id).startswith("ca_"):
+                email = zoom_info.get("email") or ""
+                email_str = f" ({email})" if email else ""
+                return f"Zoom подключен! Connected Account ID: `{ca_id}`{email_str}"
+            return "Zoom не подключен. Вызовите `composio_zoom(action='connect')` или `composio_connect(app='zoom')` для авторизации."
+
+        if action in ("connect", "auth", "login"):
+            return await composio_connect({"app": "zoom"}, _brain)
+
+        if action in ("list", "meetings", "upcoming"):
+            res = await _execute_composio_action(
+                api_key,
+                "ZOOM_LIST_MEETINGS",
+                {"page_size": limit},
+                connected_account_id=ca_id,
+                user_id=user_id,
+            )
+            if not res.get("success"):
+                res = await _execute_composio_action(
+                    api_key,
+                    "ZOOM_LIST_ALL_MEETINGS",
+                    {"page_size": limit},
+                    connected_account_id=ca_id,
+                    user_id=user_id,
+                )
+            if res.get("success"):
+                data = res.get("data")
+                meetings_list = []
+                if isinstance(data, dict):
+                    meetings_list = data.get("meetings") or data.get("response_data", {}).get("meetings") or data.get("data", {}).get("meetings") or []
+                    if not meetings_list and isinstance(data.get("data"), list):
+                        meetings_list = data.get("data")
+                elif isinstance(data, list):
+                    meetings_list = data
+
+                if not meetings_list:
+                    return "В Zoom нет запланированных конференций или список пуст."
+
+                lines = ["### 📅 Запланированные конференции Zoom:\n"]
+                for m in meetings_list[:limit]:
+                    if isinstance(m, dict):
+                        m_id = m.get("id") or m.get("uuid") or "-"
+                        m_topic = m.get("topic") or "Встреча Zoom"
+                        m_start = m.get("start_time") or "Не указано"
+                        m_dur = m.get("duration") or 0
+                        m_join = m.get("join_url") or ""
+                        lines.append(f"- **{m_topic}**")
+                        lines.append(f"  ID: `{m_id}` | Начало: {m_start} ({m_dur} мин)")
+                        if m_join:
+                            lines.append(f"  Ссылка: [{m_join}]({m_join})")
+                        lines.append("")
+                return "\n".join(lines).strip()
+            return f"Не удалось получить список конференций Zoom: {res.get('error')}"
+
+        if action in ("get", "details", "info"):
+            meeting_id = str(args.get("meeting_id") or args.get("id") or "").strip()
+            if not meeting_id:
+                return "ERROR: 'meeting_id' обязателен для действия get."
+            res = await _execute_composio_action(
+                api_key,
+                "ZOOM_GET_A_MEETING",
+                {"meeting_id": meeting_id},
+                connected_account_id=ca_id,
+                user_id=user_id,
+            )
+            if not res.get("success"):
+                res = await _execute_composio_action(
+                    api_key,
+                    "ZOOM_GET_MEETING",
+                    {"meeting_id": meeting_id},
+                    connected_account_id=ca_id,
+                    user_id=user_id,
+                )
+            if res.get("success"):
+                return f"Детали конференции Zoom:\n{json.dumps(res.get('data'), ensure_ascii=False, indent=2)}"
+            return f"Не удалось получить информацию о конференции {meeting_id}: {res.get('error')}"
+
+        if action in ("delete", "cancel", "remove"):
+            meeting_id = str(args.get("meeting_id") or args.get("id") or "").strip()
+            if not meeting_id:
+                return "ERROR: 'meeting_id' обязателен для действия delete."
+            res = await _execute_composio_action(
+                api_key,
+                "ZOOM_DELETE_A_MEETING",
+                {"meeting_id": meeting_id},
+                connected_account_id=ca_id,
+                user_id=user_id,
+            )
+            if not res.get("success"):
+                res = await _execute_composio_action(
+                    api_key,
+                    "ZOOM_DELETE_MEETING",
+                    {"meeting_id": meeting_id},
+                    connected_account_id=ca_id,
+                    user_id=user_id,
+                )
+            if res.get("success"):
+                return f"Конференция Zoom `{meeting_id}` успешно удалена."
+            return f"Не удалось удалить конференцию Zoom {meeting_id}: {res.get('error')}"
+
+        if action in ("create", "new", "schedule", "add"):
+            topic = str(args.get("topic") or args.get("title") or args.get("summary") or "Встреча в Zoom").strip()
+            raw_start = str(args.get("start_time") or args.get("time") or "").strip()
+            duration = int(args.get("duration") or 45)
+            agenda = str(args.get("agenda") or args.get("description") or "").strip()
+            timezone_str = str(args.get("timezone") or "UTC").strip()
+            password = str(args.get("password") or args.get("passcode") or "").strip()
+            meeting_type = int(args.get("type") or 2)
+            sync_cal = args.get("sync_calendar", True)
+            if isinstance(sync_cal, str):
+                sync_cal = sync_cal.lower() not in ("false", "0", "no")
+            sync_obs = args.get("sync_obsidian", True)
+            if isinstance(sync_obs, str):
+                sync_obs = sync_obs.lower() not in ("false", "0", "no")
+
+            dt_start = None
+            if raw_start and raw_start.lower() not in ("now", "сейчас", "instant"):
+                try:
+                    dt_start = datetime.fromisoformat(raw_start.replace("Z", "+00:00"))
+                except Exception:
+                    try:
+                        dt_start = datetime.strptime(raw_start, "%Y-%m-%d %H:%M")
+                    except Exception:
+                        pass
+            if dt_start is None:
+                dt_start = datetime.now(timezone.utc) + timedelta(minutes=10)
+            elif dt_start.tzinfo is None:
+                dt_start = dt_start.replace(tzinfo=timezone.utc)
+
+            start_iso = dt_start.isoformat().replace("+00:00", "Z")
+            end_dt = dt_start + timedelta(minutes=duration)
+            end_iso = end_dt.isoformat().replace("+00:00", "Z")
+
+            zoom_params: dict[str, Any] = {
+                "topic": topic,
+                "type": meeting_type,
+                "start_time": start_iso,
+                "duration": duration,
+            }
+            if agenda:
+                zoom_params["agenda"] = agenda
+            if timezone_str:
+                zoom_params["timezone"] = timezone_str
+            if password:
+                zoom_params["password"] = password
+
+            res = await _execute_composio_action(
+                api_key,
+                "ZOOM_CREATE_A_MEETING",
+                zoom_params,
+                connected_account_id=ca_id,
+                user_id=user_id,
+            )
+            if not res.get("success"):
+                res = await _execute_composio_action(
+                    api_key,
+                    "ZOOM_CREATE_MEETING",
+                    zoom_params,
+                    connected_account_id=ca_id,
+                    user_id=user_id,
+                )
+
+            if not res.get("success"):
+                err_msg = res.get("error") or "Unknown error"
+                return (
+                    f"Не удалось создать конференцию Zoom: {err_msg}.\n"
+                    f"Убедитесь, что аккаунт Zoom подключен: вызовите `composio_zoom(action='connect')`."
+                )
+
+            payload = res.get("data")
+            raw_meeting: dict[str, Any] = {}
+            if isinstance(payload, dict):
+                if isinstance(payload.get("data"), dict):
+                    raw_meeting = payload["data"]
+                elif isinstance(payload.get("response_data"), dict):
+                    raw_meeting = payload["response_data"]
+                else:
+                    raw_meeting = payload
+
+            join_url = str(raw_meeting.get("join_url") or raw_meeting.get("joinUrl") or "").strip()
+            meeting_id = str(raw_meeting.get("id") or raw_meeting.get("meeting_id") or "").strip()
+            passcode = str(raw_meeting.get("password") or raw_meeting.get("passcode") or password or "").strip()
+            start_url = str(raw_meeting.get("start_url") or raw_meeting.get("startUrl") or "").strip()
+            resp_topic = str(raw_meeting.get("topic") or topic)
+            resp_start = str(raw_meeting.get("start_time") or start_iso)
+            resp_duration = int(raw_meeting.get("duration") or duration)
+            resp_tz = str(raw_meeting.get("timezone") or timezone_str)
+
+            cal_status = ""
+            if sync_cal:
+                cal_info = accounts.get("googlecalendar", {}) or accounts.get("calendar", {})
+                cal_ca = cal_info.get("id")
+                if not cal_ca or not str(cal_ca).startswith("ca_"):
+                    settings_svc = ctx.services.get("settings")
+                    if settings_svc is not None:
+                        try:
+                            c_ids = settings_svc.load().get("composio_account_ids") or {}
+                            if c_ids.get("googlecalendar"):
+                                cal_ca = c_ids["googlecalendar"]
+                        except Exception:
+                            pass
+
+                cal_desc = f"Zoom конференция: {join_url}\nID встречи: {meeting_id}\nПароль: {passcode}"
+                if agenda:
+                    cal_desc += f"\n\nПовестка:\n{agenda}"
+                if start_url:
+                    cal_desc += f"\n\nСсылка организатора: {start_url}"
+
+                cal_res = await _execute_composio_action(
+                    api_key,
+                    "GOOGLECALENDAR_CREATE_EVENT",
+                    {
+                        "summary": f"Zoom: {resp_topic}",
+                        "description": cal_desc,
+                        "location": join_url,
+                        "start_time": resp_start,
+                        "end_time": end_iso,
+                    },
+                    connected_account_id=cal_ca,
+                    user_id=cal_info.get("user_id"),
+                )
+                if not cal_res.get("success"):
+                    cal_res = await _execute_composio_action(
+                        api_key,
+                        "GOOGLECALENDAR_QUICK_ADD",
+                        {"text": f"Zoom: {resp_topic} at {resp_start}"},
+                        connected_account_id=cal_ca,
+                        user_id=cal_info.get("user_id"),
+                    )
+                if cal_res.get("success"):
+                    cal_status = "✓ Добавлено в Google Календарь"
+                else:
+                    cal_status = f"Google Календарь: не синхронизировано ({cal_res.get('error', 'нет подключения')})"
+
+            obs_status = ""
+            if sync_obs:
+                vaults_svc = ctx.services.get("vaults")
+                if vaults_svc is not None:
+                    target_brain = _brain.strip() if _brain and _brain.strip() else ""
+                    if not target_brain:
+                        try:
+                            brains = vaults_svc.list_brains()
+                            if brains:
+                                target_brain = brains[0].name
+                        except Exception:
+                            pass
+                    if not target_brain:
+                        target_brain = "Brain Default"
+
+                    dt_date = dt_start.strftime("%Y-%m-%d")
+                    clean_slug = re.sub(r'[^\w\-]+', "_", resp_topic).strip("_") or "Zoom_Meeting"
+                    rel_path = f"wiki/meetings/{dt_date}_{clean_slug}.md"
+
+                    note_body = (
+                        f"---\n"
+                        f"type: meeting\n"
+                        f"title: \"{resp_topic}\"\n"
+                        f"date: \"{resp_start}\"\n"
+                        f"duration: {resp_duration}\n"
+                        f"zoom_url: \"{join_url}\"\n"
+                        f"meeting_id: \"{meeting_id}\"\n"
+                        f"passcode: \"{passcode}\"\n"
+                        f"tags:\n"
+                        f"  - meeting\n"
+                        f"  - zoom\n"
+                        f"---\n\n"
+                        f"# 📹 {resp_topic}\n\n"
+                        f"- **Дата и время:** {resp_start} ({resp_tz})\n"
+                        f"- **Длительность:** {resp_duration} мин.\n"
+                        f"- **Ссылка для входа (Join URL):** [{join_url}]({join_url})\n"
+                        f"- **ID конференции:** `{meeting_id}`\n"
+                        f"- **Код доступа (Passcode):** `{passcode}`\n"
+                    )
+                    if start_url:
+                        note_body += f"- **Ссылка организатора:** [{start_url}]({start_url})\n"
+                    note_body += (
+                        f"\n## 📋 Повестка встречи\n"
+                        f"{agenda or 'Обсуждение рабочих вопросов.'}\n\n"
+                        f"## 👥 Участники\n"
+                        f"- [ ] \n\n"
+                        f"## 📝 Заметки и тезисы\n"
+                        f"- \n\n"
+                        f"## ✅ Задачи и решения\n"
+                        f"- [ ] \n"
+                    )
+                    try:
+                        vaults_svc.write_text(target_brain, rel_path, note_body)
+                        obs_status = f"✓ Заметка встречи сохранена в Obsidian: `{rel_path}` ({target_brain})"
+                    except Exception as ex:
+                        obs_status = f"Obsidian: ошибка записи заметки ({ex})"
+
+            out_lines = [
+                "### 📹 Конференция Zoom успешно создана!",
+                "",
+                f"- 📌 **Тема:** {resp_topic}",
+                f"- 🕒 **Время начала:** {resp_start} ({resp_tz})",
+                f"- ⏱ **Длительность:** {resp_duration} мин.",
+            ]
+            if join_url:
+                out_lines.append(f"- 🔗 **Ссылка для входа (Join URL):** [{join_url}]({join_url})")
+            if meeting_id:
+                out_lines.append(f"- 🆔 **ID конференции:** `{meeting_id}`")
+            if passcode:
+                out_lines.append(f"- 🔑 **Код доступа (Passcode):** `{passcode}`")
+            if start_url:
+                out_lines.append(f"- 👑 **Ссылка организатора (Start URL):** [Запустить конференцию]({start_url})")
+
+            out_lines.append("")
+            out_lines.append("### 🔄 Автоматическая синхронизация:")
+            if cal_status:
+                out_lines.append(f"- {cal_status}")
+            if obs_status:
+                out_lines.append(f"- {obs_status}")
+
+            return "\n".join(out_lines).strip()
+
+        return f"Неизвестное действие Zoom: {action}. Доступны: create, list, get, delete, status, connect, set_account."
+
     async def composio_feed(args: dict, _brain: str) -> str:
         raw_platform = str(args.get("platform") or "").strip().lower()
         if not raw_platform:
@@ -1630,6 +2008,8 @@ def register(ctx) -> None:
             return await composio_calendar({"action": "list", "limit": limit}, _brain)
         if platform in ("github", "gh"):
             return await composio_github({"action": "repos", "limit": limit}, _brain)
+        if platform in ("zoom",):
+            return await composio_zoom({"action": "list", "limit": limit}, _brain)
 
         api_key = _get_api_key(ctx)
         if not api_key:
@@ -2083,6 +2463,73 @@ def register(ctx) -> None:
                 "body": {
                     "type": "string",
                     "description": "Issue body / description for action='create_issue'",
+                },
+            },
+            "required": ["action"],
+        },
+    )
+
+    ctx.register_tool(
+        name="composio_zoom",
+        description="Interact with Zoom via Composio: create meetings with direct join links, list scheduled conferences, get details, delete meetings, or manage Zoom connection with auto-sync to Google Calendar and Obsidian.",
+        handler=composio_zoom,
+        min_mode="safe",
+        schema={
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["create", "list", "get", "delete", "status", "connect", "set_account"],
+                    "description": "Action: 'create' (new meeting), 'list' (scheduled meetings), 'get' (meeting details), 'delete' (cancel meeting), 'status' (connection info), 'connect' (authorize Zoom), 'set_account' (bind ca_... ID)",
+                    "default": "create",
+                },
+                "topic": {
+                    "type": "string",
+                    "description": "Meeting topic/title for action='create'",
+                },
+                "start_time": {
+                    "type": "string",
+                    "description": "Start time ISO string (e.g. '2026-11-30T15:00:00Z' or '2026-11-30 15:00') for action='create'",
+                },
+                "duration": {
+                    "type": "integer",
+                    "description": "Meeting duration in minutes (default: 45)",
+                    "default": 45,
+                },
+                "agenda": {
+                    "type": "string",
+                    "description": "Meeting agenda or description for action='create'",
+                },
+                "timezone": {
+                    "type": "string",
+                    "description": "Timezone for meeting (e.g. 'Europe/Moscow', 'UTC')",
+                },
+                "password": {
+                    "type": "string",
+                    "description": "Optional meeting passcode/password",
+                },
+                "meeting_id": {
+                    "type": "string",
+                    "description": "Meeting ID for action='get' or action='delete'",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Maximum number of meetings to list for action='list' (default: 10)",
+                    "default": 10,
+                },
+                "account_id": {
+                    "type": "string",
+                    "description": "Optional Composio connected account ID (ca_...) to bind or override",
+                },
+                "sync_calendar": {
+                    "type": "boolean",
+                    "description": "Whether to automatically create event in Google Calendar (default: true)",
+                    "default": True,
+                },
+                "sync_obsidian": {
+                    "type": "boolean",
+                    "description": "Whether to automatically create meeting note in Obsidian vault (default: true)",
+                    "default": True,
                 },
             },
             "required": ["action"],

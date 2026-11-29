@@ -61,6 +61,7 @@ async def test_composio_social_plugin_tools_and_permissions(tmp_path: Path) -> N
     assert "composio_post" in tool_names
     assert "composio_gmail" in tool_names
     assert "composio_calendar" in tool_names
+    assert "composio_zoom" in tool_names
     assert "composio_github" in tool_names
     assert "composio_search" in tool_names
     assert "composio_action" in tool_names
@@ -73,6 +74,7 @@ async def test_composio_social_plugin_tools_and_permissions(tmp_path: Path) -> N
     assert tool_map["composio_post"]["required_perm"] == "full"
     assert tool_map["composio_gmail"]["required_perm"] == "safe"
     assert tool_map["composio_calendar"]["required_perm"] == "safe"
+    assert tool_map["composio_zoom"]["required_perm"] == "safe"
     assert tool_map["composio_github"]["required_perm"] == "safe"
     assert tool_map["composio_search"]["required_perm"] == "readonly"
     assert tool_map["composio_action"]["required_perm"] == "safe"
@@ -641,6 +643,192 @@ async def test_composio_gmail_trash_delete_untrash_and_approval(tmp_path: Path, 
     # (1 call for msg_perm in step 6 + 1 call for msg_403 in step 7 = 2 total)
     assert all("connect.composio.dev/mcp" in c["url"] for c in captured_rpc)
     assert len([c for c in captured_rpc if c["params"].get("arguments", {}).get("action_name") == "GMAIL_DELETE_MESSAGE"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_composio_zoom_workflow_and_sync(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    code_dir = Path(__file__).resolve().parent.parent
+    ctr = AppContainer.build(
+        code_dir=code_dir,
+        state_dir=tmp_path / "state",
+        brains_dir=tmp_path / "brains",
+    )
+    ctr.settings.update({
+        "composio_api_key": "ak_mock_zoom_key",
+        "composio_connected_apps": ["zoom", "googlecalendar"],
+        "composio_account_ids": {"zoom": "ca_test_zoom_123", "googlecalendar": "ca_test_cal_456"},
+    })
+    hub = ctr.hub
+
+    captured_posts: list[dict] = []
+
+    class MockAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def get(self, url, headers=None, params=None):
+            if "connected_accounts" in str(url):
+                return httpx.Response(
+                    200,
+                    json={
+                        "items": [
+                            {
+                                "id": "ca_test_zoom_123",
+                                "user_id": "default",
+                                "status": "ACTIVE",
+                                "toolkit": {"slug": "zoom"},
+                                "alias": "zoom_user@company.com",
+                            },
+                            {
+                                "id": "ca_test_cal_456",
+                                "user_id": "default",
+                                "status": "ACTIVE",
+                                "toolkit": {"slug": "googlecalendar"},
+                            },
+                        ]
+                    },
+                )
+            return httpx.Response(404)
+
+        async def post(self, url, headers=None, json=None):
+            captured_posts.append({"url": str(url), "json": json})
+            u = str(url)
+            if "ZOOM_CREATE_A_MEETING" in u:
+                args = (json or {}).get("arguments", {})
+                return httpx.Response(
+                    200,
+                    json={
+                        "response_data": {
+                            "id": "89212345678",
+                            "join_url": "https://us05web.zoom.us/j/89212345678?pwd=xyz",
+                            "start_url": "https://us05web.zoom.us/s/89212345678?zak=host_tok",
+                            "password": "secret_passcode",
+                            "topic": args.get("topic", "Встреча в Zoom"),
+                            "start_time": args.get("start_time", "2026-11-30T15:00:00Z"),
+                            "duration": args.get("duration", 45),
+                            "timezone": "UTC",
+                        }
+                    },
+                )
+            if "GOOGLECALENDAR_CREATE_EVENT" in u:
+                return httpx.Response(
+                    200,
+                    json={"response_data": {"id": "cal_evt_789"}},
+                )
+            if "ZOOM_LIST_MEETINGS" in u:
+                return httpx.Response(
+                    200,
+                    json={
+                        "response_data": {
+                            "meetings": [
+                                {
+                                    "id": "89212345678",
+                                    "topic": "Синхронизация по проекту",
+                                    "start_time": "2026-11-30T15:00:00Z",
+                                    "duration": 45,
+                                    "join_url": "https://us05web.zoom.us/j/89212345678",
+                                }
+                            ]
+                        }
+                    },
+                )
+            if "ZOOM_DELETE_A_MEETING" in u:
+                return httpx.Response(
+                    200,
+                    json={"response_data": {"success": True}},
+                )
+            return httpx.Response(404)
+
+    monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
+
+    # 1. Status check
+    st_out = await hub.call_tool(
+        name="composio_zoom",
+        args={"action": "status"},
+        brain="Brain Default",
+        run_mode="safe",
+    )
+    assert "Zoom подключен" in st_out
+    assert "ca_test_zoom_123" in st_out
+
+    # 2. Create meeting with Calendar + Obsidian sync
+    create_out = await hub.call_tool(
+        name="composio_zoom",
+        args={
+            "action": "create",
+            "topic": "Обсуждение релиза",
+            "start_time": "2026-11-30T15:00:00Z",
+            "duration": 45,
+            "agenda": "План развертывания новой версии",
+            "sync_calendar": True,
+            "sync_obsidian": True,
+        },
+        brain="Brain Default",
+        run_mode="safe",
+    )
+    assert "Конференция Zoom успешно создана" in create_out
+    assert "https://us05web.zoom.us/j/89212345678?pwd=xyz" in create_out
+    assert "89212345678" in create_out
+    assert "secret_passcode" in create_out
+    assert "✓ Добавлено в Google Календарь" in create_out
+    assert "✓ Заметка встречи сохранена в Obsidian" in create_out
+
+    # Verify action calls
+    zoom_action = next(c for c in captured_posts if "ZOOM_CREATE_A_MEETING" in c["url"])
+    assert zoom_action["json"]["arguments"]["topic"] == "Обсуждение релиза"
+    assert zoom_action["json"]["arguments"]["connected_account_id"] == "ca_test_zoom_123"
+
+    cal_action = next(c for c in captured_posts if "GOOGLECALENDAR_CREATE_EVENT" in c["url"])
+    assert "Zoom: Обсуждение релиза" in cal_action["json"]["arguments"]["summary"]
+    assert "https://us05web.zoom.us/j/89212345678?pwd=xyz" in cal_action["json"]["arguments"]["location"]
+    assert cal_action["json"]["arguments"]["connected_account_id"] == "ca_test_cal_456"
+
+    # Verify Obsidian note exists in vault
+    brain_path = ctr.vaults.brain_path("Brain Default")
+    meeting_notes = list((brain_path / "wiki" / "meetings").glob("*.md"))
+    assert len(meeting_notes) == 1
+    content = meeting_notes[0].read_text(encoding="utf-8")
+    assert "Обсуждение релиза" in content
+    assert "89212345678" in content
+    assert "https://us05web.zoom.us/j/89212345678?pwd=xyz" in content
+    assert "План развертывания новой версии" in content
+
+    # 3. List meetings
+    list_out = await hub.call_tool(
+        name="composio_zoom",
+        args={"action": "list"},
+        brain="Brain Default",
+        run_mode="safe",
+    )
+    assert "Запланированные конференции Zoom" in list_out
+    assert "Синхронизация по проекту" in list_out
+
+    # 4. composio_feed(platform="zoom") forwards to composio_zoom(action="list")
+    feed_out = await hub.call_tool(
+        name="composio_feed",
+        args={"platform": "zoom"},
+        brain="Brain Default",
+        run_mode="readonly",
+    )
+    assert "Синхронизация по проекту" in feed_out
+
+    # 5. Delete meeting
+    del_out = await hub.call_tool(
+        name="composio_zoom",
+        args={"action": "delete", "meeting_id": "89212345678"},
+        brain="Brain Default",
+        run_mode="safe",
+    )
+    assert "успешно удалена" in del_out
+
 
 
 

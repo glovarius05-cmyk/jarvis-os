@@ -1,7 +1,7 @@
 name: Composio Integrations & Social Manager
 slug: composio-social
-version: 1.1.0
-description: Connect, manage, inspect emails/calendars, read feeds, and publish content via Composio.
+version: 1.2.0
+description: Connect, manage, inspect emails/calendars, create Zoom meetings, read feeds, and publish content via Composio.
 enabled: true
 min_mode: readonly
 tools:
@@ -11,4 +11,8 @@ tools:
   - composio_post
   - composio_gmail
   - composio_calendar
+  - composio_github
+  - composio_zoom
+  - composio_search
+  - composio_action
 hooks: []

@@ -127,7 +127,7 @@ def _build_live_system_instruction(
             [
                 "Если вопрос касается актуальных событий, новостей, курсов или информации в сети на сегодня - ОБЯЗАТЕЛЬНО вызови web_search / web_fetch / jarvis_browser_navigate / jarvis_browser_task.",
                 "Для погоды используй jarvis_weather. Для задач Kanban используй jarvis_task (op='list' или op='add').",
-                "Для работы с подключёнными сервисами пользователя через Composio (почта Gmail, Google Calendar, GitHub, Google Drive/Docs/Sheets/Photos, Notion, Slack, Zoom, Stripe, Cloudflare, WhatsApp и др.) ОБЯЗАТЕЛЬНО используй composio_status, composio_gmail, composio_calendar, composio_github, composio_feed, composio_search и composio_action. Для удаления писем в Gmail сначала получи ID через composio_gmail(action='list'), затем вызови composio_gmail(action='trash', message_id='...') (или message_ids).",
+                "Для работы с подключёнными сервисами пользователя через Composio (почта Gmail, Google Calendar, GitHub, Zoom, Google Drive/Docs/Sheets/Photos, Notion, Slack, Stripe, Cloudflare, WhatsApp и др.) ОБЯЗАТЕЛЬНО используй composio_status, composio_gmail, composio_calendar, composio_zoom, composio_github, composio_feed, composio_search и composio_action. Для создания конференций Zoom используй composio_zoom(action='create', topic='...'). Для удаления писем в Gmail сначала получи ID через composio_gmail(action='list'), затем вызови composio_gmail(action='trash', message_id='...') (или message_ids).",
                 "Если пользователь просит записать заметку, идею или найти/прочитать заметки во Втором мозге (Obsidian Vault) - ОБЯЗАТЕЛЬНО вызови vault_write (сохраняй в wiki/notes/<slug>.md), vault_edit, vault_search, vault_read или vault_list.",
                 "КРИТИЧЕСКИ ВАЖНО: Никогда не говори, что проверил почту/календарь/сервис или записал заметку, если ты реально не вызвал инструмент и не получил результат от него!",
                 "Если пользователь просит закончить или завершить голосовой разговор (например, 'закончим разговор', 'завершить', 'отбой', 'пока'), сразу вызови инструмент end_voice_conversation.",
@@ -341,6 +341,26 @@ def _build_live_tools() -> list[dict[str, Any]]:
                             "limit": {"type": "INTEGER", "description": "Max items"},
                             "title": {"type": "STRING", "description": "Issue title"},
                             "body": {"type": "STRING", "description": "Issue body"},
+                        },
+                        "required": ["action"],
+                    },
+                },
+                {
+                    "name": "composio_zoom",
+                    "description": "Create, schedule, list, or delete Zoom meetings via Composio with auto-sync to Google Calendar and Obsidian.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "action": {
+                                "type": "STRING",
+                                "enum": ["create", "list", "get", "delete", "status", "connect"],
+                                "description": "Action: create, list, get, delete, status, or connect",
+                            },
+                            "topic": {"type": "STRING", "description": "Meeting topic/title for create"},
+                            "start_time": {"type": "STRING", "description": "Start time ISO or 'YYYY-MM-DD HH:MM' or 'now'"},
+                            "duration": {"type": "INTEGER", "description": "Duration in minutes (default 45)"},
+                            "agenda": {"type": "STRING", "description": "Meeting agenda/description"},
+                            "meeting_id": {"type": "STRING", "description": "Meeting ID for get or delete"},
                         },
                         "required": ["action"],
                     },
