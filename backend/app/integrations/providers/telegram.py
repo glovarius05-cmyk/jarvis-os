@@ -74,6 +74,23 @@ class TelegramProvider(BaseProvider):
                 tags=["telegram", "document", "file", "файл", "документ"],
             ),
             ActionDef(
+                id="telegram_send_photo",
+                provider_id="telegram",
+                name="Отправить фото в Telegram",
+                description="Отправить фото или изображение по URL в чат или канал Telegram с подписью.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "chat_id": {"type": "string", "description": "ID чата или @username канала"},
+                        "photo_url": {"type": "string", "description": "Прямой URL изображения"},
+                        "caption": {"type": "string", "description": "Подпись к фотографии", "default": ""},
+                    },
+                    "required": ["chat_id", "photo_url"],
+                },
+                risk_level=RiskLevel.WRITE,
+                tags=["telegram", "photo", "картинка", "фото", "изображение"],
+            ),
+            ActionDef(
                 id="telegram_get_chat",
                 provider_id="telegram",
                 name="Информация о чате / канале Telegram",
@@ -186,6 +203,24 @@ class TelegramProvider(BaseProvider):
                 if not data.get("ok"):
                     raise RuntimeError(f"Не удалось отправить документ в Telegram: {data.get('description')}")
                 return {"success": True, "chat_id": chat_id, "document_url": doc_url}
+
+            if action_id == "telegram_send_photo":
+                chat_id = str(args.get("chat_id", "")).strip()
+                photo_url = str(args.get("photo_url", "")).strip()
+                caption = str(args.get("caption", "")).strip()
+
+                if not chat_id or not photo_url:
+                    raise ValueError("Параметры 'chat_id' и 'photo_url' обязательны")
+
+                payload = {"chat_id": chat_id, "photo": photo_url}
+                if caption:
+                    payload["caption"] = caption
+
+                resp = await client.post(f"{TELEGRAM_API_BASE}/bot{token}/sendPhoto", json=payload)
+                data = resp.json()
+                if not data.get("ok"):
+                    raise RuntimeError(f"Не удалось отправить фото в Telegram: {data.get('description')}")
+                return {"success": True, "chat_id": chat_id, "photo_url": photo_url}
 
             if action_id == "telegram_get_chat":
                 chat_id = str(args.get("chat_id", "")).strip()

@@ -19,6 +19,7 @@ import {
   Layers,
   Mail,
   MessageSquare,
+  PhoneCall,
   Play,
   Plug,
   Plus,
@@ -125,6 +126,12 @@ function getProviderIcon(providerId: string, className = "h-5 w-5") {
       return <Database className={`${className} text-teal-400`} />;
     case "stripe":
       return <CreditCard className={`${className} text-indigo-400`} />;
+    case "whatsapp":
+      return <MessageSquare className={`${className} text-emerald-400`} />;
+    case "viber":
+      return <PhoneCall className={`${className} text-purple-400`} />;
+    case "signal":
+      return <Shield className={`${className} text-sky-400`} />;
     default:
       return <Layers className={`${className} text-zinc-400`} />;
   }
@@ -896,7 +903,7 @@ export function ConnectionsView() {
                     if (engineCategoryFilter === "roadmap") return !prov.is_implemented;
                     if (engineCategoryFilter === "business") return ["1c", "clickup", "hubspot", "airtable", "stripe"].includes(prov.id) || prov.category === "crm";
                     if (engineCategoryFilter === "google") return prov.id.startsWith("google") || prov.id === "gmail" || prov.id === "youtube";
-                    if (engineCategoryFilter === "messaging") return ["slack", "zoom", "telegram", "discord"].includes(prov.id) || prov.category === "comms";
+                    if (engineCategoryFilter === "messaging") return ["slack", "zoom", "telegram", "discord", "whatsapp", "viber", "signal"].includes(prov.id) || prov.category === "comms";
                     if (engineCategoryFilter === "social") return ["twitter", "instagram", "threads", "youtube"].includes(prov.id) || prov.category === "social";
                     if (engineCategoryFilter === "productivity") return ["notion", "google_sheets", "google_drive", "clickup", "airtable"].includes(prov.id) || prov.category === "productivity" || prov.category === "dev" || prov.category === "storage";
                     return true;

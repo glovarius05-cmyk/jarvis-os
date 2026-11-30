@@ -33,11 +33,14 @@ from app.integrations.providers.google_sheets import GoogleSheetsProvider
 from app.integrations.providers.hubspot import HubSpotProvider
 from app.integrations.providers.instagram import InstagramProvider
 from app.integrations.providers.notion import NotionProvider
+from app.integrations.providers.signal import SignalProvider
 from app.integrations.providers.slack import SlackProvider
 from app.integrations.providers.stripe import StripeProvider
 from app.integrations.providers.telegram import TelegramProvider
 from app.integrations.providers.threads import ThreadsProvider
 from app.integrations.providers.twitter import TwitterProvider
+from app.integrations.providers.viber import ViberProvider
+from app.integrations.providers.whatsapp import WhatsAppProvider
 from app.integrations.providers.youtube import YouTubeProvider
 from app.integrations.providers.zoom import ZoomProvider
 from app.integrations.registry import IntegrationRegistry
@@ -86,6 +89,9 @@ class IntegrationService:
         self.registry.register_provider(HubSpotProvider(http_transport=http_transport))
         self.registry.register_provider(AirtableProvider(http_transport=http_transport))
         self.registry.register_provider(StripeProvider(http_transport=http_transport))
+        self.registry.register_provider(WhatsAppProvider(http_transport=http_transport))
+        self.registry.register_provider(ViberProvider(http_transport=http_transport))
+        self.registry.register_provider(SignalProvider(http_transport=http_transport))
 
         self.executor = IntegrationExecutor(
             registry=self.registry,

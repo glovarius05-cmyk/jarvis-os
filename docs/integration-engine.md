@@ -61,7 +61,10 @@
 | **Slack** | `slack` | OAuth 2.0 PKCE | `slack_list_channels`, `slack_get_channel_history`, `slack_get_thread_replies`, `slack_post_message` | READ, WRITE |
 | **Zoom** | `zoom` | OAuth 2.0 PKCE | `zoom_create_meeting`, `zoom_list_meetings`, `zoom_get_meeting`, `zoom_delete_meeting` | READ, WRITE, SENSITIVE |
 | **Notion** | `notion` | OAuth 2.0 | `notion_search`, `notion_get_page`, `notion_query_database`, `notion_create_page`, `notion_append_block_children` | READ, WRITE |
-| **Telegram** | `telegram` | API Key (Bot) | `telegram_send_message`, `telegram_send_document`, `telegram_get_chat` | READ, WRITE |
+| **Telegram** | `telegram` | API Key (Bot) | `telegram_send_message`, `telegram_send_document`, `telegram_send_photo`, `telegram_get_chat` | READ, WRITE |
+| **WhatsApp Business** | `whatsapp` | API Key | `whatsapp_send_message`, `whatsapp_send_template`, `whatsapp_send_document`, `whatsapp_get_business_profile` | READ, WRITE |
+| **Viber** | `viber` | API Key (Bot) | `viber_send_message`, `viber_send_picture`, `viber_send_file`, `viber_get_account_info` | READ, WRITE |
+| **Signal** | `signal` | API Key / REST bridge | `signal_send_message`, `signal_send_attachment`, `signal_list_groups`, `signal_get_version` | READ, WRITE |
 | **Discord** | `discord` | OAuth 2.0 / Bot | `discord_send_message`, `discord_get_channel_messages`, `discord_list_channels` | READ, WRITE |
 | **Twitter / X** | `twitter` | OAuth 2.0 PKCE | `twitter_post_tweet`, `twitter_get_user_tweets`, `twitter_search_tweets` | READ, WRITE |
 | **YouTube** | `youtube` | OAuth 2.0 PKCE | `youtube_search_videos`, `youtube_get_channel_info`, `youtube_list_my_videos` | READ |

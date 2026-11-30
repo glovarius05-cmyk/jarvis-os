@@ -46,6 +46,9 @@ SECRET_FIELDS: set[str] = {
     "hubspot_client_secret",
     "airtable_api_key",
     "stripe_secret_key",
+    "whatsapp_access_token",
+    "viber_auth_token",
+    "signal_api_key",
 }
 
 DEFAULT_BRAIN_NAME = "Brain Default"

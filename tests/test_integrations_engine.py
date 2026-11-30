@@ -1030,3 +1030,113 @@ async def test_airtable_and_stripe_provider_actions():
     assert "buy.stripe.com" in plink["url"]
 
 
+@pytest.mark.asyncio
+async def test_whatsapp_viber_signal_and_telegram_photo():
+    from app.integrations.providers.signal import SignalProvider
+    from app.integrations.providers.telegram import TelegramProvider
+    from app.integrations.providers.viber import ViberProvider
+    from app.integrations.providers.whatsapp import WhatsAppProvider
+
+    # 1. WhatsApp
+    def wa_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/100654321/messages" in u and request.method == "POST":
+            return httpx.Response(200, json={"messages": [{"id": "wamid.HBgL"}]})
+        if "/100654321/whatsapp_business_profile" in u:
+            return httpx.Response(200, json={"data": [{"description": "Jarvis Business", "email": "info@jarvis.ai"}]})
+        if "/100654321" in u:
+            return httpx.Response(200, json={"id": "100654321", "verified_name": "Jarvis OS"})
+        return httpx.Response(404)
+
+    wa_prov = WhatsAppProvider(http_transport=httpx.MockTransport(wa_handler))
+    wa_acc = ConnectedAccount("acc_wa", "whatsapp", "Jarvis OS")
+    wa_creds = {"access_token": "wa_token_123", "phone_number_id": "100654321"}
+
+    wa_ok, wa_msg, _ = await wa_prov.test_connection(wa_acc, wa_creds)
+    assert wa_ok is True
+    assert "Jarvis OS" in wa_msg
+
+    wa_msg_res = await wa_prov.execute_action("whatsapp_send_message", {"to": "79991234567", "text": "Здравствуйте!"}, wa_acc, wa_creds)
+    assert wa_msg_res["ok"] is True
+    assert wa_msg_res["message_id"] == "wamid.HBgL"
+
+    wa_tpl_res = await wa_prov.execute_action("whatsapp_send_template", {"to": "79991234567", "template_name": "welcome_ru"}, wa_acc, wa_creds)
+    assert wa_tpl_res["ok"] is True
+
+    wa_doc_res = await wa_prov.execute_action("whatsapp_send_document", {"to": "79991234567", "document_url": "https://example.com/invoice.pdf"}, wa_acc, wa_creds)
+    assert wa_doc_res["ok"] is True
+
+    wa_prof = await wa_prov.execute_action("whatsapp_get_business_profile", {}, wa_acc, wa_creds)
+    assert wa_prof["description"] == "Jarvis Business"
+
+    # 2. Viber
+    def viber_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/get_account_info" in u:
+            return httpx.Response(200, json={"status": 0, "name": "Jarvis Bot", "subscribers_count": 42})
+        if "/send_message" in u and request.method == "POST":
+            return httpx.Response(200, json={"status": 0, "message_token": 987654321})
+        return httpx.Response(404)
+
+    viber_prov = ViberProvider(http_transport=httpx.MockTransport(viber_handler))
+    viber_acc = ConnectedAccount("acc_viber", "viber", "Jarvis Bot")
+    viber_creds = {"access_token": "viber_auth_token_xyz"}
+
+    vib_ok, vib_msg, _ = await viber_prov.test_connection(viber_acc, viber_creds)
+    assert vib_ok is True
+    assert "Jarvis Bot" in vib_msg
+
+    v_msg = await viber_prov.execute_action("viber_send_message", {"receiver": "usr_viber_1", "text": "Привет из Viber!"}, viber_acc, viber_creds)
+    assert v_msg["ok"] is True
+    assert v_msg["message_token"] == 987654321
+
+    v_pic = await viber_prov.execute_action("viber_send_picture", {"receiver": "usr_viber_1", "media_url": "https://example.com/chart.png"}, viber_acc, viber_creds)
+    assert v_pic["ok"] is True
+
+    v_file = await viber_prov.execute_action("viber_send_file", {"receiver": "usr_viber_1", "media_url": "https://example.com/doc.pdf", "file_name": "doc.pdf"}, viber_acc, viber_creds)
+    assert v_file["ok"] is True
+
+    # 3. Signal
+    def signal_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/v1/about" in u:
+            return httpx.Response(200, json={"version": "0.13.0"})
+        if "/v2/send" in u and request.method == "POST":
+            return httpx.Response(201, json={"timestamp": "1710000000000"})
+        if "/v1/groups" in u:
+            return httpx.Response(200, json=[{"id": "grp_1", "name": "Директорат", "members": ["+79991112233"]}])
+        return httpx.Response(404)
+
+    sig_prov = SignalProvider(http_transport=httpx.MockTransport(signal_handler))
+    sig_acc = ConnectedAccount("acc_signal", "signal", "+79991234567")
+    sig_creds = {"base_url": "http://127.0.0.1:8080", "registered_number": "+79991234567"}
+
+    sig_ok, sig_msg, _ = await sig_prov.test_connection(sig_acc, sig_creds)
+    assert sig_ok is True
+    assert "0.13.0" in sig_msg
+
+    sig_res = await sig_prov.execute_action("signal_send_message", {"recipient": "+79990001122", "message": "Защищенный отчет"}, sig_acc, sig_creds)
+    assert sig_res["ok"] is True
+
+    sig_att = await sig_prov.execute_action("signal_send_attachment", {"recipient": "+79990001122", "attachment_url": "https://example.com/secret.pdf"}, sig_acc, sig_creds)
+    assert sig_att["ok"] is True
+
+    sig_grps = await sig_prov.execute_action("signal_list_groups", {}, sig_acc, sig_creds)
+    assert sig_grps["count"] == 1
+    assert sig_grps["groups"][0]["name"] == "Директорат"
+
+    # 4. Telegram Send Photo
+    def tg_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/sendPhoto" in u and request.method == "POST":
+            return httpx.Response(200, json={"ok": True, "result": {"photo": [{"file_id": "ph_1"}]}})
+        return httpx.Response(404)
+
+    tg_prov = TelegramProvider(http_transport=httpx.MockTransport(tg_handler))
+    tg_acc = ConnectedAccount("acc_tg", "telegram", "JarvisBot")
+    tg_res = await tg_prov.execute_action("telegram_send_photo", {"chat_id": "@channel", "photo_url": "https://example.com/photo.png", "caption": "График прибыли"}, tg_acc, {"access_token": "tg_token"})
+    assert tg_res["success"] is True
+    assert tg_res["photo_url"] == "https://example.com/photo.png"
+
+
+
