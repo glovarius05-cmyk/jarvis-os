@@ -31,6 +31,13 @@ SECRET_FIELDS: set[str] = {
     "dashscope_api_key",
     "google_client_secret",
     "slack_client_secret",
+    "zoom_client_secret",
+    "notion_client_secret",
+    "twitter_client_secret",
+    "discord_client_secret",
+    "discord_bot_token",
+    "instagram_client_secret",
+    "threads_client_secret",
 }
 
 DEFAULT_BRAIN_NAME = "Brain Default"

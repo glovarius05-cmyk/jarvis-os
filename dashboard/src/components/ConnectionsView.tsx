@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   Calendar,
+  Camera,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -19,10 +20,13 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Send,
   Share2,
   Shield,
   Sparkles,
+  Table,
   Trash2,
+  Video,
   Wrench,
   X,
 } from "lucide-react";
@@ -86,13 +90,29 @@ function getProviderIcon(providerId: string, className = "h-5 w-5") {
       return <Calendar className={`${className} text-blue-400`} />;
     case "google_drive":
       return <Folder className={`${className} text-emerald-400`} />;
+    case "google_sheets":
+      return <Table className={`${className} text-emerald-500`} />;
     case "slack":
       return <MessageSquare className={`${className} text-amber-400`} />;
-    case "notion":
-    case "google_sheets":
-    case "clickup":
     case "zoom":
+      return <Video className={`${className} text-blue-500`} />;
+    case "notion":
+      return <Layers className={`${className} text-zinc-100`} />;
+    case "telegram":
+      return <Send className={`${className} text-sky-400`} />;
+    case "discord":
+      return <MessageSquare className={`${className} text-indigo-400`} />;
+    case "twitter":
+      return <Share2 className={`${className} text-sky-400`} />;
+    case "youtube":
+      return <Video className={`${className} text-rose-500`} />;
+    case "instagram":
+      return <Camera className={`${className} text-pink-400`} />;
+    case "threads":
+      return <MessageSquare className={`${className} text-zinc-200`} />;
+    case "clickup":
     case "1c":
+    case "hubspot":
     default:
       return <Layers className={`${className} text-zinc-400`} />;
   }
@@ -829,8 +849,9 @@ export function ConnectionsView() {
                     { id: "all", label: "Все сервисы" },
                     { id: "connected", label: "Подключённые" },
                     { id: "google", label: "Google" },
-                    { id: "messaging", label: "Мессенджеры" },
-                    { id: "productivity", label: "CRM и задачи" },
+                    { id: "messaging", label: "Мессенджеры и видео" },
+                    { id: "social", label: "Соцсети" },
+                    { id: "productivity", label: "Заметки и документы" },
                     { id: "roadmap", label: "В разработке" },
                   ].map((f) => (
                     <button
@@ -860,9 +881,10 @@ export function ConnectionsView() {
                     const provAccounts = accounts.filter((a) => a.provider_id === prov.id);
                     if (engineCategoryFilter === "connected") return provAccounts.some((a) => a.status === "connected");
                     if (engineCategoryFilter === "roadmap") return !prov.is_implemented;
-                    if (engineCategoryFilter === "google") return prov.id.startsWith("google") || prov.id === "gmail";
-                    if (engineCategoryFilter === "messaging") return prov.id === "slack" || prov.category === "communication";
-                    if (engineCategoryFilter === "productivity") return prov.category === "productivity" || prov.category === "crm";
+                    if (engineCategoryFilter === "google") return prov.id.startsWith("google") || prov.id === "gmail" || prov.id === "youtube";
+                    if (engineCategoryFilter === "messaging") return ["slack", "zoom", "telegram", "discord"].includes(prov.id) || prov.category === "comms";
+                    if (engineCategoryFilter === "social") return ["twitter", "instagram", "threads", "youtube"].includes(prov.id) || prov.category === "social";
+                    if (engineCategoryFilter === "productivity") return ["notion", "google_sheets", "google_drive", "clickup"].includes(prov.id) || prov.category === "productivity" || prov.category === "dev" || prov.category === "storage";
                     return true;
                   })
                   .map((prov) => {
@@ -1032,10 +1054,19 @@ export function ConnectionsView() {
                   className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300 focus:outline-none"
                 >
                   <option value="all">Все провайдеры</option>
+                  <option value="zoom">Zoom</option>
+                  <option value="google_sheets">Google Sheets</option>
+                  <option value="notion">Notion</option>
                   <option value="gmail">Gmail</option>
                   <option value="google_calendar">Google Calendar</option>
                   <option value="google_drive">Google Drive</option>
                   <option value="slack">Slack</option>
+                  <option value="telegram">Telegram</option>
+                  <option value="discord">Discord</option>
+                  <option value="twitter">Twitter / X</option>
+                  <option value="youtube">YouTube</option>
+                  <option value="instagram">Instagram</option>
+                  <option value="threads">Threads</option>
                 </select>
               </div>
 

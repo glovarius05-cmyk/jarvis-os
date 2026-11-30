@@ -528,3 +528,268 @@ def test_prompt_builder_with_integrations(tmp_path: Path):
     assert "GMAIL (Work Gmail)" in p2
     assert "work@company.com" in p2
     assert "gmail_search_messages" in p2
+
+
+@pytest.mark.asyncio
+async def test_zoom_provider_actions(tmp_path: Path):
+    from app.integrations.providers.zoom import ZoomProvider
+
+    captured = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(str(request.url))
+        u = str(request.url)
+        if "/users/me/meetings" in u:
+            if request.method == "POST":
+                return httpx.Response(201, json={
+                    "id": 89212345678,
+                    "topic": "Стратегическая сессия",
+                    "join_url": "https://us05web.zoom.us/j/89212345678?pwd=test",
+                    "start_url": "https://us05web.zoom.us/s/89212345678",
+                    "password": "pass",
+                    "start_time": "2026-11-30T15:00:00Z",
+                    "duration": 45,
+                })
+            return httpx.Response(200, json={
+                "meetings": [{"id": 89212345678, "topic": "Стратегическая сессия", "start_time": "2026-11-30T15:00:00Z", "duration": 45, "join_url": "https://zoom.us/j/1"}]
+            })
+        if "/users/me" in u:
+            return httpx.Response(200, json={"id": "zm_user_1", "email": "director@company.com", "first_name": "Иван", "last_name": "Иванов"})
+        if "/meetings/89212345678" in u:
+            if request.method == "DELETE":
+                return httpx.Response(204)
+            return httpx.Response(200, json={"id": 89212345678, "topic": "Стратегическая сессия", "join_url": "https://zoom.us/j/1", "duration": 45})
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    prov = ZoomProvider(http_transport=transport)
+    acc = ConnectedAccount("acc_zoom", "zoom", "director@company.com")
+    creds = {"access_token": "valid_zoom_tok"}
+
+    # Test connection
+    ok, msg, meta = await prov.test_connection(acc, creds)
+    assert ok is True
+    assert "director@company.com" in msg
+
+    # Create meeting
+    created = await prov.execute_action("zoom_create_meeting", {"topic": "Стратегическая сессия", "duration": 45}, acc, creds)
+    assert created["id"] == "89212345678"
+    assert "https://us05web.zoom.us/j/89212345678" in created["join_url"]
+
+    # List meetings
+    m_list = await prov.execute_action("zoom_list_meetings", {}, acc, creds)
+    assert m_list["total"] == 1
+
+    # Get meeting
+    m_info = await prov.execute_action("zoom_get_meeting", {"meeting_id": "89212345678"}, acc, creds)
+    assert m_info["id"] == "89212345678"
+
+    # Delete meeting
+    del_res = await prov.execute_action("zoom_delete_meeting", {"meeting_id": "89212345678"}, acc, creds)
+    assert del_res["success"] is True
+
+
+@pytest.mark.asyncio
+async def test_google_sheets_provider_actions(tmp_path: Path):
+    from app.integrations.providers.google_sheets import GoogleSheetsProvider
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/oauth2/v3/userinfo" in u:
+            return httpx.Response(200, json={"email": "sheets_user@company.com"})
+        if "/spreadsheets/sheet_abc123/values/Sheet1!A1:B2" in u:
+            if request.method == "PUT":
+                return httpx.Response(200, json={"updatedRange": "Sheet1!A1:B2", "updatedRows": 2, "updatedCells": 4})
+            return httpx.Response(200, json={"range": "Sheet1!A1:B2", "values": [["Заголовок 1", "Заголовок 2"], ["100", "200"]]})
+        if "/spreadsheets/sheet_abc123/values/Sheet1!A:B:append" in u:
+            return httpx.Response(200, json={"updates": {"updatedRange": "Sheet1!A3:B3", "updatedRows": 1, "updatedCells": 2}})
+        if "/spreadsheets/sheet_abc123" in u:
+            return httpx.Response(200, json={
+                "properties": {"title": "Финансовый отчет 2026"},
+                "sheets": [{"properties": {"sheetId": 0, "title": "Sheet1", "gridProperties": {"rowCount": 100, "columnCount": 10}}}]
+            })
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    prov = GoogleSheetsProvider(http_transport=transport)
+    acc = ConnectedAccount("acc_sheets", "google_sheets", "sheets_user@company.com")
+    creds = {"access_token": "valid_sheets_tok"}
+
+    # Test connection
+    ok, msg, _ = await prov.test_connection(acc, creds)
+    assert ok is True
+    assert "sheets_user@company.com" in msg
+
+    # Get structure
+    meta = await prov.execute_action("sheets_get_spreadsheet", {"spreadsheet_id": "sheet_abc123"}, acc, creds)
+    assert meta["title"] == "Финансовый отчет 2026"
+    assert len(meta["sheets"]) == 1
+
+    # Read values
+    vals = await prov.execute_action("sheets_get_values", {"spreadsheet_id": "sheet_abc123", "range": "Sheet1!A1:B2"}, acc, creds)
+    assert vals["values"][0] == ["Заголовок 1", "Заголовок 2"]
+
+    # Append rows
+    app_res = await prov.execute_action("sheets_append_values", {"spreadsheet_id": "sheet_abc123", "range": "Sheet1!A:B", "values": [["300", "400"]]}, acc, creds)
+    assert app_res["updated_rows"] == 1
+
+    # Update range
+    up_res = await prov.execute_action("sheets_update_values", {"spreadsheet_id": "sheet_abc123", "range": "Sheet1!A1:B2", "values": [["1", "2"]]}, acc, creds)
+    assert up_res["updated_rows"] == 2
+
+
+@pytest.mark.asyncio
+async def test_notion_provider_actions(tmp_path: Path):
+    from app.integrations.providers.notion import NotionProvider
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/users/me" in u:
+            return httpx.Response(200, json={"id": "bot_123", "name": "Jarvis Workspace"})
+        if "/search" in u:
+            return httpx.Response(200, json={"results": [{"id": "page_123", "object": "page", "url": "https://notion.so/p1", "properties": {"Name": {"type": "title", "title": [{"plain_text": "Заметки директора"}]}}}]})
+        if "/pages/page_123" in u:
+            return httpx.Response(200, json={"id": "page_123", "url": "https://notion.so/p1", "properties": {}})
+        if "/pages" in u and request.method == "POST":
+            return httpx.Response(201, json={"id": "new_page_456", "url": "https://notion.so/p456"})
+        if "/blocks/page_123/children" in u:
+            return httpx.Response(200, json={"results": [{"id": "blk_1"}]})
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    prov = NotionProvider(http_transport=transport)
+    acc = ConnectedAccount("acc_notion", "notion", "Jarvis Workspace")
+    creds = {"access_token": "valid_notion_tok"}
+
+    ok, msg, _ = await prov.test_connection(acc, creds)
+    assert ok is True
+    assert "Jarvis Workspace" in msg
+
+    srch = await prov.execute_action("notion_search", {"query": "директор"}, acc, creds)
+    assert srch["total"] == 1
+    assert srch["results"][0]["title"] == "Заметки директора"
+
+    created = await prov.execute_action("notion_create_page", {"parent_id": "page_123", "title": "Новая повестка"}, acc, creds)
+    assert created["id"] == "new_page_456"
+
+    app_blk = await prov.execute_action("notion_append_block_children", {"block_id": "page_123", "text": "Пункт 1"}, acc, creds)
+    assert app_blk["success"] is True
+
+
+@pytest.mark.asyncio
+async def test_social_and_comms_providers(tmp_path: Path):
+    from app.integrations.providers.telegram import TelegramProvider
+    from app.integrations.providers.discord import DiscordProvider
+    from app.integrations.providers.twitter import TwitterProvider
+    from app.integrations.providers.youtube import YouTubeProvider
+    from app.integrations.providers.instagram import InstagramProvider
+    from app.integrations.providers.threads import ThreadsProvider
+
+    # 1. Telegram
+    def tg_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/getMe" in u:
+            return httpx.Response(200, json={"ok": True, "result": {"id": 1, "username": "jarvis_bot", "first_name": "Jarvis"}})
+        if "/sendMessage" in u:
+            return httpx.Response(200, json={"ok": True, "result": {"message_id": 999}})
+        return httpx.Response(404)
+
+    tg_prov = TelegramProvider(http_transport=httpx.MockTransport(tg_handler))
+    tg_acc = ConnectedAccount("acc_tg", "telegram", "@jarvis_bot")
+    tg_ok, tg_msg, _ = await tg_prov.test_connection(tg_acc, {"api_key": "123:ABC"})
+    assert tg_ok is True
+    assert "@jarvis_bot" in tg_msg
+    tg_sent = await tg_prov.execute_action("telegram_send_message", {"chat_id": "12345", "text": "Привет"}, tg_acc, {"api_key": "123:ABC"})
+    assert tg_sent["success"] is True
+
+    # 2. Discord
+    def disc_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/users/@me" in u:
+            return httpx.Response(200, json={"id": "usr_disc_1", "username": "JarvisDiscord"})
+        if "/channels/chan_1/messages" in u:
+            if request.method == "POST":
+                return httpx.Response(201, json={"id": "msg_disc_1", "content": "Alert"})
+            return httpx.Response(200, json=[{"id": "msg_disc_1", "author": {"username": "Admin"}, "content": "Hello"}])
+        return httpx.Response(404)
+
+    disc_prov = DiscordProvider(http_transport=httpx.MockTransport(disc_handler))
+    disc_acc = ConnectedAccount("acc_disc", "discord", "JarvisDiscord")
+    disc_ok, disc_msg, _ = await disc_prov.test_connection(disc_acc, {"api_key": "disc_token"})
+    assert disc_ok is True
+    assert "@JarvisDiscord" in disc_msg
+    disc_sent = await disc_prov.execute_action("discord_send_message", {"channel_id": "chan_1", "content": "Alert"}, disc_acc, {"api_key": "disc_token"})
+    assert disc_sent["success"] is True
+
+    # 3. Twitter
+    def tw_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/users/me" in u:
+            return httpx.Response(200, json={"data": {"id": "tw_1", "username": "jarvis_ai", "name": "Jarvis OS"}})
+        if "/tweets" in u and request.method == "POST":
+            return httpx.Response(201, json={"data": {"id": "tweet_123", "text": "Hello world"}})
+        return httpx.Response(404)
+
+    tw_prov = TwitterProvider(http_transport=httpx.MockTransport(tw_handler))
+    tw_acc = ConnectedAccount("acc_tw", "twitter", "jarvis_ai")
+    tw_ok, tw_msg, _ = await tw_prov.test_connection(tw_acc, {"access_token": "tw_tok"})
+    assert tw_ok is True
+    assert "@jarvis_ai" in tw_msg
+    tw_post = await tw_prov.execute_action("twitter_post_tweet", {"text": "Hello world"}, tw_acc, {"access_token": "tw_tok"})
+    assert tw_post["tweet_id"] == "tweet_123"
+
+    # 4. YouTube
+    def yt_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/channels" in u:
+            return httpx.Response(200, json={"items": [{"id": "ch_1", "snippet": {"title": "Jarvis Tech"}, "statistics": {"subscriberCount": "1000", "viewCount": "50000", "videoCount": "10"}}]})
+        if "/search" in u:
+            return httpx.Response(200, json={"items": [{"id": {"videoId": "v123"}, "snippet": {"title": "AI Overview", "description": "Desc", "channelTitle": "Jarvis Tech", "publishedAt": "2026-11-30T10:00:00Z"}}]})
+        return httpx.Response(404)
+
+    yt_prov = YouTubeProvider(http_transport=httpx.MockTransport(yt_handler))
+    yt_acc = ConnectedAccount("acc_yt", "youtube", "Jarvis Tech")
+    yt_ok, yt_msg, _ = await yt_prov.test_connection(yt_acc, {"access_token": "yt_tok"})
+    assert yt_ok is True
+    assert "Jarvis Tech" in yt_msg
+    yt_search = await yt_prov.execute_action("youtube_search_videos", {"query": "AI"}, yt_acc, {"access_token": "yt_tok"})
+    assert yt_search["count"] == 1
+
+    # 5. Instagram
+    def ig_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/me/media_publish" in u and request.method == "POST":
+            return httpx.Response(200, json={"id": "post_ig_456"})
+        if "/me/media" in u and request.method == "POST":
+            return httpx.Response(200, json={"id": "container_123"})
+        if "/me" in u:
+            return httpx.Response(200, json={"id": "ig_1", "username": "jarvis_insta", "account_type": "BUSINESS"})
+        return httpx.Response(404)
+
+    ig_prov = InstagramProvider(http_transport=httpx.MockTransport(ig_handler))
+    ig_acc = ConnectedAccount("acc_ig", "instagram", "jarvis_insta")
+    ig_ok, ig_msg, _ = await ig_prov.test_connection(ig_acc, {"access_token": "ig_tok"})
+    assert ig_ok is True
+    assert "@jarvis_insta" in ig_msg
+    ig_pub = await ig_prov.execute_action("instagram_publish_photo", {"image_url": "https://example.com/photo.jpg", "caption": "Release"}, ig_acc, {"access_token": "ig_tok"})
+    assert ig_pub["post_id"] == "post_ig_456"
+
+    # 6. Threads
+    def th_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/me/threads_publish" in u and request.method == "POST":
+            return httpx.Response(200, json={"id": "th_post_456"})
+        if "/me/threads" in u and request.method == "POST":
+            return httpx.Response(200, json={"id": "th_container_123"})
+        if "/me" in u:
+            return httpx.Response(200, json={"id": "th_1", "username": "jarvis_threads"})
+        return httpx.Response(404)
+
+    th_prov = ThreadsProvider(http_transport=httpx.MockTransport(th_handler))
+    th_acc = ConnectedAccount("acc_th", "threads", "jarvis_threads")
+    th_ok, th_msg, _ = await th_prov.test_connection(th_acc, {"access_token": "th_tok"})
+    assert th_ok is True
+    assert "@jarvis_threads" in th_msg
+    th_pub = await th_prov.execute_action("threads_post_thread", {"text": "Threads update"}, th_acc, {"access_token": "th_tok"})
+    assert th_pub["post_id"] == "th_post_456"
+

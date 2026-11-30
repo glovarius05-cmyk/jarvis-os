@@ -22,10 +22,19 @@ from app.integrations.models import (
 )
 from app.integrations.oauth import OAuthEngine
 from app.integrations.policy import IntegrationPolicy
+from app.integrations.providers.discord import DiscordProvider
 from app.integrations.providers.gmail import GmailProvider
 from app.integrations.providers.google_calendar import GoogleCalendarProvider
 from app.integrations.providers.google_drive import GoogleDriveProvider
+from app.integrations.providers.google_sheets import GoogleSheetsProvider
+from app.integrations.providers.instagram import InstagramProvider
+from app.integrations.providers.notion import NotionProvider
 from app.integrations.providers.slack import SlackProvider
+from app.integrations.providers.telegram import TelegramProvider
+from app.integrations.providers.threads import ThreadsProvider
+from app.integrations.providers.twitter import TwitterProvider
+from app.integrations.providers.youtube import YouTubeProvider
+from app.integrations.providers.zoom import ZoomProvider
 from app.integrations.registry import IntegrationRegistry
 from app.integrations.storage import IntegrationStorage
 from app.security.secrets import SecretStore
@@ -57,7 +66,16 @@ class IntegrationService:
         self.registry.register_provider(GmailProvider(http_transport=http_transport))
         self.registry.register_provider(GoogleCalendarProvider(http_transport=http_transport))
         self.registry.register_provider(GoogleDriveProvider(http_transport=http_transport))
+        self.registry.register_provider(GoogleSheetsProvider(http_transport=http_transport))
         self.registry.register_provider(SlackProvider(http_transport=http_transport))
+        self.registry.register_provider(ZoomProvider(http_transport=http_transport))
+        self.registry.register_provider(NotionProvider(http_transport=http_transport))
+        self.registry.register_provider(TelegramProvider(http_transport=http_transport))
+        self.registry.register_provider(DiscordProvider(http_transport=http_transport))
+        self.registry.register_provider(TwitterProvider(http_transport=http_transport))
+        self.registry.register_provider(YouTubeProvider(http_transport=http_transport))
+        self.registry.register_provider(InstagramProvider(http_transport=http_transport))
+        self.registry.register_provider(ThreadsProvider(http_transport=http_transport))
 
         self.executor = IntegrationExecutor(
             registry=self.registry,

@@ -57,15 +57,24 @@
 | **Gmail** | `gmail` | OAuth 2.0 PKCE | `gmail_search_messages`, `gmail_get_message`, `gmail_list_threads`, `gmail_create_draft`, `gmail_send_draft` | READ, DRAFT, WRITE, SENSITIVE |
 | **Google Calendar** | `google_calendar` | OAuth 2.0 PKCE | `calendar_list_events`, `calendar_get_event`, `calendar_check_availability`, `calendar_create_event`, `calendar_update_event` | READ, WRITE |
 | **Google Drive** | `google_drive` | OAuth 2.0 PKCE | `drive_list_files`, `drive_search_files`, `drive_get_file_metadata`, `drive_read_document`, `drive_create_folder` | READ, WRITE |
+| **Google Sheets** | `google_sheets` | OAuth 2.0 PKCE | `sheets_get_spreadsheet`, `sheets_get_values`, `sheets_append_values`, `sheets_update_values` | READ, WRITE |
 | **Slack** | `slack` | OAuth 2.0 PKCE | `slack_list_channels`, `slack_get_channel_history`, `slack_get_thread_replies`, `slack_post_message` | READ, WRITE |
+| **Zoom** | `zoom` | OAuth 2.0 PKCE | `zoom_create_meeting`, `zoom_list_meetings`, `zoom_get_meeting`, `zoom_delete_meeting` | READ, WRITE, SENSITIVE |
+| **Notion** | `notion` | OAuth 2.0 | `notion_search`, `notion_get_page`, `notion_query_database`, `notion_create_page`, `notion_append_block_children` | READ, WRITE |
+| **Telegram** | `telegram` | API Key (Bot) | `telegram_send_message`, `telegram_send_document`, `telegram_get_chat` | READ, WRITE |
+| **Discord** | `discord` | OAuth 2.0 / Bot | `discord_send_message`, `discord_get_channel_messages`, `discord_list_channels` | READ, WRITE |
+| **Twitter / X** | `twitter` | OAuth 2.0 PKCE | `twitter_post_tweet`, `twitter_get_user_tweets`, `twitter_search_tweets` | READ, WRITE |
+| **YouTube** | `youtube` | OAuth 2.0 PKCE | `youtube_search_videos`, `youtube_get_channel_info`, `youtube_list_my_videos` | READ |
+| **Instagram** | `instagram` | OAuth 2.0 | `instagram_get_user_profile`, `instagram_get_media`, `instagram_publish_photo` | READ, WRITE |
+| **Threads** | `threads` | OAuth 2.0 | `threads_get_user_profile`, `threads_post_thread` | READ, WRITE |
 
 ### Roadmap Providers
 
-- **Notion** (`notion`): Pages, databases, and workspace search.
-- **Google Sheets** (`google_sheets`): Spreadsheet reading, cell range updates, formulas.
 - **ClickUp** (`clickup`): Tasks, lists, spaces, and status tracking.
-- **Zoom** (`zoom`): Direct video meeting scheduling and webhook handling.
+- **HubSpot** (`hubspot`): CRM deals, contacts, pipeline stages.
 - **1C:Enterprise** (`1c`): Enterprise ERP / accounting OData API connector.
+- **Airtable** (`airtable`): Relational databases and bases.
+- **Stripe** (`stripe`): Invoices, payments and customer analytics.
 
 ---
 
