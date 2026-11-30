@@ -132,6 +132,12 @@ function getProviderIcon(providerId: string, className = "h-5 w-5") {
       return <PhoneCall className={`${className} text-purple-400`} />;
     case "signal":
       return <Shield className={`${className} text-sky-400`} />;
+    case "linkedin":
+      return <Share2 className={`${className} text-blue-500`} />;
+    case "facebook":
+      return <Share2 className={`${className} text-blue-600`} />;
+    case "reddit":
+      return <MessageSquare className={`${className} text-orange-500`} />;
     default:
       return <Layers className={`${className} text-zinc-400`} />;
   }
@@ -904,7 +910,7 @@ export function ConnectionsView() {
                     if (engineCategoryFilter === "business") return ["1c", "clickup", "hubspot", "airtable", "stripe"].includes(prov.id) || prov.category === "crm";
                     if (engineCategoryFilter === "google") return prov.id.startsWith("google") || prov.id === "gmail" || prov.id === "youtube";
                     if (engineCategoryFilter === "messaging") return ["slack", "zoom", "telegram", "discord", "whatsapp", "viber", "signal"].includes(prov.id) || prov.category === "comms";
-                    if (engineCategoryFilter === "social") return ["twitter", "instagram", "threads", "youtube"].includes(prov.id) || prov.category === "social";
+                    if (engineCategoryFilter === "social") return ["twitter", "instagram", "threads", "youtube", "linkedin", "facebook", "reddit"].includes(prov.id) || prov.category === "social";
                     if (engineCategoryFilter === "productivity") return ["notion", "google_sheets", "google_drive", "clickup", "airtable"].includes(prov.id) || prov.category === "productivity" || prov.category === "dev" || prov.category === "storage";
                     return true;
                   })

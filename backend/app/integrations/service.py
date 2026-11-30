@@ -26,13 +26,16 @@ from app.integrations.providers.airtable import AirtableProvider
 from app.integrations.providers.clickup import ClickUpProvider
 from app.integrations.providers.discord import DiscordProvider
 from app.integrations.providers.enterprise_1c import Enterprise1CProvider
+from app.integrations.providers.facebook import FacebookProvider
 from app.integrations.providers.gmail import GmailProvider
 from app.integrations.providers.google_calendar import GoogleCalendarProvider
 from app.integrations.providers.google_drive import GoogleDriveProvider
 from app.integrations.providers.google_sheets import GoogleSheetsProvider
 from app.integrations.providers.hubspot import HubSpotProvider
 from app.integrations.providers.instagram import InstagramProvider
+from app.integrations.providers.linkedin import LinkedInProvider
 from app.integrations.providers.notion import NotionProvider
+from app.integrations.providers.reddit import RedditProvider
 from app.integrations.providers.signal import SignalProvider
 from app.integrations.providers.slack import SlackProvider
 from app.integrations.providers.stripe import StripeProvider
@@ -92,6 +95,9 @@ class IntegrationService:
         self.registry.register_provider(WhatsAppProvider(http_transport=http_transport))
         self.registry.register_provider(ViberProvider(http_transport=http_transport))
         self.registry.register_provider(SignalProvider(http_transport=http_transport))
+        self.registry.register_provider(LinkedInProvider(http_transport=http_transport))
+        self.registry.register_provider(FacebookProvider(http_transport=http_transport))
+        self.registry.register_provider(RedditProvider(http_transport=http_transport))
 
         self.executor = IntegrationExecutor(
             registry=self.registry,

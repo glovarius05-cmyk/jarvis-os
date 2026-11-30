@@ -7,13 +7,16 @@ from app.integrations.providers.base import BaseProvider
 from app.integrations.providers.clickup import ClickUpProvider
 from app.integrations.providers.discord import DiscordProvider
 from app.integrations.providers.enterprise_1c import Enterprise1CProvider
+from app.integrations.providers.facebook import FacebookProvider
 from app.integrations.providers.gmail import GmailProvider
 from app.integrations.providers.google_calendar import GoogleCalendarProvider
 from app.integrations.providers.google_drive import GoogleDriveProvider
 from app.integrations.providers.google_sheets import GoogleSheetsProvider
 from app.integrations.providers.hubspot import HubSpotProvider
 from app.integrations.providers.instagram import InstagramProvider
+from app.integrations.providers.linkedin import LinkedInProvider
 from app.integrations.providers.notion import NotionProvider
+from app.integrations.providers.reddit import RedditProvider
 from app.integrations.providers.signal import SignalProvider
 from app.integrations.providers.slack import SlackProvider
 from app.integrations.providers.stripe import StripeProvider
@@ -31,13 +34,16 @@ __all__ = [
     "ClickUpProvider",
     "DiscordProvider",
     "Enterprise1CProvider",
+    "FacebookProvider",
     "GmailProvider",
     "GoogleCalendarProvider",
     "GoogleDriveProvider",
     "GoogleSheetsProvider",
     "HubSpotProvider",
     "InstagramProvider",
+    "LinkedInProvider",
     "NotionProvider",
+    "RedditProvider",
     "SignalProvider",
     "SlackProvider",
     "StripeProvider",

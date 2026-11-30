@@ -1139,4 +1139,110 @@ async def test_whatsapp_viber_signal_and_telegram_photo():
     assert tg_res["photo_url"] == "https://example.com/photo.png"
 
 
+@pytest.mark.asyncio
+async def test_linkedin_facebook_reddit_provider_actions():
+    from app.integrations.providers.facebook import FacebookProvider
+    from app.integrations.providers.linkedin import LinkedInProvider
+    from app.integrations.providers.reddit import RedditProvider
+
+    # 1. LinkedIn
+    def li_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/userinfo" in u:
+            return httpx.Response(200, json={"sub": "li_sub_123", "name": "Иван Директор", "email": "ivan@director.com"})
+        if "/ugcPosts" in u:
+            if request.method == "POST":
+                return httpx.Response(201, json={"id": "urn:li:share:123456789"})
+            return httpx.Response(200, json={
+                "elements": [
+                    {"id": "urn:li:share:123", "specificContent": {"com.linkedin.ugc.ShareContent": {"shareCommentary": {"text": "Запуск нового продукта!"}}}, "created": {"time": 1710000000000}}
+                ]
+            })
+        return httpx.Response(404)
+
+    li_prov = LinkedInProvider(http_transport=httpx.MockTransport(li_handler))
+    li_acc = ConnectedAccount("acc_li", "linkedin", "Иван Директор")
+    li_creds = {"access_token": "li_tok_123"}
+
+    li_ok, li_msg, _ = await li_prov.test_connection(li_acc, li_creds)
+    assert li_ok is True
+    assert "Иван Директор" in li_msg
+
+    li_post = await li_prov.execute_action("linkedin_create_post", {"text": "Мы открыли новый офис!"}, li_acc, li_creds)
+    assert li_post["ok"] is True
+    assert li_post["id"] == "urn:li:share:123456789"
+
+    li_feed = await li_prov.execute_action("linkedin_get_user_posts", {}, li_acc, li_creds)
+    assert li_feed["count"] == 1
+    assert "Запуск нового продукта!" in li_feed["posts"][0]["text"]
+
+    # 2. Facebook
+    def fb_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/page_123/feed" in u:
+            if request.method == "POST":
+                return httpx.Response(200, json={"id": "page_123_post_999"})
+            return httpx.Response(200, json={"data": [{"id": "post_1", "message": "Добро пожаловать!", "created_time": "2026-11-30T10:00:00Z"}]})
+        if "/page_123" in u:
+            return httpx.Response(200, json={"id": "page_123", "name": "Jarvis Company Page", "fan_count": 5200, "category": "Software"})
+        return httpx.Response(404)
+
+    fb_prov = FacebookProvider(http_transport=httpx.MockTransport(fb_handler))
+    fb_acc = ConnectedAccount("acc_fb", "facebook", "Jarvis Company Page")
+    fb_creds = {"access_token": "fb_page_token", "page_id": "page_123"}
+
+    fb_ok, fb_msg, _ = await fb_prov.test_connection(fb_acc, fb_creds)
+    assert fb_ok is True
+    assert "Jarvis Company Page" in fb_msg
+
+    fb_pub = await fb_prov.execute_action("facebook_publish_post", {"message": "Анонс обновления v2.0"}, fb_acc, fb_creds)
+    assert fb_pub["ok"] is True
+    assert fb_pub["post_id"] == "page_123_post_999"
+
+    fb_posts = await fb_prov.execute_action("facebook_get_page_posts", {}, fb_acc, fb_creds)
+    assert fb_posts["count"] == 1
+
+    fb_info = await fb_prov.execute_action("facebook_get_page_info", {}, fb_acc, fb_creds)
+    assert fb_info["name"] == "Jarvis Company Page"
+    assert fb_info["followers"] == 5200
+
+    # 3. Reddit
+    def rd_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/api/v1/me" in u:
+            return httpx.Response(200, json={"id": "rd_u1", "name": "jarvis_lead", "link_karma": 450})
+        if "/api/submit" in u and request.method == "POST":
+            return httpx.Response(200, json={"json": {"errors": [], "data": {"id": "t3_abc123", "url": "https://reddit.com/r/tech/comments/abc123"}}})
+        if "/r/technology/hot" in u:
+            return httpx.Response(200, json={
+                "data": {"children": [{"data": {"id": "p1", "title": "New AI Architecture", "author": "tech_dev", "score": 1500, "num_comments": 80}}]}
+            })
+        if "/search" in u:
+            return httpx.Response(200, json={
+                "data": {"children": [{"data": {"id": "s1", "title": "Jarvis OS Discussion", "subreddit": "technology", "score": 250}}]}
+            })
+        return httpx.Response(404)
+
+    rd_prov = RedditProvider(http_transport=httpx.MockTransport(rd_handler))
+    rd_acc = ConnectedAccount("acc_rd", "reddit", "jarvis_lead")
+    rd_creds = {"access_token": "reddit_token_abc"}
+
+    rd_ok, rd_msg, _ = await rd_prov.test_connection(rd_acc, rd_creds)
+    assert rd_ok is True
+    assert "u/jarvis_lead" in rd_msg
+
+    rd_sub = await rd_prov.execute_action("reddit_submit_post", {"subreddit": "technology", "title": "Showcase Jarvis", "text": "Self-hosted AI agent"}, rd_acc, rd_creds)
+    assert rd_sub["ok"] is True
+    assert rd_sub["id"] == "t3_abc123"
+
+    rd_posts = await rd_prov.execute_action("reddit_get_subreddit_posts", {"subreddit": "technology", "listing": "hot"}, rd_acc, rd_creds)
+    assert rd_posts["count"] == 1
+    assert rd_posts["posts"][0]["title"] == "New AI Architecture"
+
+    rd_search = await rd_prov.execute_action("reddit_search", {"query": "Jarvis"}, rd_acc, rd_creds)
+    assert rd_search["count"] == 1
+    assert rd_search["results"][0]["title"] == "Jarvis OS Discussion"
+
+
+
 

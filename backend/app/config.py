@@ -49,6 +49,11 @@ SECRET_FIELDS: set[str] = {
     "whatsapp_access_token",
     "viber_auth_token",
     "signal_api_key",
+    "linkedin_client_secret",
+    "facebook_client_secret",
+    "facebook_access_token",
+    "reddit_client_secret",
+    "reddit_access_token",
 }
 
 DEFAULT_BRAIN_NAME = "Brain Default"

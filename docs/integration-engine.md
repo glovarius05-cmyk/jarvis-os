@@ -67,6 +67,9 @@
 | **Signal** | `signal` | API Key / REST bridge | `signal_send_message`, `signal_send_attachment`, `signal_list_groups`, `signal_get_version` | READ, WRITE |
 | **Discord** | `discord` | OAuth 2.0 / Bot | `discord_send_message`, `discord_get_channel_messages`, `discord_list_channels` | READ, WRITE |
 | **Twitter / X** | `twitter` | OAuth 2.0 PKCE | `twitter_post_tweet`, `twitter_get_user_tweets`, `twitter_search_tweets` | READ, WRITE |
+| **LinkedIn** | `linkedin` | OAuth 2.0 | `linkedin_create_post`, `linkedin_get_profile`, `linkedin_get_user_posts` | READ, WRITE |
+| **Facebook** | `facebook` | OAuth 2.0 | `facebook_publish_post`, `facebook_get_page_posts`, `facebook_get_page_info` | READ, WRITE |
+| **Reddit** | `reddit` | OAuth 2.0 | `reddit_submit_post`, `reddit_get_subreddit_posts`, `reddit_search` | READ, WRITE |
 | **YouTube** | `youtube` | OAuth 2.0 PKCE | `youtube_search_videos`, `youtube_get_channel_info`, `youtube_list_my_videos` | READ |
 | **Instagram** | `instagram` | OAuth 2.0 | `instagram_get_user_profile`, `instagram_get_media`, `instagram_publish_photo` | READ, WRITE |
 | **Threads** | `threads` | OAuth 2.0 | `threads_get_user_profile`, `threads_post_thread` | READ, WRITE |
