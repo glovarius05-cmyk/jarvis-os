@@ -94,8 +94,11 @@ class IntegrationRegistry:
         for p in self._providers.values():
             meta = p.meta.to_dict()
             meta["status"] = "connected" if p.meta.id in connected_provider_ids else "available"
-            meta["tools_count"] = len(p.list_actions())
+            actions = p.list_actions()
+            meta["tools_count"] = len(actions)
             meta["is_implemented"] = True
+            action_risks = {a.risk_level.value for a in actions}
+            meta["risk_levels"] = sorted(list(action_risks)) if action_risks else ["read"]
             catalog.append(meta)
 
         for rp in self._roadmap_providers.values():
@@ -104,6 +107,7 @@ class IntegrationRegistry:
                 meta["status"] = "requires_configuration"
                 meta["tools_count"] = 0
                 meta["is_implemented"] = False
+                meta["risk_levels"] = ["read", "write"]
                 catalog.append(meta)
 
         return catalog

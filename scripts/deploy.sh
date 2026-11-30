@@ -19,6 +19,7 @@ echo "==> Deploying Jarvis OS in ${APP_DIR}"
 cd "${APP_DIR}"
 
 echo "==> Pulling latest main..."
+git checkout -- dashboard/dist dashboard/tsconfig.tsbuildinfo 2>/dev/null || true
 git fetch origin main
 git pull --ff-only origin main
 

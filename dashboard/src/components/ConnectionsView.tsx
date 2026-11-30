@@ -144,7 +144,7 @@ function getProviderIcon(providerId: string, className = "h-5 w-5") {
 }
 
 function getRiskBadge(risk: string) {
-  switch (risk) {
+  switch ((risk || "").toUpperCase()) {
     case "READ":
       return (
         <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-400 border border-sky-500/30">
@@ -172,7 +172,7 @@ function getRiskBadge(risk: string) {
     default:
       return (
         <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
-          {risk}
+          {risk || "READ"}
         </span>
       );
   }
@@ -319,15 +319,15 @@ export function ConnectionsView() {
     setEngineLoading(true);
     try {
       const [catRes, accRes, toolRes, execRes] = await Promise.all([
-        api.getIntegrationCatalog(),
-        api.listIntegrationAccounts(),
-        api.listIntegrationTools(),
-        api.listIntegrationExecutions(50),
+        api.getIntegrationCatalog().catch(() => ({ catalog: [], total: 0 })),
+        api.listIntegrationAccounts().catch(() => ({ accounts: [], total: 0 })),
+        api.listIntegrationTools().catch(() => ({ tools: [], total: 0 })),
+        api.listIntegrationExecutions(50).catch(() => ({ executions: [], total: 0 })),
       ]);
-      setProviders(catRes.catalog || []);
-      setAccounts(accRes.accounts || []);
-      setIntTools(toolRes.tools || []);
-      setExecutions(execRes.executions || []);
+      setProviders(catRes?.catalog || []);
+      setAccounts(accRes?.accounts || []);
+      setIntTools(toolRes?.tools || []);
+      setExecutions(execRes?.executions || []);
     } catch (err) {
       console.error("Failed to load Integration Engine data:", err);
     } finally {
@@ -364,15 +364,15 @@ export function ConnectionsView() {
   const refresh = useCallback(async () => {
     try {
       const [cRes, tRes, aRes, catRes] = await Promise.all([
-        api.listConnections(),
-        api.listHubTools(previewMode),
-        api.listAudit(20),
-        api.getCatalog(),
+        api.listConnections().catch(() => ({ connections: [] })),
+        api.listHubTools(previewMode).catch(() => ({ tools: [] })),
+        api.listAudit(20).catch(() => ({ entries: [] })),
+        api.getCatalog().catch(() => ({ connectors: [] })),
       ]);
-      setConnections(cRes.connections);
-      setTools(tRes.tools);
-      setAudit(aRes.entries);
-      setCatalog(catRes.connectors || []);
+      setConnections(cRes?.connections || []);
+      setTools(tRes?.tools || []);
+      setAudit(aRes?.entries || []);
+      setCatalog(catRes?.connectors || []);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load MCP Hub");
@@ -693,7 +693,7 @@ export function ConnectionsView() {
     await refresh();
   };
 
-  const connectedAccountsCount = accounts.filter((a) => a.status === "connected").length;
+  const connectedAccountsCount = (accounts || []).filter((a) => a?.status === "connected").length;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-8">
@@ -969,7 +969,7 @@ export function ConnectionsView() {
                           {/* Risk Levels pills */}
                           <div className="mt-3 flex flex-wrap items-center gap-1">
                             <span className="text-[10px] text-zinc-500 mr-1">Действия:</span>
-                            {prov.risk_levels.map((r) => (
+                            {(prov.risk_levels || ["read", "write"]).map((r) => (
                               <span key={r}>{getRiskBadge(r)}</span>
                             ))}
                           </div>
@@ -1356,7 +1356,7 @@ export function ConnectionsView() {
                             )}
                           </td>
                           <td className="px-3 py-2 text-zinc-400">
-                            {rec.duration_ms.toFixed(0)} ms
+                            {(rec.duration_ms ?? 0).toFixed(0)} ms
                           </td>
                           <td className="px-3 py-2">
                             <button
@@ -2078,7 +2078,7 @@ export function ConnectionsView() {
                       </span>{" "}
                       {a.tool} ({a.run_mode}) · {a.brain}
                     </span>
-                    <span className="text-zinc-500">{a.duration_ms.toFixed(0)}ms</span>
+                    <span className="text-zinc-500">{((a.duration_ms ?? 0)).toFixed(0)}ms</span>
                   </div>
                 ))}
               </div>
@@ -2183,7 +2183,7 @@ export function ConnectionsView() {
                 </div>
                 <div>
                   <span className="text-zinc-500 text-[10px] block">Время выполнения:</span>
-                  <span>{selectedExecution.duration_ms.toFixed(1)} мс</span>
+                  <span>{(selectedExecution.duration_ms ?? 0).toFixed(1)} мс</span>
                 </div>
                 <div>
                   <span className="text-zinc-500 text-[10px] block">Сессия:</span>

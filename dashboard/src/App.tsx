@@ -21,6 +21,7 @@ import { ChannelsView } from "./components/ChannelsView";
 import { ChatView } from "./components/ChatView";
 import { CommandPalette } from "./components/CommandPalette";
 import { ConnectionsView } from "./components/ConnectionsView";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LearnUsageView } from "./components/LearnUsageView";
 import { ModelsView } from "./components/ModelsView";
 import { OnboardingModal } from "./components/OnboardingModal";
@@ -342,7 +343,11 @@ export function App() {
         {page === "models" && (
           <ModelsView data={providersData} onUpdated={refreshAll} t={t} />
         )}
-        {page === "connections" && <ConnectionsView />}
+        {page === "connections" && (
+          <ErrorBoundary fallbackTitle="Ошибка в разделе подключений и MCP Hub">
+            <ConnectionsView />
+          </ErrorBoundary>
+        )}
         {page === "tasks" && <TasksView refreshTrigger={bgRefreshTick} />}
         {page === "learn" && <LearnUsageView />}
         {page === "channels" && <ChannelsView />}
