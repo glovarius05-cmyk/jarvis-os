@@ -159,3 +159,55 @@ class ExecutionRecord:
             "error_message": self.error_message,
             "args_summary": self.args_summary,
         }
+
+
+@dataclass
+class TriggerSubscription:
+    """Subscription to an event trigger (e.g. new email, upcoming event, webhook)."""
+    id: str
+    trigger_id: str
+    provider_id: str
+    account_id: str
+    config: dict[str, Any] = field(default_factory=dict)
+    enabled: bool = True
+    last_polled_at: float = 0.0
+    created_at: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "trigger_id": self.trigger_id,
+            "provider_id": self.provider_id,
+            "account_id": self.account_id,
+            "config": self.config,
+            "enabled": self.enabled,
+            "last_polled_at": round(self.last_polled_at, 3),
+            "created_at": round(self.created_at, 3),
+        }
+
+
+@dataclass
+class TriggerEvent:
+    """Event received from a polling cycle or webhook receiver."""
+    id: str
+    subscription_id: str
+    provider_id: str
+    event_type: str
+    dedup_key: str
+    payload: dict[str, Any] = field(default_factory=dict)
+    processed: bool = False
+    received_at: float = 0.0
+    processed_at: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "subscription_id": self.subscription_id,
+            "provider_id": self.provider_id,
+            "event_type": self.event_type,
+            "dedup_key": self.dedup_key,
+            "payload": self.payload,
+            "processed": self.processed,
+            "received_at": round(self.received_at, 3),
+            "processed_at": round(self.processed_at, 3),
+        }

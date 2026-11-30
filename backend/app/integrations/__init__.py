@@ -14,8 +14,11 @@ from app.integrations.models import (
     ExecutionRecord,
     ProviderMeta,
     RiskLevel,
+    TriggerEvent,
+    TriggerSubscription,
 )
 from app.integrations.service import IntegrationService
+from app.integrations.triggers import TriggerDef, TriggerEngine
 
 __all__ = [
     "AccountStatus",
@@ -26,4 +29,8 @@ __all__ = [
     "IntegrationService",
     "ProviderMeta",
     "RiskLevel",
+    "TriggerDef",
+    "TriggerEngine",
+    "TriggerEvent",
+    "TriggerSubscription",
 ]

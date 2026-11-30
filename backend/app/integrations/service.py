@@ -48,6 +48,7 @@ from app.integrations.providers.youtube import YouTubeProvider
 from app.integrations.providers.zoom import ZoomProvider
 from app.integrations.registry import IntegrationRegistry
 from app.integrations.storage import IntegrationStorage
+from app.integrations.triggers import TriggerEngine
 from app.security.secrets import SecretStore
 
 
@@ -109,6 +110,11 @@ class IntegrationService:
             registry=self.registry,
             storage=self.storage,
             executor=self.executor,
+        )
+        self.triggers = TriggerEngine(
+            storage=self.storage,
+            executor=self.executor,
+            registry=self.registry,
         )
 
     def set_approval_manager(self, approvals: ApprovalManager) -> None:

@@ -15,10 +15,12 @@ from app.integrations.models import (
     ExecutionRecord,
     OAuthSession,
     RiskLevel,
+    TriggerEvent,
+    TriggerSubscription,
 )
 from app.security.secrets import SecretStore
 
-CURRENT_SCHEMA_VERSION = 1
+CURRENT_SCHEMA_VERSION = 2
 
 
 class IntegrationStorage:
@@ -118,6 +120,43 @@ class IntegrationStorage:
                 conn.execute(
                     "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
                     (1, time.time()),
+                )
+
+            if current_ver < 2:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS trigger_subscriptions (
+                        id TEXT PRIMARY KEY,
+                        trigger_id TEXT NOT NULL,
+                        provider_id TEXT NOT NULL,
+                        account_id TEXT NOT NULL,
+                        config_json TEXT NOT NULL DEFAULT '{}',
+                        enabled INTEGER NOT NULL DEFAULT 1,
+                        last_polled_at REAL NOT NULL DEFAULT 0.0,
+                        created_at REAL NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS trigger_events (
+                        id TEXT PRIMARY KEY,
+                        subscription_id TEXT NOT NULL,
+                        provider_id TEXT NOT NULL,
+                        event_type TEXT NOT NULL,
+                        dedup_key TEXT NOT NULL UNIQUE,
+                        payload_json TEXT NOT NULL DEFAULT '{}',
+                        processed INTEGER NOT NULL DEFAULT 0,
+                        received_at REAL NOT NULL,
+                        processed_at REAL NOT NULL DEFAULT 0.0
+                    )
+                    """
+                )
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_triggers_provider ON trigger_subscriptions(provider_id)")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_events_received ON trigger_events(received_at DESC)")
+                conn.execute(
+                    "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
+                    (2, time.time()),
                 )
 
     # === CONNECTED ACCOUNTS ===
@@ -375,3 +414,149 @@ class IntegrationStorage:
                 )
                 for r in rows
             ]
+
+    # === TRIGGERS & SUBSCRIPTIONS ===
+
+    def save_subscription(self, sub: TriggerSubscription) -> None:
+        with self._lock, self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO trigger_subscriptions (
+                    id, trigger_id, provider_id, account_id,
+                    config_json, enabled, last_polled_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    config_json = excluded.config_json,
+                    enabled = excluded.enabled,
+                    last_polled_at = excluded.last_polled_at
+                """,
+                (
+                    sub.id,
+                    sub.trigger_id,
+                    sub.provider_id,
+                    sub.account_id,
+                    json.dumps(sub.config),
+                    1 if sub.enabled else 0,
+                    sub.last_polled_at,
+                    sub.created_at,
+                ),
+            )
+
+    def get_subscription(self, sub_id: str) -> TriggerSubscription | None:
+        with self._lock, self._get_connection() as conn:
+            r = conn.execute("SELECT * FROM trigger_subscriptions WHERE id = ?", (sub_id,)).fetchone()
+            if not r:
+                return None
+            return TriggerSubscription(
+                id=r["id"],
+                trigger_id=r["trigger_id"],
+                provider_id=r["provider_id"],
+                account_id=r["account_id"],
+                config=json.loads(r["config_json"] or "{}"),
+                enabled=bool(r["enabled"]),
+                last_polled_at=r["last_polled_at"],
+                created_at=r["created_at"],
+            )
+
+    def list_subscriptions(
+        self, provider_id: str | None = None, enabled_only: bool = False
+    ) -> list[TriggerSubscription]:
+        with self._lock, self._get_connection() as conn:
+            query = "SELECT * FROM trigger_subscriptions WHERE 1=1"
+            params: list[Any] = []
+            if provider_id:
+                query += " AND provider_id = ?"
+                params.append(provider_id)
+            if enabled_only:
+                query += " AND enabled = 1"
+            query += " ORDER BY created_at DESC"
+
+            rows = conn.execute(query, params).fetchall()
+            return [
+                TriggerSubscription(
+                    id=r["id"],
+                    trigger_id=r["trigger_id"],
+                    provider_id=r["provider_id"],
+                    account_id=r["account_id"],
+                    config=json.loads(r["config_json"] or "{}"),
+                    enabled=bool(r["enabled"]),
+                    last_polled_at=r["last_polled_at"],
+                    created_at=r["created_at"],
+                )
+                for r in rows
+            ]
+
+    def delete_subscription(self, sub_id: str) -> bool:
+        with self._lock, self._get_connection() as conn:
+            cursor = conn.execute("DELETE FROM trigger_subscriptions WHERE id = ?", (sub_id,))
+            return cursor.rowcount > 0
+
+    def update_subscription_poll_time(self, sub_id: str, poll_time: float) -> None:
+        with self._lock, self._get_connection() as conn:
+            conn.execute(
+                "UPDATE trigger_subscriptions SET last_polled_at = ? WHERE id = ?",
+                (poll_time, sub_id),
+            )
+
+    # === TRIGGER EVENTS & DEDUPLICATION ===
+
+    def save_event(self, event: TriggerEvent) -> bool:
+        """Inserts an event. Returns True if inserted, False if duplicate dedup_key."""
+        with self._lock, self._get_connection() as conn:
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO trigger_events (
+                        id, subscription_id, provider_id, event_type,
+                        dedup_key, payload_json, processed, received_at, processed_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        event.id,
+                        event.subscription_id,
+                        event.provider_id,
+                        event.event_type,
+                        event.dedup_key,
+                        json.dumps(event.payload),
+                        1 if event.processed else 0,
+                        event.received_at,
+                        event.processed_at,
+                    ),
+                )
+                return True
+            except sqlite3.IntegrityError:
+                # Duplicate dedup_key
+                return False
+
+    def list_events(self, limit: int = 50, provider_id: str | None = None) -> list[TriggerEvent]:
+        with self._lock, self._get_connection() as conn:
+            query = "SELECT * FROM trigger_events WHERE 1=1"
+            params: list[Any] = []
+            if provider_id:
+                query += " AND provider_id = ?"
+                params.append(provider_id)
+            query += " ORDER BY received_at DESC LIMIT ?"
+            params.append(max(1, limit))
+
+            rows = conn.execute(query, params).fetchall()
+            return [
+                TriggerEvent(
+                    id=r["id"],
+                    subscription_id=r["subscription_id"],
+                    provider_id=r["provider_id"],
+                    event_type=r["event_type"],
+                    dedup_key=r["dedup_key"],
+                    payload=json.loads(r["payload_json"] or "{}"),
+                    processed=bool(r["processed"]),
+                    received_at=r["received_at"],
+                    processed_at=r["processed_at"],
+                )
+                for r in rows
+            ]
+
+    def mark_event_processed(self, event_id: str) -> None:
+        with self._lock, self._get_connection() as conn:
+            conn.execute(
+                "UPDATE trigger_events SET processed = 1, processed_at = ? WHERE id = ?",
+                (time.time(), event_id),
+            )

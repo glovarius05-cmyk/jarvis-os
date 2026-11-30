@@ -248,3 +248,84 @@ def list_executions(
     """List recent tool execution audit history."""
     records = container.integrations.list_executions(limit=limit)
     return {"executions": records, "total": len(records)}
+
+
+class SubscribeTriggerPayload(BaseModel):
+    trigger_id: str = Field(..., min_length=1)
+    provider_id: str = Field(..., min_length=1)
+    account_id: str = Field(..., min_length=1)
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/webhooks/{provider_id}")
+async def handle_provider_webhook(
+    provider_id: str,
+    request: Request,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Ingest external webhooks with signature verification and deduplication."""
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    headers = dict(request.headers)
+    ok, msg, evt = await container.integrations.triggers.handle_webhook(
+        provider_id=provider_id,
+        payload=payload if isinstance(payload, dict) else {"raw": payload},
+        headers=headers,
+    )
+    if not ok:
+        return {"ok": False, "message": msg, "duplicate": True}
+    return {"ok": True, "message": msg, "event_id": evt.id if evt else None}
+
+
+@router.get("/triggers")
+def list_triggers(
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """List available triggers and active subscriptions."""
+    definitions = [t.to_dict() for t in container.integrations.triggers.list_trigger_definitions()]
+    subscriptions = [s.to_dict() for s in container.integrations.storage.list_subscriptions()]
+    return {
+        "definitions": definitions,
+        "subscriptions": subscriptions,
+        "total_subscriptions": len(subscriptions),
+    }
+
+
+@router.post("/triggers/subscribe")
+def subscribe_trigger(
+    payload: SubscribeTriggerPayload,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Subscribe to an event trigger for continuous polling or webhook monitoring."""
+    sub = container.integrations.triggers.create_subscription(
+        trigger_id=payload.trigger_id,
+        provider_id=payload.provider_id,
+        account_id=payload.account_id,
+        config=payload.config,
+    )
+    return {"ok": True, "subscription": sub.to_dict()}
+
+
+@router.delete("/triggers/{subscription_id}")
+def unsubscribe_trigger(
+    subscription_id: str,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Remove a trigger subscription."""
+    deleted = container.integrations.storage.delete_subscription(subscription_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+    return {"ok": True, "deleted_id": subscription_id}
+
+
+@router.get("/triggers/events")
+def list_trigger_events(
+    limit: int = Query(default=50, ge=1, le=200),
+    provider_id: str | None = Query(default=None),
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """List recent ingested trigger and webhook events."""
+    events = container.integrations.storage.list_events(limit=limit, provider_id=provider_id)
+    return {"events": [e.to_dict() for e in events], "total": len(events)}

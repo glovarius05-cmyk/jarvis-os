@@ -1244,5 +1244,90 @@ async def test_linkedin_facebook_reddit_provider_actions():
     assert rd_search["results"][0]["title"] == "Jarvis OS Discussion"
 
 
+@pytest.mark.asyncio
+async def test_triggers_engine_and_webhooks(tmp_path: Path):
+    from unittest.mock import AsyncMock
+    from app.integrations.models import ConnectedAccount, TriggerEvent
+    from app.integrations.registry import IntegrationRegistry
+    from app.integrations.storage import IntegrationStorage
+    from app.integrations.triggers import TriggerEngine
+    from app.security.secrets import SecretStore
+
+    secrets = SecretStore(tmp_path / "secret.key")
+    storage = IntegrationStorage(tmp_path / "integrations.sqlite3", secrets)
+    registry = IntegrationRegistry()
+
+    # Mock executor
+    mock_executor = AsyncMock()
+    mock_executor.execute.return_value = {
+        "messages": [
+            {"id": "msg_999", "subject": "Срочный контракт", "snippet": "Просим согласовать договор"}
+        ]
+    }
+
+    engine = TriggerEngine(storage, mock_executor, registry, poll_interval_seconds=1.0)
+
+    # 1. Trigger definitions catalog
+    t_defs = engine.list_trigger_definitions()
+    assert len(t_defs) >= 5
+    def_ids = [d.id for d in t_defs]
+    assert "gmail_new_email" in def_ids
+    assert "stripe_webhook" in def_ids
+
+    # 2. Event listener
+    dispatched: list[TriggerEvent] = []
+
+    def on_event(ev: TriggerEvent):
+        dispatched.append(ev)
+
+    engine.add_listener(on_event)
+
+    # 3. Webhook handling and deduplication
+    wh_payload = {"id": "evt_stripe_1001", "type": "charge.succeeded", "amount": 25000}
+    ok, msg, evt = await engine.handle_webhook("stripe", wh_payload)
+    assert ok is True
+    assert evt is not None
+    assert evt.dedup_key == "wh:stripe:charge.succeeded:evt_stripe_1001"
+    assert len(dispatched) == 1
+
+    # Second arrival of identical webhook must be deduplicated
+    ok2, msg2, evt2 = await engine.handle_webhook("stripe", wh_payload)
+    assert ok2 is False
+    assert "дубликат" in msg2
+    assert evt2 is None
+    assert len(dispatched) == 1
+
+    # 4. Polling triggers
+    sub = engine.create_subscription("gmail_new_email", "gmail", "acc_work_gmail")
+    assert sub.id.startswith("sub_")
+    assert sub.enabled is True
+
+    polled_evts = await engine.poll_subscription(sub)
+    assert len(polled_evts) == 1
+    assert polled_evts[0].event_type == "new_email"
+    assert polled_evts[0].dedup_key == "gmail:msg_999"
+    assert len(dispatched) == 2
+
+    # Polling again with identical message returns 0 new events due to dedup
+    polled_evts_2 = await engine.poll_subscription(sub)
+    assert len(polled_evts_2) == 0
+
+    # 5. List events in storage
+    stored_events = storage.list_events(limit=10)
+    assert len(stored_events) == 2
+
+    # 6. Delete subscription
+    del_ok = storage.delete_subscription(sub.id)
+    assert del_ok is True
+    assert storage.get_subscription(sub.id) is None
+
+    # 7. Start & Stop cycle
+    engine.start()
+    assert engine._running is True
+    engine.stop()
+    assert engine._running is False
+
+
+
 
 
