@@ -381,6 +381,75 @@ export interface ApprovalItem {
   created_at: number;
 }
 
+export interface IntegrationProviderMeta {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  auth_type: string;
+  icon?: string;
+  is_implemented: boolean;
+  supported_scopes: string[];
+  risk_levels: string[];
+  accounts_count?: number;
+  tools_count?: number;
+  has_connected_account?: boolean;
+}
+
+export interface IntegrationAccount {
+  id: string;
+  provider_id: string;
+  account_identifier: string;
+  account_name: string;
+  status: "not_connected" | "pending" | "connected" | "expired" | "reauth_required" | "error";
+  scopes: string[];
+  created_at: string;
+  updated_at: string;
+  last_tested_at?: string;
+  last_used_at?: string;
+  last_error?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface IntegrationToolParam {
+  type: string;
+  description?: string;
+  default?: unknown;
+  enum?: string[];
+}
+
+export interface IntegrationToolDef {
+  id: string;
+  name: string;
+  provider_id: string;
+  description: string;
+  risk_level: "READ" | "DRAFT" | "WRITE" | "SENSITIVE";
+  parameters_schema: {
+    type: string;
+    properties?: Record<string, IntegrationToolParam>;
+    required?: string[];
+  };
+  returns_schema?: Record<string, unknown>;
+  category?: string;
+  tags?: string[];
+}
+
+export interface IntegrationExecutionRecord {
+  id: string;
+  action_id: string;
+  provider_id: string;
+  account_id: string;
+  session_id: string;
+  brain: string;
+  risk_level: string;
+  arguments_summary: Record<string, unknown>;
+  result_summary?: Record<string, unknown>;
+  error?: string;
+  duration_ms: number;
+  status: "success" | "error" | "denied" | "timeout";
+  created_at: string;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
@@ -879,4 +948,43 @@ export const api = {
     }),
   deleteExperience: (solution_id: string) =>
     requestJson<{ ok: boolean }>(`/api/experience/${encodeURIComponent(solution_id)}`, { method: "DELETE" }),
+  getIntegrationCatalog: () =>
+    requestJson<{ catalog: IntegrationProviderMeta[]; total: number }>("/api/integrations/catalog"),
+  listIntegrationAccounts: (provider_id?: string) =>
+    requestJson<{ accounts: IntegrationAccount[]; total: number }>(
+      provider_id ? `/api/integrations/accounts?provider_id=${encodeURIComponent(provider_id)}` : "/api/integrations/accounts"
+    ),
+  connectIntegrationAccount: (payload: { provider_id: string; redirect_uri?: string; account_name?: string; custom_scopes?: string[] }) =>
+    requestJson<{ auth_url: string; state: string; session_id: string; redirect_uri: string }>("/api/integrations/accounts/connect", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  testIntegrationAccount: (account_id: string) =>
+    requestJson<{ ok: boolean; status: string; message: string; metadata?: Record<string, unknown> }>(
+      `/api/integrations/accounts/${encodeURIComponent(account_id)}/test`,
+      { method: "POST" }
+    ),
+  disconnectIntegrationAccount: (account_id: string) =>
+    requestJson<{ ok: boolean; status: string; account_id: string }>(
+      `/api/integrations/accounts/${encodeURIComponent(account_id)}`,
+      { method: "DELETE" }
+    ),
+  listIntegrationTools: (provider_id?: string) =>
+    requestJson<{ tools: IntegrationToolDef[]; total: number }>(
+      provider_id ? `/api/integrations/tools?provider_id=${encodeURIComponent(provider_id)}` : "/api/integrations/tools"
+    ),
+  searchIntegrationTools: (query: string, category = "") =>
+    requestJson<{ query: string; total_available: number; tools: IntegrationToolDef[] }>("/api/integrations/tools/search", {
+      method: "POST",
+      body: JSON.stringify({ query, category }),
+    }),
+  executeIntegrationTool: (payload: { action_id: string; arguments?: Record<string, unknown>; account_id?: string; session_id?: string; brain?: string }) =>
+    requestJson<{ ok: boolean; action_id: string; result: unknown }>("/api/integrations/tools/execute", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  listIntegrationExecutions: (limit = 50) =>
+    requestJson<{ executions: IntegrationExecutionRecord[]; total: number }>(
+      `/api/integrations/executions?limit=${limit}`
+    ),
 };

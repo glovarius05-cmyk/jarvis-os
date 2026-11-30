@@ -28,6 +28,7 @@ from app.engines.router import EngineRouter
 from app.hub.approval import ApprovalManager
 from app.hub.gateway import MCPHubGateway
 from app.hub.plugins import PluginHost
+from app.integrations.service import IntegrationService
 from app.runtime.chat_runtime import ChatRuntime
 from app.runtime.experience import ExperienceStore
 from app.runtime.inbox import InboxStore
@@ -82,6 +83,7 @@ class AppContainer:
     voice_brain: VoiceBrain
     webhooks: WebhookStore
     watcher: VaultWatcherService
+    integrations: IntegrationService
 
     @classmethod
     def build(
@@ -283,6 +285,16 @@ class AppContainer:
             brains_dir=paths.brains_dir,
         )
 
+        integrations = IntegrationService(
+            state_dir=paths.state_dir,
+            secrets=secret_store,
+            settings=settings_store,
+            approvals=approvals,
+        )
+        integrations.register_with_hub(hub)
+        plugin_services["integrations"] = integrations
+        prompt_builder.set_integrations(integrations)
+
         return cls(
             paths=paths,
             host=bind_host,
@@ -319,4 +331,5 @@ class AppContainer:
             voice_brain=voice_brain,
             webhooks=webhooks,
             watcher=watcher,
+            integrations=integrations,
         )

@@ -29,6 +29,8 @@ SECRET_FIELDS: set[str] = {
     "deepseek_api_key",
     "moonshot_api_key",
     "dashscope_api_key",
+    "google_client_secret",
+    "slack_client_secret",
 }
 
 DEFAULT_BRAIN_NAME = "Brain Default"
@@ -90,6 +92,16 @@ def _default_settings() -> dict[str, Any]:
         "moonshot_api_key": "",
         "dashscope_api_key": "",
         "onboarding_completed": False,
+        "integrations": {
+            "google": {
+                "client_id": "",
+                "client_secret": "",
+            },
+            "slack": {
+                "client_id": "",
+                "client_secret": "",
+            },
+        },
     }
 
 

@@ -1,0 +1,250 @@
+"""FastAPI routes for Jarvis Integration Engine (Self-Hosted Composio Alternative)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
+
+from app.api.deps import get_container
+from app.container import AppContainer
+
+router = APIRouter(prefix="/api/integrations", tags=["integrations"])
+
+
+class ConnectAccountPayload(BaseModel):
+    provider_id: str = Field(..., min_length=1)
+    redirect_uri: str = ""
+    account_name: str = ""
+    custom_scopes: list[str] = Field(default_factory=list)
+
+
+class SearchToolsPayload(BaseModel):
+    query: str = Field(..., min_length=1)
+    category: str = ""
+
+
+class ExecuteToolPayload(BaseModel):
+    action_id: str = Field(..., min_length=1)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    account_id: str | None = None
+    session_id: str = "default"
+    brain: str | None = None
+
+
+@router.get("/catalog")
+def get_integrations_catalog(container: AppContainer = Depends(get_container)) -> dict[str, Any]:
+    """List all supported integration providers with connection state and available tool counts."""
+    catalog = container.integrations.get_catalog()
+    return {"catalog": catalog, "total": len(catalog)}
+
+
+@router.get("/accounts")
+def list_connected_accounts(
+    provider_id: str | None = Query(default=None),
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """List all connected accounts or filter by specific provider."""
+    accounts = container.integrations.list_accounts(provider_id=provider_id)
+    return {"accounts": accounts, "total": len(accounts)}
+
+
+@router.get("/accounts/{account_id}")
+def get_account_details(
+    account_id: str,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    account = container.integrations.get_account(account_id)
+    if not account:
+        raise HTTPException(status_code=404, detail=f"Account '{account_id}' not found")
+    return {"account": account}
+
+
+@router.post("/accounts/connect")
+def initiate_connect(
+    payload: ConnectAccountPayload,
+    request: Request,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Initiate OAuth 2.0 flow, generate PKCE & state tokens, and return authorization URL."""
+    # Build default callback redirect URI if not supplied by client
+    redirect_uri = payload.redirect_uri.strip()
+    if not redirect_uri:
+        base_url = str(request.base_url).rstrip("/")
+        redirect_uri = f"{base_url}/api/integrations/oauth/callback/{payload.provider_id}"
+
+    try:
+        res = container.integrations.start_oauth(
+            provider_id=payload.provider_id,
+            redirect_uri=redirect_uri,
+            account_name=payload.account_name,
+            custom_scopes=payload.custom_scopes or None,
+        )
+        res["redirect_uri"] = redirect_uri
+        return res
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/oauth/callback/{provider_id}", response_class=HTMLResponse)
+async def oauth_callback(
+    provider_id: str,
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    error_description: str | None = Query(default=None),
+    container: AppContainer = Depends(get_container),
+) -> HTMLResponse:
+    """Handle OAuth 2.0 browser redirect callback, state verification, and token exchange."""
+    if error:
+        err_msg = error_description or error
+        return HTMLResponse(
+            content=f"""
+            <!DOCTYPE html>
+            <html>
+            <head><meta charset="utf-8"><title>OAuth Error</title></head>
+            <body style="font-family: sans-serif; background: #09090b; color: #f43f5e; padding: 40px; text-align: center;">
+                <h2>Ошибка авторизации OAuth ({provider_id})</h2>
+                <p style="color: #a1a1aa;">{err_msg}</p>
+                <button onclick="window.close()" style="margin-top:20px; padding: 10px 20px; background: #27272a; color: #fff; border: 1px solid #3f3f46; border-radius: 8px; cursor: pointer;">Закрыть окно</button>
+            </body>
+            </html>
+            """,
+            status_code=400,
+        )
+
+    if not code or not state:
+        return HTMLResponse(
+            content="<h3>Missing OAuth code or state parameter</h3>",
+            status_code=400,
+        )
+
+    try:
+        res = await container.integrations.handle_oauth_callback(
+            provider_id=provider_id,
+            code=code,
+            state=state,
+        )
+        account = res.get("account", {})
+        acc_ident = account.get("account_identifier", provider_id)
+
+        # Return auto-closing popup window and postMessage to Dashboard
+        return HTMLResponse(
+            content=f"""
+            <!DOCTYPE html>
+            <html>
+            <head><meta charset="utf-8"><title>Authorization Successful</title></head>
+            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #09090b; color: #10b981; padding: 40px; text-align: center;">
+                <div style="display:inline-block; border: 1px solid #065f46; background: #064e3b20; border-radius: 12px; padding: 32px; max-width: 440px;">
+                    <h2 style="margin: 0 0 12px 0; color: #34d399;">✓ Успешно подключено!</h2>
+                    <p style="color: #e4e4e7; font-size: 14px; margin-bottom: 24px;">Аккаунт <b>{acc_ident}</b> ({provider_id}) успешно авторизован в Jarvis OS.</p>
+                    <p style="color: #71717a; font-size: 12px;">Окно закроется автоматически через 2 секунды...</p>
+                </div>
+                <script>
+                    try {{
+                        if (window.opener) {{
+                            window.opener.postMessage({{ type: "integration_connected", provider_id: "{provider_id}", account_identifier: "{acc_ident}" }}, "*");
+                        }}
+                    }} catch (e) {{}}
+                    setTimeout(function() {{ window.close(); }}, 2000);
+                </script>
+            </body>
+            </html>
+            """
+        )
+    except Exception as exc:
+        return HTMLResponse(
+            content=f"""
+            <!DOCTYPE html>
+            <html>
+            <head><meta charset="utf-8"><title>Connection Error</title></head>
+            <body style="font-family: sans-serif; background: #09090b; color: #f43f5e; padding: 40px; text-align: center;">
+                <h2>Не удалось завершить авторизацию</h2>
+                <p style="color: #a1a1aa;">{exc}</p>
+                <button onclick="window.close()" style="margin-top:20px; padding: 10px 20px; background: #27272a; color: #fff; border: 1px solid #3f3f46; border-radius: 8px; cursor: pointer;">Закрыть</button>
+            </body>
+            </html>
+            """,
+            status_code=400,
+        )
+
+
+@router.post("/accounts/{account_id}/test")
+async def test_account_connection(
+    account_id: str,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Manually test connection with real provider API."""
+    try:
+        return await container.integrations.test_account(account_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.delete("/accounts/{account_id}")
+async def disconnect_account(
+    account_id: str,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Revoke provider access and delete connected account."""
+    try:
+        return await container.integrations.disconnect_account(account_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/tools")
+def list_available_tools(
+    provider_id: str | None = Query(default=None),
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """List registered integration tools, parameters, and risk classifications."""
+    tools = container.integrations.list_tools(provider_id=provider_id)
+    return {"tools": tools, "total": len(tools)}
+
+
+@router.post("/tools/search")
+def search_tools(
+    payload: SearchToolsPayload,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Dynamic tool discovery based on user intent and connected service status."""
+    return container.integrations.search_tools(payload.query, category=payload.category)
+
+
+@router.post("/tools/execute")
+async def execute_tool(
+    payload: ExecuteToolPayload,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Execute an integration action through the permission and human approval gate."""
+    brain = payload.brain or container.settings.load_public().get("active_brain", "Brain Default")
+    try:
+        result = await container.integrations.execute_action(
+            action_id=payload.action_id,
+            arguments=payload.arguments,
+            account_id=payload.account_id,
+            session_id=payload.session_id,
+            brain=brain,
+        )
+        return {"ok": True, "action_id": payload.action_id, "result": result}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.get("/executions")
+def list_executions(
+    limit: int = Query(default=50, ge=1, le=200),
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """List recent tool execution audit history."""
+    records = container.integrations.list_executions(limit=limit)
+    return {"executions": records, "total": len(records)}

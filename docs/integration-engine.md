@@ -1,0 +1,132 @@
+# Jarvis Integration Engine (Self-Hosted Composio Alternative)
+
+## 1. Overview
+
+**Jarvis Integration Engine** is a first-party, self-hosted integration subsystem built directly into Jarvis OS. It provides an independent, secure bridge between AI agents and external cloud services (Google Workspace, Slack, and upcoming productivity tools) without relying on external SaaS intermediaries or third-party cloud routing.
+
+### Key Benefits
+
+- **Self-Hosted Privacy:** OAuth credentials, client secrets, and access/refresh tokens never leave your local environment.
+- **Hardware-Grade Encryption:** Tokens are encrypted at rest using AES-128-CBC via Fernet (`SecretStore`) with a cryptographically secure key in `STATE_DIR/secret.key`.
+- **RFC 7636 PKCE & CSRF Defense:** Authorization Code flow enforces SHA-256 Code Challenge/Verifier and one-time state tokens stored in SQLite with expiration limits.
+- **Multi-Account Routing:** Connect multiple accounts for the same service (e.g. "Work Gmail" and "Personal Gmail") with explicit account labels and targeted execution.
+- **Centralized Risk Level Policy:** Actions are categorized into `READ`, `DRAFT`, `WRITE`, and `SENSITIVE`. Sensitive or write actions strictly require Human-in-the-Loop confirmation via `ApprovalManager`.
+- **Untrusted Content Sanitization:** Responses from external APIs (emails, messages, documents) are automatically wrapped in boundary markers to defend against prompt injection.
+- **Dynamic Tool Discovery:** Agents can search and discover integration actions on demand (`integration_search_tools`) and execute them dynamically (`integration_execute_tool`).
+
+---
+
+## 2. Architecture & Data Flow
+
+```text
+[User / Agent]
+       │
+       ▼
+[MCPHubGateway]
+       │
+       ├── integration_search_tools (dynamic discovery)
+       ├── integration_execute_tool
+       └── direct tool exports (gmail_*, calendar_*, slack_*, drive_*)
+       │
+       ▼
+[IntegrationService]
+       │
+  ┌────┴───────────────────────────────┐
+  │                                    │
+  ▼                                    ▼
+[IntegrationPolicy]              [IntegrationExecutor]
+  - Risk classification            - Multi-account routing
+  - Dynamic risk escalation        - Token freshness check & auto-refresh
+  - ApprovalManager Gate           - Safe argument sanitization
+  - Prompt injection defense       - Audit logging (executions table)
+                                       │
+                                       ▼
+                             [Provider Implementation]
+                             (Gmail, Calendar, Drive, Slack)
+                                       │
+                                       ▼
+                               [External Service API]
+```
+
+---
+
+## 3. Supported Providers & Capabilities
+
+| Provider | ID | Auth Type | Implemented Actions | Risk Levels |
+| :--- | :--- | :--- | :--- | :--- |
+| **Gmail** | `gmail` | OAuth 2.0 PKCE | `gmail_search_messages`, `gmail_get_message`, `gmail_list_threads`, `gmail_create_draft`, `gmail_send_draft` | READ, DRAFT, WRITE, SENSITIVE |
+| **Google Calendar** | `google_calendar` | OAuth 2.0 PKCE | `calendar_list_events`, `calendar_get_event`, `calendar_check_availability`, `calendar_create_event`, `calendar_update_event` | READ, WRITE |
+| **Google Drive** | `google_drive` | OAuth 2.0 PKCE | `drive_list_files`, `drive_search_files`, `drive_get_file_metadata`, `drive_read_document`, `drive_create_folder` | READ, WRITE |
+| **Slack** | `slack` | OAuth 2.0 PKCE | `slack_list_channels`, `slack_get_channel_history`, `slack_get_thread_replies`, `slack_post_message` | READ, WRITE |
+
+### Roadmap Providers
+
+- **Notion** (`notion`): Pages, databases, and workspace search.
+- **Google Sheets** (`google_sheets`): Spreadsheet reading, cell range updates, formulas.
+- **ClickUp** (`clickup`): Tasks, lists, spaces, and status tracking.
+- **Zoom** (`zoom`): Direct video meeting scheduling and webhook handling.
+- **1C:Enterprise** (`1c`): Enterprise ERP / accounting OData API connector.
+
+---
+
+## 4. Setup & OAuth Configuration
+
+### Google Workspace (Gmail, Google Calendar, Google Drive)
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/).
+2. Create or select a Google Cloud Project.
+3. Enable the required APIs in **APIs & Services > Library**:
+   - `Gmail API`
+   - `Google Calendar API`
+   - `Google Drive API`
+4. Configure **OAuth consent screen**:
+   - User Type: External (or Internal if using Google Workspace organization).
+   - Add test users (your Google accounts) while in Testing mode.
+5. Create OAuth 2.0 Credentials:
+   - Go to **APIs & Services > Credentials > Create Credentials > OAuth client ID**.
+   - Application type: **Web application**.
+   - Authorized redirect URIs:
+     - `http://127.0.0.1:7777/api/integrations/oauth/callback/gmail`
+     - `http://127.0.0.1:7777/api/integrations/oauth/callback/google_calendar`
+     - `http://127.0.0.1:7777/api/integrations/oauth/callback/google_drive`
+6. Copy the **Client ID** and **Client Secret** into your `.env` file or Dashboard Settings:
+   ```bash
+   GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=GOCSPX-your-google-client-secret
+   ```
+
+### Slack
+
+1. Open [Slack API Apps](https://api.slack.com/apps).
+2. Click **Create New App** > **From scratch**.
+3. Under **OAuth & Permissions**:
+   - Add Redirect URL: `http://127.0.0.1:7777/api/integrations/oauth/callback/slack`
+   - Add Bot Token Scopes: `channels:read`, `channels:history`, `groups:read`, `chat:write`.
+4. Copy the **Client ID** and **Client Secret** into your `.env` file:
+   ```bash
+   SLACK_CLIENT_ID=your-slack-client-id
+   SLACK_CLIENT_SECRET=your-slack-client-secret
+   ```
+
+---
+
+## 5. Storage & Database Schema
+
+All integration state is stored in `STATE_DIR/integrations.sqlite3` with automated schema migrations.
+
+### Tables
+
+1. `connected_accounts`: Stores account ID, provider ID, identifier (email/username), friendly name, status (`connected`, `expired`, `reauth_required`, `error`), scopes, and test timestamps.
+2. `credentials`: Stores Fernet-encrypted access tokens, refresh tokens, token expiry timestamps, and encrypted payload metadata.
+3. `oauth_sessions`: Stores ephemeral PKCE verifiers, state tokens, redirect URIs, and expiry timestamps (10-minute lifetime, one-time use).
+4. `executions`: Comprehensive audit log recording action ID, provider ID, account ID, session ID, brain name, risk level, sanitized arguments summary, result summary, duration in milliseconds, error message, and completion status (`success`, `error`, `denied`, `timeout`).
+
+---
+
+## 6. Coexistence with Composio
+
+Jarvis OS supports both systems concurrently without conflict:
+
+- **Self-Hosted Engine:** Uses first-party tools prefixed by provider name (`gmail_*`, `calendar_*`, `slack_*`, `drive_*`) and unified discovery (`integration_*`). Zero external SaaS fees or rate limits.
+- **Composio Social Suite:** Uses tools prefixed with `composio_*` for social media workflows (Twitter/X, LinkedIn, Threads, Instagram).
+- If Composio API key is not configured, the self-hosted engine operates with 100% independence.

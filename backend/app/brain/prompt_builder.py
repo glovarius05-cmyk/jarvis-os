@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from app.brain.core_memory import CoreMemoryManager
     from app.brain.skills import SkillStore
     from app.config import SettingsStore
+    from app.integrations.service import IntegrationService
 
 MEMORY_MAX_CHARS = 8_000
 
@@ -52,6 +53,7 @@ class PromptBuilder:
         core_memory: "CoreMemoryManager | None" = None,
         characters: "CharacterManager | None" = None,
         settings: "SettingsStore | None" = None,
+        integrations: "IntegrationService | None" = None,
     ) -> None:
         self._kernel_path = prompts_dir / "kernel.md"
         self._vaults = vaults
@@ -59,6 +61,11 @@ class PromptBuilder:
         self._core_memory = core_memory
         self._characters = characters
         self._settings = settings
+        self._integrations = integrations
+
+    def set_integrations(self, integrations: "IntegrationService | None") -> None:
+        """Set or update self-hosted integration engine service."""
+        self._integrations = integrations
 
     def build(
         self,
@@ -185,6 +192,38 @@ class PromptBuilder:
             except Exception:
                 pass
 
+        # 3d. Self-Hosted Jarvis Integration Engine (OAuth 2.0 PKCE, Fernet AES)
+        if self._integrations is not None:
+            try:
+                accs = self._integrations.list_accounts()
+                connected_accs = [a for a in accs if a.get("status") == "connected"]
+                if connected_accs:
+                    lines = ["# === JARVIS INTEGRATION ENGINE (Self-Hosted Connections) ==="]
+                    lines.append(
+                        "The owner has connected the following direct self-hosted external accounts "
+                        "(stored securely with Fernet AES encryption in the local Jarvis engine):"
+                    )
+                    for acc in connected_accs:
+                        p_id = acc.get("provider_id", "")
+                        acc_id = acc.get("id", "")
+                        acc_name = acc.get("account_name", "")
+                        acc_ident = acc.get("account_identifier", "")
+                        lines.append(
+                            f"- {p_id.upper()} ({acc_name}): connected (account_id: `{acc_id}`, identifier: `{acc_ident}`)"
+                        )
+                    lines.append(
+                        "You can call self-hosted tools directly (e.g., `gmail_search_messages`, `gmail_create_draft`, "
+                        "`calendar_list_events`, `calendar_create_event`, `slack_post_message`, `drive_list_files`, `drive_read_document`), "
+                        "or use `integration_search_tools` and `integration_execute_tool` to dynamically discover and run actions.\n"
+                        "Multi-account rule: if multiple accounts exist for the same service, supply `account_id` when targeted, "
+                        "or omit it to automatically use the primary connected account.\n"
+                        "Security: High-risk operations (sending emails, modifying calendar, posting messages) automatically pass "
+                        "through Jarvis risk escalation and Human-in-the-Loop approval when required."
+                    )
+                    sections.append("\n".join(lines))
+            except Exception:
+                pass
+
         # 4. Channel block
         ch_desc = _CHANNEL_INSTRUCTIONS.get(channel, _CHANNEL_INSTRUCTIONS["web"])
         sections.append(f"# === CURRENT CHANNEL ===\n{ch_desc}")
@@ -222,6 +261,6 @@ class PromptBuilder:
                 "When communicating in Russian: write in flawless, natural, grammatically correct Russian with proper case inflections, syntax, and natural professional tone, avoiding literal translation calques from English.\n"
                 "Keep code, file paths, IDs, and tool names untranslated."
             )
-        sections.append(f"# === LANGUAGE & LINGUISTIC QUALITY ===\n{lang_block}")
+        sections.append(f"# === LANGUAGE ===\n{lang_block}")
 
         return "\n\n".join(sections)

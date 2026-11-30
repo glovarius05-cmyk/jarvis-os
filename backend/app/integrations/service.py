@@ -1,0 +1,323 @@
+"""High-level Integration Service orchestrating storage, OAuth, registry, policy, and executor."""
+
+from __future__ import annotations
+
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from app.config import SettingsStore
+from app.hub.approval import ApprovalManager
+from app.hub.gateway import MCPHubGateway
+from app.integrations.discovery import IntegrationDiscovery
+from app.integrations.executor import IntegrationExecutor
+from app.integrations.models import (
+    AccountStatus,
+    ActionDef,
+    ConnectedAccount,
+    ExecutionRecord,
+)
+from app.integrations.oauth import OAuthEngine
+from app.integrations.policy import IntegrationPolicy
+from app.integrations.providers.gmail import GmailProvider
+from app.integrations.providers.google_calendar import GoogleCalendarProvider
+from app.integrations.providers.google_drive import GoogleDriveProvider
+from app.integrations.providers.slack import SlackProvider
+from app.integrations.registry import IntegrationRegistry
+from app.integrations.storage import IntegrationStorage
+from app.security.secrets import SecretStore
+
+
+class IntegrationService:
+    """Central entry point for the Jarvis Integration Engine."""
+
+    def __init__(
+        self,
+        *,
+        state_dir: Path,
+        secrets: SecretStore,
+        settings: SettingsStore | None = None,
+        approvals: ApprovalManager | None = None,
+        http_transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._state_dir = state_dir
+        self._secrets = secrets
+        self._settings = settings
+        self._http_transport = http_transport
+
+        self.storage = IntegrationStorage(state_dir / "integrations.sqlite3", secrets)
+        self.oauth = OAuthEngine(self.storage, http_transport=http_transport)
+        self.policy = IntegrationPolicy(approvals)
+        self.registry = IntegrationRegistry()
+
+        # Register first-party built-in providers
+        self.registry.register_provider(GmailProvider(http_transport=http_transport))
+        self.registry.register_provider(GoogleCalendarProvider(http_transport=http_transport))
+        self.registry.register_provider(GoogleDriveProvider(http_transport=http_transport))
+        self.registry.register_provider(SlackProvider(http_transport=http_transport))
+
+        self.executor = IntegrationExecutor(
+            registry=self.registry,
+            storage=self.storage,
+            oauth=self.oauth,
+            policy=self.policy,
+        )
+        self.discovery = IntegrationDiscovery(
+            registry=self.registry,
+            storage=self.storage,
+            executor=self.executor,
+        )
+
+    def set_approval_manager(self, approvals: ApprovalManager) -> None:
+        self.policy.set_approval_manager(approvals)
+
+    def register_with_hub(self, hub: MCPHubGateway) -> None:
+        """Register discovery and concrete tools with MCPHubGateway."""
+        def _get_integration_tools(_brain: str = "") -> list[Any]:
+            return self.discovery.build_hub_tools()
+
+        hub.register_tool_provider(_get_integration_tools)
+
+    def get_catalog(self) -> list[dict[str, Any]]:
+        accounts = self.storage.list_accounts()
+        connected_pids = {a.provider_id for a in accounts if a.status == AccountStatus.CONNECTED}
+        return self.registry.get_catalog(connected_pids)
+
+    def list_accounts(self, provider_id: str | None = None) -> list[dict[str, Any]]:
+        accs = self.storage.list_accounts(provider_id=provider_id)
+        return [a.to_public_dict() for a in accs]
+
+    def get_account(self, account_id: str) -> dict[str, Any] | None:
+        acc = self.storage.get_account(account_id)
+        return acc.to_public_dict() if acc else None
+
+    def start_oauth(
+        self,
+        provider_id: str,
+        *,
+        redirect_uri: str,
+        account_name: str = "",
+        custom_scopes: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Initiate OAuth 2.0 flow and return authorization URL."""
+        provider = self.registry.get_provider(provider_id)
+        if not provider:
+            raise ValueError(f"Provider '{provider_id}' is not registered.")
+
+        current_settings = self._settings.load() if self._settings else {}
+        oauth_cfg = provider.get_oauth_config(current_settings)
+
+        scopes = custom_scopes or provider.meta.default_scopes
+        auth_url, state = self.oauth.build_authorization_url(
+            oauth_cfg,
+            redirect_uri=redirect_uri,
+            scopes=scopes,
+            account_name=account_name,
+        )
+        return {
+            "ok": True,
+            "provider_id": provider_id,
+            "auth_url": auth_url,
+            "state": state,
+        }
+
+    async def handle_oauth_callback(
+        self,
+        provider_id: str,
+        *,
+        code: str,
+        state: str,
+    ) -> dict[str, Any]:
+        """Complete authorization code exchange and register active account."""
+        provider = self.registry.get_provider(provider_id)
+        if not provider:
+            raise ValueError(f"Provider '{provider_id}' is not registered.")
+
+        current_settings = self._settings.load() if self._settings else {}
+        oauth_cfg = provider.get_oauth_config(current_settings)
+
+        token_data, session = await self.oauth.exchange_code(
+            oauth_cfg,
+            code=code,
+            state=state,
+        )
+
+        access_token = str(token_data.get("access_token") or "")
+        refresh_token = str(token_data.get("refresh_token") or "")
+        token_type = str(token_data.get("token_type") or "Bearer")
+        expires_in = float(token_data.get("expires_in") or 3600.0)
+        granted_scope = str(token_data.get("scope") or " ".join(session.requested_scopes)).split()
+
+        now = time.time()
+        temp_account_id = f"acc_{provider_id}_{uuid.uuid4().hex[:8]}"
+
+        # Instantiate temporary credentials dict to run whoami test
+        creds = {
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "token_type": token_type,
+            "expires_at": now + expires_in,
+        }
+        temp_acc = ConnectedAccount(
+            id=temp_account_id,
+            provider_id=provider_id,
+            account_identifier="pending_verification",
+            account_name=session.account_name,
+            status=AccountStatus.PENDING,
+            scopes=granted_scope,
+            created_at=now,
+            updated_at=now,
+        )
+
+        ok, msg, metadata = await provider.test_connection(temp_acc, creds)
+        if not ok:
+            raise RuntimeError(f"Сбой проверки подключения после авторизации: {msg}")
+
+        # Resolve verified user identifier (email, user id, or team name)
+        account_identifier = (
+            metadata.get("email")
+            or metadata.get("user")
+            or metadata.get("team")
+            or f"{provider_id}_user"
+        )
+
+        # Check if an account with this identifier already exists (update or create)
+        existing_accounts = self.storage.list_accounts(provider_id=provider_id)
+        target_account = None
+        for ea in existing_accounts:
+            if ea.account_identifier.lower() == account_identifier.lower():
+                target_account = ea
+                break
+
+        final_id = target_account.id if target_account else temp_account_id
+        final_acc = ConnectedAccount(
+            id=final_id,
+            provider_id=provider_id,
+            account_identifier=account_identifier,
+            account_name=session.account_name or (target_account.account_name if target_account else ""),
+            status=AccountStatus.CONNECTED,
+            scopes=granted_scope,
+            created_at=target_account.created_at if target_account else now,
+            updated_at=now,
+            last_verified_at=now,
+            error_message="",
+            metadata=metadata,
+        )
+
+        self.storage.save_account(final_acc)
+        self.storage.save_credentials(
+            final_id,
+            access_token=access_token,
+            refresh_token=refresh_token,
+            token_type=token_type,
+            expires_at=now + expires_in,
+            raw_data=token_data,
+        )
+
+        return {
+            "ok": True,
+            "message": f"Аккаунт {account_identifier} ({provider.meta.name}) успешно подключен!",
+            "account": final_acc.to_public_dict(),
+        }
+
+    async def test_account(self, account_id: str) -> dict[str, Any]:
+        """Manually trigger connection test / verification."""
+        acc = self.storage.get_account(account_id)
+        if not acc:
+            raise ValueError(f"Account '{account_id}' not found.")
+
+        provider = self.registry.get_provider(acc.provider_id)
+        if not provider:
+            raise ValueError(f"Provider '{acc.provider_id}' not found.")
+
+        creds = self.storage.get_credentials(account_id)
+        if not creds:
+            acc.status = AccountStatus.ERROR
+            acc.error_message = "Credentials missing"
+            self.storage.save_account(acc)
+            return {"ok": False, "message": "Credentials missing", "status": acc.status.value}
+
+        creds = await self.executor._ensure_fresh_token(provider, acc, creds)
+        ok, msg, updated_meta = await provider.test_connection(acc, creds)
+
+        now = time.time()
+        acc.last_verified_at = now
+        acc.updated_at = now
+        if ok:
+            acc.status = AccountStatus.CONNECTED
+            acc.error_message = ""
+            if updated_meta:
+                acc.metadata.update(updated_meta)
+        else:
+            acc.status = AccountStatus.ERROR
+            acc.error_message = msg
+
+        self.storage.save_account(acc)
+        return {
+            "ok": ok,
+            "message": msg,
+            "status": acc.status.value,
+            "last_verified_at": round(acc.last_verified_at, 3),
+        }
+
+    async def disconnect_account(self, account_id: str) -> dict[str, Any]:
+        """Revoke tokens with provider API and remove account from local storage."""
+        acc = self.storage.get_account(account_id)
+        if not acc:
+            raise ValueError(f"Account '{account_id}' not found.")
+
+        provider = self.registry.get_provider(acc.provider_id)
+        creds = self.storage.get_credentials(account_id)
+
+        # Attempt token revocation if supported
+        if provider and creds:
+            try:
+                current_settings = self._settings.load() if self._settings else {}
+                oauth_cfg = provider.get_oauth_config(current_settings)
+                token_to_revoke = creds.get("refresh_token") or creds.get("access_token")
+                if token_to_revoke:
+                    await self.oauth.revoke_token(oauth_cfg, token_to_revoke)
+            except Exception:
+                pass
+
+        deleted = self.storage.delete_account(account_id)
+        return {
+            "ok": deleted,
+            "message": f"Аккаунт {acc.account_identifier} успешно отключен и удален.",
+            "account_id": account_id,
+        }
+
+    def list_tools(self, provider_id: str | None = None) -> list[dict[str, Any]]:
+        actions = self.registry.list_actions(provider_id=provider_id)
+        return [a.to_dict() for a in actions]
+
+    def search_tools(self, query: str, category: str = "") -> dict[str, Any]:
+        return self.discovery.search_tools(query, category=category)
+
+    async def execute_action(
+        self,
+        action_id: str,
+        arguments: dict[str, Any],
+        *,
+        account_id: str | None = None,
+        session_id: str = "default",
+        brain: str = "Brain Default",
+        run_mode: str = "full",
+    ) -> Any:
+        approval_cfg = self._settings.load().get("approval", {}) if self._settings else {}
+        return await self.executor.execute(
+            action_id=action_id,
+            args=arguments,
+            account_id=account_id,
+            session_id=session_id,
+            brain=brain,
+            run_mode=run_mode,
+            approval_config=approval_cfg,
+        )
+
+    def list_executions(self, limit: int = 50) -> list[dict[str, Any]]:
+        records = self.storage.list_executions(limit=limit)
+        return [r.to_dict() for r in records]

@@ -99,8 +99,10 @@ async def _execute_composio_action(
     timeout: float = 15.0,
 ) -> dict[str, Any]:
     """Execute a Composio tool/action across multiple API version endpoints."""
-    args = arguments or {}
+    args = dict(arguments or {})
     real_ca_id = str(connected_account_id).strip() if (connected_account_id and str(connected_account_id).startswith("ca_")) else None
+    if real_ca_id and "connected_account_id" not in args:
+        args["connected_account_id"] = real_ca_id
     effective_user = str(user_id or "default").strip()
 
     if api_key.startswith("ck"):
@@ -1934,6 +1936,29 @@ def register(ctx) -> None:
                                 target_id = m_id
                                 target_topic = m_topic
                                 break
+
+            if not target_id and topic_query:
+                # Also search Obsidian meeting notes for meeting_id if topic wasn't returned by Zoom list
+                vaults_svc = ctx.services.get("vaults")
+                if vaults_svc is not None:
+                    target_brain = _brain.strip() if _brain and _brain.strip() else "Brain Default"
+                    try:
+                        brain_root = vaults_svc.brain_path(target_brain)
+                        meetings_dir = brain_root / "wiki" / "meetings"
+                        if meetings_dir.is_dir():
+                            for p in meetings_dir.glob("*.md"):
+                                try:
+                                    note_text = p.read_text(encoding="utf-8")
+                                    if topic_query.lower() in note_text.lower() or topic_query.replace(" ", "_").lower() in p.name.lower():
+                                        m_match = re.search(r'meeting_id:\s*["\']?(\d+)', note_text)
+                                        if m_match:
+                                            target_id = m_match.group(1)
+                                            target_topic = topic_query
+                                            break
+                                except Exception:
+                                    continue
+                    except Exception:
+                        pass
 
             if not target_id:
                 if topic_query:

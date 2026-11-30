@@ -17,6 +17,7 @@ Jarvis OS is an autonomous personal AI operating system designed for software en
 - **Brain Character Cards:** Dedicated persona profiles (`memory/CHARACTER.md`) with ready-made presets: Chief Architect, Deep Researcher, Content Strategist, Executive Chief of Staff, and Default.
 - **Cursor & VS Code MCP Stdio Bridge:** Connect your entire Jarvis OS (notes, tasks, web search, social actions) directly into Cursor or VS Code via standard MCP JSON-RPC.
 - **Background Autonomy & Kanban:** 24/7 task worker with automated circuit breakers, interactive unblock requests (`[[NEEDS_INPUT]]`), interval loops, and 5-field cron reminders.
+- **Jarvis Integration Engine:** Self-hosted Composio alternative with OAuth 2.0 PKCE, Fernet AES token encryption, multi-account routing (Gmail, Google Calendar, Google Drive, Slack), dynamic tool discovery, and risk-based Human-in-the-Loop approvals.
 - **Composio Social Suite:** Autonomous drafting, reviewing, and publishing across Twitter/X, LinkedIn, Threads, Instagram, and Reddit.
 - **Multi-Channel Interface:** Real-time Web Dashboard (React / Tailwind), Telegram Bot (voice audio & text), and Terminal CLI.
 
@@ -123,6 +124,7 @@ jarvis-os/
 │   │   ├── channels/        # Telegram bot, audio transcription, TTS
 │   │   ├── engines/         # Gemini, OpenRouter, Ollama, Consensus, Debate
 │   │   ├── hub/             # MCP Hub, gateway, builtin tools, permissions
+│   │   ├── integrations/    # Self-hosted OAuth 2.0 PKCE engine, providers, policy
 │   │   ├── runtime/         # Kanban, loops, reminders, self-learning experience
 │   │   └── security/        # Auth, Fernet encryption, TOTP, SSRF protection
 ├── cli/
@@ -133,7 +135,7 @@ jarvis-os/
 ├── system/
 │   ├── mcp-catalog.json     # Curated MCP connector catalog
 │   └── skills/              # 20+ specialized system skills (SKILL.md)
-└── tests/                   # 90+ pytest unit tests
+└── tests/                   # 160+ pytest unit tests
 ```
 
 ---
@@ -145,7 +147,7 @@ source .venv/bin/activate
 pytest tests/ -v
 ```
 
-All 90+ unit tests execute in ~10 seconds against isolated temporary directories.
+All 160+ unit tests execute in ~25 seconds against isolated temporary directories.
 
 ---
 

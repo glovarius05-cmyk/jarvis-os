@@ -1,0 +1,377 @@
+"""Persistent SQLite storage for the Jarvis Integration Engine with encryption at rest."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from app.integrations.models import (
+    AccountStatus,
+    ConnectedAccount,
+    ExecutionRecord,
+    OAuthSession,
+    RiskLevel,
+)
+from app.security.secrets import SecretStore
+
+CURRENT_SCHEMA_VERSION = 1
+
+
+class IntegrationStorage:
+    """Manages SQLite tables for accounts, encrypted credentials, oauth sessions, and audit records."""
+
+    def __init__(self, db_path: Path, secrets: SecretStore) -> None:
+        self._db_path = db_path
+        self._secrets = secrets
+        self._lock = threading.Lock()
+        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_db()
+
+    def _get_connection(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self._db_path), timeout=20.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        return conn
+
+    def _init_db(self) -> None:
+        with self._lock, self._get_connection() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS schema_version (
+                    version INTEGER PRIMARY KEY,
+                    applied_at REAL NOT NULL
+                )
+                """
+            )
+            row = conn.execute("SELECT MAX(version) AS ver FROM schema_version").fetchone()
+            current_ver = row["ver"] if row and row["ver"] is not None else 0
+
+            if current_ver < 1:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS connected_accounts (
+                        id TEXT PRIMARY KEY,
+                        provider_id TEXT NOT NULL,
+                        account_identifier TEXT NOT NULL,
+                        account_name TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL,
+                        scopes_json TEXT NOT NULL DEFAULT '[]',
+                        created_at REAL NOT NULL,
+                        updated_at REAL NOT NULL,
+                        last_verified_at REAL NOT NULL DEFAULT 0.0,
+                        error_message TEXT NOT NULL DEFAULT '',
+                        metadata_json TEXT NOT NULL DEFAULT '{}'
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS credentials (
+                        account_id TEXT PRIMARY KEY REFERENCES connected_accounts(id) ON DELETE CASCADE,
+                        access_token TEXT NOT NULL,
+                        refresh_token TEXT NOT NULL DEFAULT '',
+                        token_type TEXT NOT NULL DEFAULT 'Bearer',
+                        expires_at REAL NOT NULL DEFAULT 0.0,
+                        raw_data TEXT NOT NULL DEFAULT ''
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS oauth_sessions (
+                        state TEXT PRIMARY KEY,
+                        provider_id TEXT NOT NULL,
+                        code_verifier TEXT NOT NULL DEFAULT '',
+                        redirect_uri TEXT NOT NULL DEFAULT '',
+                        requested_scopes_json TEXT NOT NULL DEFAULT '[]',
+                        account_name TEXT NOT NULL DEFAULT '',
+                        created_at REAL NOT NULL,
+                        expires_at REAL NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS executions (
+                        id TEXT PRIMARY KEY,
+                        action_id TEXT NOT NULL,
+                        provider_id TEXT NOT NULL,
+                        account_id TEXT NOT NULL,
+                        session_id TEXT NOT NULL,
+                        risk_level TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        created_at REAL NOT NULL,
+                        duration_ms REAL NOT NULL,
+                        error_message TEXT NOT NULL DEFAULT '',
+                        args_summary TEXT NOT NULL DEFAULT ''
+                    )
+                    """
+                )
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_accounts_provider ON connected_accounts(provider_id)")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_executions_created ON executions(created_at DESC)")
+                conn.execute(
+                    "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
+                    (1, time.time()),
+                )
+
+    # === CONNECTED ACCOUNTS ===
+
+    def save_account(self, account: ConnectedAccount) -> None:
+        with self._lock, self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO connected_accounts (
+                    id, provider_id, account_identifier, account_name,
+                    status, scopes_json, created_at, updated_at,
+                    last_verified_at, error_message, metadata_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    account_identifier = excluded.account_identifier,
+                    account_name = excluded.account_name,
+                    status = excluded.status,
+                    scopes_json = excluded.scopes_json,
+                    updated_at = excluded.updated_at,
+                    last_verified_at = excluded.last_verified_at,
+                    error_message = excluded.error_message,
+                    metadata_json = excluded.metadata_json
+                """,
+                (
+                    account.id,
+                    account.provider_id,
+                    account.account_identifier,
+                    account.account_name,
+                    account.status.value,
+                    json.dumps(account.scopes),
+                    account.created_at,
+                    account.updated_at or time.time(),
+                    account.last_verified_at,
+                    account.error_message,
+                    json.dumps(account.metadata),
+                ),
+            )
+
+    def get_account(self, account_id: str) -> ConnectedAccount | None:
+        with self._lock, self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM connected_accounts WHERE id = ?", (account_id,)
+            ).fetchone()
+            if not row:
+                return None
+            return self._row_to_account(row)
+
+    def list_accounts(self, provider_id: str | None = None) -> list[ConnectedAccount]:
+        with self._lock, self._get_connection() as conn:
+            if provider_id:
+                rows = conn.execute(
+                    "SELECT * FROM connected_accounts WHERE provider_id = ? ORDER BY created_at ASC",
+                    (provider_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM connected_accounts ORDER BY provider_id ASC, created_at ASC"
+                ).fetchall()
+            return [self._row_to_account(r) for r in rows]
+
+    def delete_account(self, account_id: str) -> bool:
+        with self._lock, self._get_connection() as conn:
+            res = conn.execute("DELETE FROM connected_accounts WHERE id = ?", (account_id,))
+            return res.rowcount > 0
+
+    def _row_to_account(self, row: sqlite3.Row) -> ConnectedAccount:
+        try:
+            scopes = json.loads(row["scopes_json"])
+        except Exception:
+            scopes = []
+        try:
+            metadata = json.loads(row["metadata_json"])
+        except Exception:
+            metadata = {}
+        return ConnectedAccount(
+            id=row["id"],
+            provider_id=row["provider_id"],
+            account_identifier=row["account_identifier"],
+            account_name=row["account_name"] or "",
+            status=AccountStatus(row["status"]),
+            scopes=scopes,
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            last_verified_at=row["last_verified_at"],
+            error_message=row["error_message"] or "",
+            metadata=metadata,
+        )
+
+    # === CREDENTIALS (ENCRYPTED) ===
+
+    def save_credentials(
+        self,
+        account_id: str,
+        *,
+        access_token: str,
+        refresh_token: str = "",
+        token_type: str = "Bearer",
+        expires_at: float = 0.0,
+        raw_data: dict[str, Any] | None = None,
+    ) -> None:
+        enc_access = self._secrets.encrypt(access_token)
+        enc_refresh = self._secrets.encrypt(refresh_token) if refresh_token else ""
+        raw_str = json.dumps(raw_data or {}) if raw_data else ""
+        enc_raw = self._secrets.encrypt(raw_str) if raw_str else ""
+
+        with self._lock, self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO credentials (
+                    account_id, access_token, refresh_token, token_type, expires_at, raw_data
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(account_id) DO UPDATE SET
+                    access_token = excluded.access_token,
+                    refresh_token = CASE WHEN excluded.refresh_token != '' THEN excluded.refresh_token ELSE credentials.refresh_token END,
+                    token_type = excluded.token_type,
+                    expires_at = excluded.expires_at,
+                    raw_data = excluded.raw_data
+                """,
+                (account_id, enc_access, enc_refresh, token_type, expires_at, enc_raw),
+            )
+
+    def get_credentials(self, account_id: str) -> dict[str, Any] | None:
+        with self._lock, self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM credentials WHERE account_id = ?", (account_id,)
+            ).fetchone()
+            if not row:
+                return None
+
+            try:
+                dec_access = self._secrets.decrypt(row["access_token"])
+            except Exception:
+                dec_access = ""
+
+            try:
+                dec_refresh = self._secrets.decrypt(row["refresh_token"]) if row["refresh_token"] else ""
+            except Exception:
+                dec_refresh = ""
+
+            raw_obj: dict[str, Any] = {}
+            if row["raw_data"]:
+                try:
+                    dec_raw = self._secrets.decrypt(row["raw_data"])
+                    raw_obj = json.loads(dec_raw)
+                except Exception:
+                    pass
+
+            return {
+                "account_id": row["account_id"],
+                "access_token": dec_access,
+                "refresh_token": dec_refresh,
+                "token_type": row["token_type"],
+                "expires_at": row["expires_at"],
+                "raw_data": raw_obj,
+            }
+
+    # === OAUTH SESSIONS ===
+
+    def create_oauth_session(self, session: OAuthSession) -> None:
+        with self._lock, self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO oauth_sessions (
+                    state, provider_id, code_verifier, redirect_uri,
+                    requested_scopes_json, account_name, created_at, expires_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    session.state,
+                    session.provider_id,
+                    session.code_verifier,
+                    session.redirect_uri,
+                    json.dumps(session.requested_scopes),
+                    session.account_name,
+                    session.created_at,
+                    session.expires_at,
+                ),
+            )
+
+    def consume_oauth_session(self, state: str) -> OAuthSession | None:
+        """One-time retrieval and deletion of an active OAuth state session."""
+        with self._lock, self._get_connection() as conn:
+            row = conn.execute("SELECT * FROM oauth_sessions WHERE state = ?", (state,)).fetchone()
+            if not row:
+                return None
+            conn.execute("DELETE FROM oauth_sessions WHERE state = ?", (state,))
+            now = time.time()
+            if now > row["expires_at"]:
+                return None
+            try:
+                scopes = json.loads(row["requested_scopes_json"])
+            except Exception:
+                scopes = []
+            return OAuthSession(
+                state=row["state"],
+                provider_id=row["provider_id"],
+                code_verifier=row["code_verifier"] or "",
+                redirect_uri=row["redirect_uri"] or "",
+                requested_scopes=scopes,
+                account_name=row["account_name"] or "",
+                created_at=row["created_at"],
+                expires_at=row["expires_at"],
+            )
+
+    def cleanup_expired_oauth_sessions(self) -> int:
+        now = time.time()
+        with self._lock, self._get_connection() as conn:
+            res = conn.execute("DELETE FROM oauth_sessions WHERE expires_at < ?", (now,))
+            return res.rowcount
+
+    # === EXECUTION AUDIT HISTORY ===
+
+    def record_execution(self, record: ExecutionRecord) -> None:
+        with self._lock, self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO executions (
+                    id, action_id, provider_id, account_id, session_id,
+                    risk_level, status, created_at, duration_ms, error_message, args_summary
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.id,
+                    record.action_id,
+                    record.provider_id,
+                    record.account_id,
+                    record.session_id,
+                    record.risk_level.value,
+                    record.status,
+                    record.created_at,
+                    record.duration_ms,
+                    record.error_message,
+                    record.args_summary,
+                ),
+            )
+
+    def list_executions(self, limit: int = 50) -> list[ExecutionRecord]:
+        with self._lock, self._get_connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM executions ORDER BY created_at DESC LIMIT ?", (max(1, limit),)
+            ).fetchall()
+            return [
+                ExecutionRecord(
+                    id=r["id"],
+                    action_id=r["action_id"],
+                    provider_id=r["provider_id"],
+                    account_id=r["account_id"],
+                    session_id=r["session_id"],
+                    risk_level=RiskLevel(r["risk_level"]),
+                    status=r["status"],
+                    created_at=r["created_at"],
+                    duration_ms=r["duration_ms"],
+                    error_message=r["error_message"] or "",
+                    args_summary=r["args_summary"] or "",
+                )
+                for r in rows
+            ]
