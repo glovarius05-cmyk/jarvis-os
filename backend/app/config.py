@@ -38,6 +38,14 @@ SECRET_FIELDS: set[str] = {
     "discord_bot_token",
     "instagram_client_secret",
     "threads_client_secret",
+    "onec_password",
+    "onec_api_key",
+    "clickup_api_token",
+    "clickup_client_secret",
+    "hubspot_api_token",
+    "hubspot_client_secret",
+    "airtable_api_key",
+    "stripe_secret_key",
 }
 
 DEFAULT_BRAIN_NAME = "Brain Default"

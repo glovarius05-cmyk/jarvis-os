@@ -67,14 +67,18 @@
 | **YouTube** | `youtube` | OAuth 2.0 PKCE | `youtube_search_videos`, `youtube_get_channel_info`, `youtube_list_my_videos` | READ |
 | **Instagram** | `instagram` | OAuth 2.0 | `instagram_get_user_profile`, `instagram_get_media`, `instagram_publish_photo` | READ, WRITE |
 | **Threads** | `threads` | OAuth 2.0 | `threads_get_user_profile`, `threads_post_thread` | READ, WRITE |
+| **1C:Enterprise** | `1c` | API Key / Basic Auth | `1c_get_counterparties`, `1c_get_invoices`, `1c_get_bank_balance`, `1c_create_invoice` | READ, WRITE |
+| **ClickUp** | `clickup` | API Key / OAuth 2.0 | `clickup_list_tasks`, `clickup_get_task`, `clickup_create_task`, `clickup_update_task` | READ, WRITE |
+| **HubSpot** | `hubspot` | API Key / OAuth 2.0 | `hubspot_search_contacts`, `hubspot_list_deals`, `hubspot_create_deal`, `hubspot_create_contact` | READ, WRITE |
+| **Airtable** | `airtable` | API Key (PAT) | `airtable_list_records`, `airtable_get_record`, `airtable_create_record`, `airtable_update_record` | READ, WRITE |
+| **Stripe** | `stripe` | API Key | `stripe_get_balance`, `stripe_list_invoices`, `stripe_list_customers`, `stripe_create_payment_link` | READ, WRITE |
 
 ### Roadmap Providers
 
-- **ClickUp** (`clickup`): Tasks, lists, spaces, and status tracking.
-- **HubSpot** (`hubspot`): CRM deals, contacts, pipeline stages.
-- **1C:Enterprise** (`1c`): Enterprise ERP / accounting OData API connector.
-- **Airtable** (`airtable`): Relational databases and bases.
-- **Stripe** (`stripe`): Invoices, payments and customer analytics.
+- **Битрикс24** (`bitrix24`): CRM, лиды, сделки, задачи и корпоративный портал.
+- **МойСклад** (`moysklad`): Складской учет, остатки товаров, заказы и продажи через JSON API.
+- **Jira** (`jira`): Управление спринтами, баг-трекинг и agile-доски.
+- **QuickBooks** (`quickbooks`): Международный бухгалтерский учет и выставление инвойсов.
 
 ---
 

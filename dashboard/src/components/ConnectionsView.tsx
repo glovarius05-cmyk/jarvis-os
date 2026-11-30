@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Building2,
   Calendar,
   Camera,
   Check,
   CheckCircle2,
+  CheckSquare,
   ChevronRight,
   Clock,
   Code2,
   Copy,
+  CreditCard,
+  Database,
   ExternalLink,
   Folder,
   Key,
@@ -26,6 +30,7 @@ import {
   Sparkles,
   Table,
   Trash2,
+  Users,
   Video,
   Wrench,
   X,
@@ -110,9 +115,16 @@ function getProviderIcon(providerId: string, className = "h-5 w-5") {
       return <Camera className={`${className} text-pink-400`} />;
     case "threads":
       return <MessageSquare className={`${className} text-zinc-200`} />;
-    case "clickup":
     case "1c":
+      return <Building2 className={`${className} text-amber-500`} />;
+    case "clickup":
+      return <CheckSquare className={`${className} text-purple-400`} />;
     case "hubspot":
+      return <Users className={`${className} text-orange-400`} />;
+    case "airtable":
+      return <Database className={`${className} text-teal-400`} />;
+    case "stripe":
+      return <CreditCard className={`${className} text-indigo-400`} />;
     default:
       return <Layers className={`${className} text-zinc-400`} />;
   }
@@ -848,6 +860,7 @@ export function ConnectionsView() {
                   {[
                     { id: "all", label: "Все сервисы" },
                     { id: "connected", label: "Подключённые" },
+                    { id: "business", label: "Бизнес и CRM" },
                     { id: "google", label: "Google" },
                     { id: "messaging", label: "Мессенджеры и видео" },
                     { id: "social", label: "Соцсети" },
@@ -881,10 +894,11 @@ export function ConnectionsView() {
                     const provAccounts = accounts.filter((a) => a.provider_id === prov.id);
                     if (engineCategoryFilter === "connected") return provAccounts.some((a) => a.status === "connected");
                     if (engineCategoryFilter === "roadmap") return !prov.is_implemented;
+                    if (engineCategoryFilter === "business") return ["1c", "clickup", "hubspot", "airtable", "stripe"].includes(prov.id) || prov.category === "crm";
                     if (engineCategoryFilter === "google") return prov.id.startsWith("google") || prov.id === "gmail" || prov.id === "youtube";
                     if (engineCategoryFilter === "messaging") return ["slack", "zoom", "telegram", "discord"].includes(prov.id) || prov.category === "comms";
                     if (engineCategoryFilter === "social") return ["twitter", "instagram", "threads", "youtube"].includes(prov.id) || prov.category === "social";
-                    if (engineCategoryFilter === "productivity") return ["notion", "google_sheets", "google_drive", "clickup"].includes(prov.id) || prov.category === "productivity" || prov.category === "dev" || prov.category === "storage";
+                    if (engineCategoryFilter === "productivity") return ["notion", "google_sheets", "google_drive", "clickup", "airtable"].includes(prov.id) || prov.category === "productivity" || prov.category === "dev" || prov.category === "storage";
                     return true;
                   })
                   .map((prov) => {

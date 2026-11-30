@@ -22,14 +22,19 @@ from app.integrations.models import (
 )
 from app.integrations.oauth import OAuthEngine
 from app.integrations.policy import IntegrationPolicy
+from app.integrations.providers.airtable import AirtableProvider
+from app.integrations.providers.clickup import ClickUpProvider
 from app.integrations.providers.discord import DiscordProvider
+from app.integrations.providers.enterprise_1c import Enterprise1CProvider
 from app.integrations.providers.gmail import GmailProvider
 from app.integrations.providers.google_calendar import GoogleCalendarProvider
 from app.integrations.providers.google_drive import GoogleDriveProvider
 from app.integrations.providers.google_sheets import GoogleSheetsProvider
+from app.integrations.providers.hubspot import HubSpotProvider
 from app.integrations.providers.instagram import InstagramProvider
 from app.integrations.providers.notion import NotionProvider
 from app.integrations.providers.slack import SlackProvider
+from app.integrations.providers.stripe import StripeProvider
 from app.integrations.providers.telegram import TelegramProvider
 from app.integrations.providers.threads import ThreadsProvider
 from app.integrations.providers.twitter import TwitterProvider
@@ -76,6 +81,11 @@ class IntegrationService:
         self.registry.register_provider(YouTubeProvider(http_transport=http_transport))
         self.registry.register_provider(InstagramProvider(http_transport=http_transport))
         self.registry.register_provider(ThreadsProvider(http_transport=http_transport))
+        self.registry.register_provider(Enterprise1CProvider(http_transport=http_transport))
+        self.registry.register_provider(ClickUpProvider(http_transport=http_transport))
+        self.registry.register_provider(HubSpotProvider(http_transport=http_transport))
+        self.registry.register_provider(AirtableProvider(http_transport=http_transport))
+        self.registry.register_provider(StripeProvider(http_transport=http_transport))
 
         self.executor = IntegrationExecutor(
             registry=self.registry,

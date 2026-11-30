@@ -793,3 +793,240 @@ async def test_social_and_comms_providers(tmp_path: Path):
     th_pub = await th_prov.execute_action("threads_post_thread", {"text": "Threads update"}, th_acc, {"access_token": "th_tok"})
     assert th_pub["post_id"] == "th_post_456"
 
+
+@pytest.mark.asyncio
+async def test_enterprise_1c_provider_actions():
+    import urllib.parse
+    from app.integrations.providers.enterprise_1c import Enterprise1CProvider
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        u = urllib.parse.unquote(str(request.url))
+        if "$metadata" in u:
+            return httpx.Response(200, text="<edmx:Edmx />")
+        if "Catalog_Контрагенты" in u:
+            return httpx.Response(200, json={
+                "value": [
+                    {"Ref_Key": "c1", "Description": "ООО Ромашка", "ИНН": "7701234567", "КПП": "770101001", "ОсновнойТелефон": "+74951234567", "Покупатель": True}
+                ]
+            })
+        if "Document_СчетНаОплатуПокупателю" in u:
+            if request.method == "POST":
+                return httpx.Response(201, json={"Number": "СЧ-00123", "СуммаДокумента": 150000})
+            return httpx.Response(200, json={
+                "value": [
+                    {"Number": "СЧ-00100", "Date": "2026-11-25T10:00:00", "СуммаДокумента": 85000, "СтатусОплаты": "Оплачен", "Комментарий": "Оплата за ПО"}
+                ]
+            })
+        if "AccumulationRegister_БезналичныеДенежныеСредства" in u:
+            return httpx.Response(200, json={
+                "value": [{"БанковскийСчет": "40702810000000001234", "СуммаОстаток": 1250000.50}]
+            })
+        return httpx.Response(404)
+
+    prov = Enterprise1CProvider(http_transport=httpx.MockTransport(handler))
+    acc = ConnectedAccount("acc_1c", "1c", "Администратор 1С")
+    creds = {"base_url": "http://1c-server/base/odata/standard.odata", "username": "admin", "password": "secret"}
+
+    ok, msg, _ = await prov.test_connection(acc, creds)
+    assert ok is True
+    assert "1С:Предприятие" in msg
+
+    cp = await prov.execute_action("1c_get_counterparties", {"search": "Ромашка"}, acc, creds)
+    assert cp["count"] == 1
+    assert cp["counterparties"][0]["inn"] == "7701234567"
+
+    inv = await prov.execute_action("1c_get_invoices", {}, acc, creds)
+    assert inv["count"] == 1
+    assert inv["invoices"][0]["number"] == "СЧ-00100"
+
+    bal = await prov.execute_action("1c_get_bank_balance", {}, acc, creds)
+    assert bal["count"] == 1
+
+    created = await prov.execute_action("1c_create_invoice", {
+        "counterparty_name": "ООО Ромашка",
+        "amount": 150000,
+        "comment": "Счет за лицензии",
+    }, acc, creds)
+    assert created["ok"] is True
+    assert created["invoice_number"] == "СЧ-00123"
+
+
+@pytest.mark.asyncio
+async def test_clickup_provider_actions():
+    from app.integrations.providers.clickup import ClickUpProvider
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/user" in u:
+            return httpx.Response(200, json={"user": {"id": 12345, "username": "Director", "email": "dir@company.com"}})
+        if "/list/lst_1/task" in u:
+            if request.method == "POST":
+                return httpx.Response(201, json={"id": "tsk_new_1", "name": "Подписать договор", "status": {"status": "to do"}, "url": "https://app.clickup.com/t/tsk_new_1"})
+            return httpx.Response(200, json={
+                "tasks": [{"id": "tsk_1", "name": "Проверить отчет", "status": {"status": "in progress"}, "url": "https://app.clickup.com/t/tsk_1"}]
+            })
+        if "/task/tsk_1" in u:
+            if request.method == "PUT":
+                return httpx.Response(200, json={"id": "tsk_1", "name": "Проверить отчет", "status": {"status": "complete"}})
+            return httpx.Response(200, json={"id": "tsk_1", "name": "Проверить отчет", "description": "Фин. отчет за ноябрь", "status": {"status": "in progress"}})
+        return httpx.Response(404)
+
+    prov = ClickUpProvider(http_transport=httpx.MockTransport(handler))
+    acc = ConnectedAccount("acc_clickup", "clickup", "Director")
+    creds = {"access_token": "pk_test_token"}
+
+    ok, msg, _ = await prov.test_connection(acc, creds)
+    assert ok is True
+    assert "Director" in msg
+
+    tasks = await prov.execute_action("clickup_list_tasks", {"list_id": "lst_1"}, acc, creds)
+    assert tasks["count"] == 1
+
+    t = await prov.execute_action("clickup_get_task", {"task_id": "tsk_1"}, acc, creds)
+    assert t["name"] == "Проверить отчет"
+
+    created = await prov.execute_action("clickup_create_task", {"list_id": "lst_1", "name": "Подписать договор"}, acc, creds)
+    assert created["id"] == "tsk_new_1"
+
+    updated = await prov.execute_action("clickup_update_task", {"task_id": "tsk_1", "status": "complete"}, acc, creds)
+    assert updated["status"] == "complete"
+
+
+@pytest.mark.asyncio
+async def test_hubspot_provider_actions():
+    from app.integrations.providers.hubspot import HubSpotProvider
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/objects/contacts/search" in u:
+            return httpx.Response(200, json={
+                "results": [
+                    {"id": "ct_1", "properties": {"email": "alex@client.com", "firstname": "Alex", "lastname": "Smirnov", "phone": "+79991112233"}}
+                ]
+            })
+        if "/objects/contacts" in u:
+            if request.method == "POST":
+                return httpx.Response(201, json={"id": "ct_new_2"})
+            return httpx.Response(200, json={"results": [{"id": "ct_1"}]})
+        if "/objects/deals" in u:
+            if request.method == "POST":
+                return httpx.Response(201, json={"id": "deal_new_1"})
+            return httpx.Response(200, json={
+                "results": [
+                    {"id": "deal_1", "properties": {"dealname": "Внедрение CRM", "amount": "500000", "dealstage": "contractsent"}}
+                ]
+            })
+        return httpx.Response(404)
+
+    prov = HubSpotProvider(http_transport=httpx.MockTransport(handler))
+    acc = ConnectedAccount("acc_hubspot", "hubspot", "CRM Workspace")
+    creds = {"access_token": "pat_test"}
+
+    ok, msg, _ = await prov.test_connection(acc, creds)
+    assert ok is True
+    assert "HubSpot" in msg
+
+    contacts = await prov.execute_action("hubspot_search_contacts", {"query": "alex@client.com"}, acc, creds)
+    assert contacts["count"] == 1
+    assert contacts["contacts"][0]["email"] == "alex@client.com"
+
+    deals = await prov.execute_action("hubspot_list_deals", {}, acc, creds)
+    assert deals["count"] == 1
+    assert deals["deals"][0]["dealname"] == "Внедрение CRM"
+
+    created_deal = await prov.execute_action("hubspot_create_deal", {"dealname": "Новый контракт", "amount": 300000}, acc, creds)
+    assert created_deal["ok"] is True
+    assert created_deal["id"] == "deal_new_1"
+
+    created_contact = await prov.execute_action("hubspot_create_contact", {"email": "new@corp.com", "firstname": "Petr"}, acc, creds)
+    assert created_contact["ok"] is True
+    assert created_contact["id"] == "ct_new_2"
+
+
+@pytest.mark.asyncio
+async def test_airtable_and_stripe_provider_actions():
+    from app.integrations.providers.airtable import AirtableProvider
+    from app.integrations.providers.stripe import StripeProvider
+
+    # Airtable
+    def at_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/meta/whoami" in u:
+            return httpx.Response(200, json={"id": "usr_airtable_1"})
+        if "/app123/Tasks/rec1" in u:
+            if request.method == "PATCH":
+                return httpx.Response(200, json={"id": "rec1", "fields": {"Status": "Done"}})
+            return httpx.Response(200, json={"id": "rec1", "createdTime": "2026-11-30T10:00:00Z", "fields": {"Name": "Задача 1"}})
+        if "/app123/Tasks" in u:
+            if request.method == "POST":
+                return httpx.Response(201, json={"records": [{"id": "rec_new", "fields": {"Name": "Новая задача"}}]})
+            return httpx.Response(200, json={"records": [{"id": "rec1", "fields": {"Name": "Задача 1"}}]})
+        return httpx.Response(404)
+
+    at_prov = AirtableProvider(http_transport=httpx.MockTransport(at_handler))
+    at_acc = ConnectedAccount("acc_at", "airtable", "usr_airtable_1")
+    at_creds = {"access_token": "pat_airtable"}
+
+    at_ok, at_msg, _ = await at_prov.test_connection(at_acc, at_creds)
+    assert at_ok is True
+    assert "usr_airtable_1" in at_msg
+
+    at_list = await at_prov.execute_action("airtable_list_records", {"base_id": "app123", "table_name": "Tasks"}, at_acc, at_creds)
+    assert at_list["count"] == 1
+
+    at_rec = await at_prov.execute_action("airtable_get_record", {"base_id": "app123", "table_name": "Tasks", "record_id": "rec1"}, at_acc, at_creds)
+    assert at_rec["fields"]["Name"] == "Задача 1"
+
+    at_created = await at_prov.execute_action("airtable_create_record", {"base_id": "app123", "table_name": "Tasks", "fields": {"Name": "Новая задача"}}, at_acc, at_creds)
+    assert at_created["id"] == "rec_new"
+
+    at_updated = await at_prov.execute_action("airtable_update_record", {"base_id": "app123", "table_name": "Tasks", "record_id": "rec1", "fields": {"Status": "Done"}}, at_acc, at_creds)
+    assert at_updated["fields"]["Status"] == "Done"
+
+    # Stripe
+    def stripe_handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if "/v1/balance" in u:
+            return httpx.Response(200, json={
+                "livemode": False,
+                "available": [{"currency": "usd", "amount": 250000}],
+                "pending": [{"currency": "usd", "amount": 50000}],
+            })
+        if "/v1/invoices" in u:
+            return httpx.Response(200, json={
+                "data": [
+                    {"id": "in_1", "number": "INV-001", "customer": "cus_1", "status": "paid", "amount_due": 10000, "amount_paid": 10000, "currency": "usd"}
+                ]
+            })
+        if "/v1/customers" in u:
+            return httpx.Response(200, json={
+                "data": [{"id": "cus_1", "name": "Global Corp", "email": "finance@global.com"}]
+            })
+        if "/v1/payment_links" in u and request.method == "POST":
+            return httpx.Response(201, json={"id": "plink_123", "url": "https://buy.stripe.com/plink_123", "active": True})
+        return httpx.Response(404)
+
+    stripe_prov = StripeProvider(http_transport=httpx.MockTransport(stripe_handler))
+    stripe_acc = ConnectedAccount("acc_stripe", "stripe", "Stripe Test")
+    stripe_creds = {"access_token": "sk_test_123"}
+
+    st_ok, st_msg, st_meta = await stripe_prov.test_connection(stripe_acc, stripe_creds)
+    assert st_ok is True
+    assert "Test mode" in st_msg
+
+    bal = await stripe_prov.execute_action("stripe_get_balance", {}, stripe_acc, stripe_creds)
+    assert bal["available"][0]["amount"] == 2500.0
+
+    invs = await stripe_prov.execute_action("stripe_list_invoices", {}, stripe_acc, stripe_creds)
+    assert invs["count"] == 1
+    assert invs["invoices"][0]["number"] == "INV-001"
+
+    custs = await stripe_prov.execute_action("stripe_list_customers", {"email": "finance@global.com"}, stripe_acc, stripe_creds)
+    assert custs["count"] == 1
+    assert custs["customers"][0]["name"] == "Global Corp"
+
+    plink = await stripe_prov.execute_action("stripe_create_payment_link", {"title": "Консультация", "amount_cents": 5000, "currency": "usd"}, stripe_acc, stripe_creds)
+    assert plink["ok"] is True
+    assert "buy.stripe.com" in plink["url"]
+
+
