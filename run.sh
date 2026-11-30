@@ -18,9 +18,12 @@ fi
 VENV_PYTHON="$SCRIPT_DIR/.venv/bin/python3"
 
 # 2. Dependency Check & Installation
-echo "[-] Checking backend Python dependencies..."
-"$VENV_PYTHON" -m pip install --quiet --upgrade pip
-"$VENV_PYTHON" -m pip install --quiet -r backend/requirements.txt
+if [ ! -f ".venv/.installed" ]; then
+    echo "[-] Checking backend Python dependencies..."
+    "$VENV_PYTHON" -m pip install --quiet --upgrade pip 2>/dev/null || true
+    "$VENV_PYTHON" -m pip install --quiet -r backend/requirements.txt 2>/dev/null || true
+    touch ".venv/.installed"
+fi
 
 # 3. Frontend Dashboard Build Check
 if [ ! -d "dashboard/dist" ]; then
