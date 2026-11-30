@@ -36,6 +36,9 @@ ALLOWED_TOP_KEYS = {
     "moonshot_api_key",
     "dashscope_api_key",
     "onboarding_completed",
+    "google_client_id",
+    "google_client_secret",
+    "integrations",
 }
 
 

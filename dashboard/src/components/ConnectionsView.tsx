@@ -232,6 +232,18 @@ export function ConnectionsView() {
   const [connectModalProvider, setConnectModalProvider] = useState<IntegrationProviderMeta | null>(null);
   const [accountLabelInput, setAccountLabelInput] = useState("");
   const [connectingProviderId, setConnectingProviderId] = useState<string | null>(null);
+  const [providerConfig, setProviderConfig] = useState<{
+    client_id: string;
+    has_secret: boolean;
+    is_ready: boolean;
+    group: string;
+  } | null>(null);
+  const [clientIdInput, setClientIdInput] = useState("");
+  const [clientSecretInput, setClientSecretInput] = useState("");
+  const [savingKeys, setSavingKeys] = useState(false);
+  const [keysSavedMsg, setKeysSavedMsg] = useState<string | null>(null);
+  const [showKeysConfig, setShowKeysConfig] = useState(false);
+  const [copiedCallback, setCopiedCallback] = useState(false);
 
   // Tool Explorer state
   const [toolSearch, setToolSearch] = useState("");
@@ -407,12 +419,60 @@ export function ConnectionsView() {
     return () => window.removeEventListener("message", onMessage);
   }, [refreshEngine, refreshAgensi, refresh]);
 
+  useEffect(() => {
+    if (!connectModalProvider) {
+      setProviderConfig(null);
+      setClientIdInput("");
+      setClientSecretInput("");
+      setKeysSavedMsg(null);
+      setShowKeysConfig(false);
+      return;
+    }
+    void api.getProviderConfig(connectModalProvider.id)
+      .then((cfg) => {
+        setProviderConfig(cfg);
+        setClientIdInput(cfg.client_id || "");
+        if (!cfg.is_ready) {
+          setShowKeysConfig(true);
+        }
+      })
+      .catch(() => {
+        setProviderConfig({ client_id: "", has_secret: false, is_ready: false, group: "" });
+        setShowKeysConfig(true);
+      });
+  }, [connectModalProvider]);
+
+  const handleSaveProviderKeys = async (providerId: string) => {
+    if (!clientIdInput.trim()) return;
+    setSavingKeys(true);
+    setKeysSavedMsg(null);
+    try {
+      const res = await api.saveProviderConfig(providerId, {
+        client_id: clientIdInput.trim(),
+        client_secret: clientSecretInput.trim() || undefined,
+      });
+      setKeysSavedMsg(res.message);
+      const cfg = await api.getProviderConfig(providerId);
+      setProviderConfig(cfg);
+      setShowKeysConfig(false);
+    } catch (err) {
+      setEngineMsg({
+        type: "error",
+        text: err instanceof Error ? err.message : "Не удалось сохранить ключи",
+      });
+    } finally {
+      setSavingKeys(false);
+    }
+  };
+
   const handleInitiateConnect = async (provider: IntegrationProviderMeta, label = "") => {
     setConnectingProviderId(provider.id);
     try {
+      const redirectUri = `${window.location.origin}/api/integrations/oauth/callback/${provider.id}`;
       const res = await api.connectIntegrationAccount({
         provider_id: provider.id,
         account_name: label.trim() || undefined,
+        redirect_uri: redirectUri,
       });
       if (res.auth_url) {
         const popup = window.open(res.auth_url, "jarvis_oauth", "width=600,height=750,left=250,top=100");
@@ -425,6 +485,7 @@ export function ConnectionsView() {
         type: "error",
         text: err instanceof Error ? err.message : "Не удалось начать авторизацию OAuth",
       });
+      setShowKeysConfig(true);
     } finally {
       setConnectingProviderId(null);
     }
@@ -2088,71 +2149,179 @@ export function ConnectionsView() {
       )}
 
       {/* MODAL 1: Connect Account Modal */}
-      {connectModalProvider && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950">
-                  {getProviderIcon(connectModalProvider.id)}
+      {connectModalProvider && (() => {
+        const callbackUrl = `${window.location.origin}/api/integrations/oauth/callback/${connectModalProvider.id}`;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/80 backdrop-blur-sm p-4">
+            <div className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-zinc-900 p-6 space-y-4 shadow-xl">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950">
+                    {getProviderIcon(connectModalProvider.id)}
+                  </div>
+                  <div>
+                    <h3 className="text-base font-semibold text-zinc-100">
+                      Подключение {connectModalProvider.name}
+                    </h3>
+                    <p className="text-xs text-zinc-400">Jarvis Integration Engine (Self-Hosted)</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-base font-semibold text-zinc-100">
-                    Подключение {connectModalProvider.name}
-                  </h3>
-                  <p className="text-xs text-zinc-400">Jarvis Integration Engine (Self-Hosted)</p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setConnectModalProvider(null)}
+                  className="rounded-lg p-1 text-zinc-400 hover:text-white hover:bg-zinc-800 transition"
+                >
+                  <X className="h-5 w-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setConnectModalProvider(null)}
-                className="rounded-lg p-1 text-zinc-400 hover:text-white hover:bg-zinc-800 transition"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
 
-            <p className="text-xs text-zinc-300 leading-relaxed">
-              Авторизация выполняется напрямую между Jarvis OS и серверами {connectModalProvider.name} по протоколу OAuth 2.0 PKCE без сторонних облачных посредников.
-            </p>
-
-            <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 space-y-2">
-              <label className="block text-xs font-medium text-zinc-300">
-                Название / Метка аккаунта (для удобства):
-              </label>
-              <input
-                type="text"
-                value={accountLabelInput}
-                onChange={(e) => setAccountLabelInput(e.target.value)}
-                placeholder="например: Рабочий Gmail или Личный Slack"
-                className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
-              />
-              <p className="text-[10px] text-zinc-500">
-                Вы можете подключить несколько аккаунтов одного провайдера (например, рабочий и личный).
+              <p className="text-xs text-zinc-300 leading-relaxed">
+                Авторизация выполняется напрямую между Jarvis OS и серверами {connectModalProvider.name} по протоколу OAuth 2.0 PKCE без сторонних облачных посредников.
               </p>
-            </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setConnectModalProvider(null)}
-                className="rounded-lg border border-zinc-700 bg-zinc-850 px-3.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
-              >
-                Отмена
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleInitiateConnect(connectModalProvider, accountLabelInput)}
-                disabled={connectingProviderId === connectModalProvider.id}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition disabled:opacity-50"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span>{connectingProviderId === connectModalProvider.id ? "Открытие..." : "Перейти к авторизации OAuth"}</span>
-              </button>
+              {/* OAuth Keys Status & Configuration */}
+              {providerConfig?.is_ready && !showKeysConfig ? (
+                <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
+                  <span className="flex items-center gap-1.5">
+                    <CheckCircle2 className="h-4 w-4" />
+                    OAuth Client ID настроен ({providerConfig.group})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowKeysConfig(true)}
+                    className="text-[11px] font-medium text-amber-400 hover:underline"
+                  >
+                    Изменить ключи
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Key className="h-4 w-4 text-amber-400" />
+                      <span className="text-xs font-semibold text-amber-200">
+                        Настройка OAuth ключей ({connectModalProvider.name})
+                      </span>
+                    </div>
+                    {providerConfig?.is_ready && (
+                      <button
+                        type="button"
+                        onClick={() => setShowKeysConfig(false)}
+                        className="text-[11px] text-zinc-400 hover:text-white"
+                      >
+                        Скрыть
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Callback redirect URI with copy button */}
+                  <div className="space-y-1">
+                    <label className="block text-[10px] text-zinc-400">
+                      Разрешенный URI перенаправления (Redirect URI):
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <code className="flex-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-300 truncate">
+                        {callbackUrl}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(callbackUrl);
+                          setCopiedCallback(true);
+                          setTimeout(() => setCopiedCallback(false), 2000);
+                        }}
+                        className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-zinc-700 shrink-0"
+                        title="Скопировать Redirect URI"
+                      >
+                        {copiedCallback ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                        <span>{copiedCallback ? "Скопировано!" : "Копировать"}</span>
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-zinc-500">
+                      Добавьте этот адрес в Google Cloud Console в раздел «Разрешенные URI перенаправления».
+                    </p>
+                  </div>
+
+                  {/* Client ID & Secret Inputs */}
+                  <div className="space-y-2 pt-1">
+                    <div>
+                      <label className="block text-[10px] text-zinc-300 mb-0.5">Client ID:</label>
+                      <input
+                        type="text"
+                        value={clientIdInput}
+                        onChange={(e) => setClientIdInput(e.target.value)}
+                        placeholder="например: 761526501158-...apps.googleusercontent.com"
+                        className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-zinc-300 mb-0.5">
+                        Client Secret {providerConfig?.has_secret ? "(сохранен, введите для обновления)" : ""}:
+                      </label>
+                      <input
+                        type="password"
+                        value={clientSecretInput}
+                        onChange={(e) => setClientSecretInput(e.target.value)}
+                        placeholder={providerConfig?.has_secret ? "••••••••••••••••" : "Введите Client Secret (GOCSPX-...)"}
+                        className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between pt-1">
+                      {keysSavedMsg ? (
+                        <span className="text-[11px] text-emerald-400 font-medium">{keysSavedMsg}</span>
+                      ) : <span />}
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveProviderKeys(connectModalProvider.id)}
+                        disabled={savingKeys || !clientIdInput.trim()}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/20 px-3 py-1 text-xs font-medium text-amber-300 hover:bg-amber-500/30 transition disabled:opacity-40"
+                      >
+                        <Key className="h-3 w-3" />
+                        <span>{savingKeys ? "Сохранение..." : "Сохранить ключи"}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 space-y-2">
+                <label className="block text-xs font-medium text-zinc-300">
+                  Название / Метка аккаунта (для удобства):
+                </label>
+                <input
+                  type="text"
+                  value={accountLabelInput}
+                  onChange={(e) => setAccountLabelInput(e.target.value)}
+                  placeholder="например: Рабочий Gmail или Личный Slack"
+                  className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
+                />
+                <p className="text-[10px] text-zinc-500">
+                  Вы можете подключить несколько аккаунтов одного провайдера (например, рабочий и личный).
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setConnectModalProvider(null)}
+                  className="rounded-lg border border-zinc-700 bg-zinc-850 px-3.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
+                >
+                  Отмена
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleInitiateConnect(connectModalProvider, accountLabelInput)}
+                  disabled={connectingProviderId === connectModalProvider.id || (!providerConfig?.is_ready && !clientIdInput.trim())}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition disabled:opacity-50"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>{connectingProviderId === connectModalProvider.id ? "Открытие..." : "Перейти к авторизации OAuth"}</span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* MODAL 2: Execution Record Detail */}
       {selectedExecution && (

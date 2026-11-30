@@ -987,4 +987,17 @@ export const api = {
     requestJson<{ executions: IntegrationExecutionRecord[]; total: number }>(
       `/api/integrations/executions?limit=${limit}`
     ),
+  getProviderConfig: (provider_id: string) =>
+    requestJson<{
+      provider_id: string;
+      group: string;
+      client_id: string;
+      has_secret: boolean;
+      is_ready: boolean;
+    }>(`/api/integrations/config/${encodeURIComponent(provider_id)}`),
+  saveProviderConfig: (provider_id: string, payload: { client_id: string; client_secret?: string }) =>
+    requestJson<{ ok: boolean; message: string }>(`/api/integrations/config/${encodeURIComponent(provider_id)}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

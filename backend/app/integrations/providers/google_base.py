@@ -19,10 +19,12 @@ def get_google_client_credentials(settings: dict[str, Any]) -> tuple[str, str]:
 
     client_id = (
         str(google_cfg.get("client_id") or "").strip()
+        or str(settings.get("google_client_id") or "").strip()
         or os.getenv("GOOGLE_CLIENT_ID", "").strip()
     )
     client_secret = (
         str(google_cfg.get("client_secret") or "").strip()
+        or str(settings.get("google_client_secret") or "").strip()
         or os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
     )
     return client_id, client_secret

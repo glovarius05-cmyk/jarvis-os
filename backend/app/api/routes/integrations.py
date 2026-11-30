@@ -21,6 +21,11 @@ class ConnectAccountPayload(BaseModel):
     custom_scopes: list[str] = Field(default_factory=list)
 
 
+class SaveProviderConfigPayload(BaseModel):
+    client_id: str = Field(default="", max_length=500)
+    client_secret: str = Field(default="", max_length=500)
+
+
 class SearchToolsPayload(BaseModel):
     query: str = Field(..., min_length=1)
     category: str = ""
@@ -60,6 +65,69 @@ def get_account_details(
     if not account:
         raise HTTPException(status_code=404, detail=f"Account '{account_id}' not found")
     return {"account": account}
+
+
+@router.get("/config/{provider_id}")
+def get_provider_config(
+    provider_id: str,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Return whether OAuth credentials are configured for this provider, without revealing secrets."""
+    settings = container.settings.load() if container.settings else {}
+    provider = container.integrations.registry.get_provider(provider_id)
+    if not provider:
+        raise HTTPException(status_code=404, detail=f"Provider '{provider_id}' not found")
+
+    is_google = provider_id in ("gmail", "google_calendar", "google_drive", "google_sheets", "youtube")
+    oauth_cfg = provider.get_oauth_config(settings)
+    return {
+        "provider_id": provider_id,
+        "group": "google" if is_google else provider_id,
+        "client_id": oauth_cfg.client_id,
+        "has_secret": bool(oauth_cfg.client_secret),
+        "is_ready": bool(oauth_cfg.client_id),
+    }
+
+
+@router.post("/config/{provider_id}")
+def save_provider_config(
+    provider_id: str,
+    payload: SaveProviderConfigPayload,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Save OAuth client_id and client_secret for this provider into encrypted settings."""
+    cid = payload.client_id.strip()
+    csec = payload.client_secret.strip()
+
+    is_google = provider_id in ("gmail", "google_calendar", "google_drive", "google_sheets", "youtube")
+    updates: dict[str, Any] = {}
+
+    if is_google:
+        if cid:
+            updates["google_client_id"] = cid
+        if csec:
+            updates["google_client_secret"] = csec
+    else:
+        sec_field = f"{provider_id}_client_secret"
+        id_field = f"{provider_id}_client_id"
+        if cid:
+            updates[id_field] = cid
+        if csec:
+            updates[sec_field] = csec
+
+    group = "google" if is_google else provider_id
+    current_settings = container.settings.load() if container.settings else {}
+    current_integ = dict(current_settings.get("integrations", {}))
+    group_cfg = dict(current_integ.get(group, {}))
+    if cid:
+        group_cfg["client_id"] = cid
+    if csec:
+        group_cfg["client_secret"] = csec
+    current_integ[group] = group_cfg
+    updates["integrations"] = current_integ
+
+    container.settings.update(updates)
+    return {"ok": True, "message": f"Ключи для {provider_id} успешно сохранены в зашифрованном хранилище Jarvis OS."}
 
 
 @router.post("/accounts/connect")
