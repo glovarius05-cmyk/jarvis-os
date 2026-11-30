@@ -16,7 +16,7 @@ from app.integrations.models import (
 )
 from app.integrations.oauth import OAuthClientConfig
 from app.integrations.providers.base import BaseProvider
-from app.integrations.providers.google_base import build_google_oauth_config
+from app.integrations.providers.google_base import build_google_oauth_config, parse_google_api_error
 
 CALENDAR_API_BASE = "https://www.googleapis.com/calendar/v3"
 
@@ -166,16 +166,26 @@ class GoogleCalendarProvider(BaseProvider):
         headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
         try:
             async with httpx.AsyncClient(timeout=10.0, transport=self._http_transport) as client:
-                res = await client.get(f"{CALENDAR_API_BASE}/users/me/calendarList/primary", headers=headers)
+                # 1. Fetch user email via userinfo
+                email_addr = account.account_identifier
+                try:
+                    u_res = await client.get("https://www.googleapis.com/oauth2/v3/userinfo", headers=headers)
+                    if u_res.status_code == 200:
+                        email_addr = str(u_res.json().get("email") or email_addr)
+                except Exception:
+                    pass
+
+                # 2. Check Calendar API access
+                res = await client.get(f"{CALENDAR_API_BASE}/calendars/primary", headers=headers)
                 if res.status_code == 200:
                     cal = res.json()
-                    summary = cal.get("summary") or account.account_identifier
+                    summary = cal.get("summary") or email_addr
                     time_zone = cal.get("timeZone", "UTC")
-                    meta = {"calendar_summary": summary, "timezone": time_zone}
+                    meta = {"email": email_addr, "calendar_summary": summary, "timezone": time_zone}
                     return True, f"Google Календарь подключен ({summary}, {time_zone})", meta
-                if res.status_code in (401, 403):
-                    return False, f"Ошибка авторизации Google ({res.status_code}): токен недействителен.", {}
-                return False, f"Google API вернул HTTP {res.status_code}: {res.text[:200]}", {}
+
+                err_msg = parse_google_api_error(res, "Google Calendar")
+                return False, err_msg, {"email": email_addr}
         except Exception as exc:
             return False, f"Ошибка соединения с Google Календарем: {exc}", {}
 

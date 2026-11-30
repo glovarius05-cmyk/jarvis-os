@@ -19,7 +19,7 @@ from app.integrations.models import (
 from app.integrations.oauth import OAuthClientConfig
 from app.integrations.policy import sanitize_untrusted_content
 from app.integrations.providers.base import BaseProvider
-from app.integrations.providers.google_base import build_google_oauth_config
+from app.integrations.providers.google_base import build_google_oauth_config, parse_google_api_error
 
 GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
 
@@ -176,9 +176,8 @@ class GmailProvider(BaseProvider):
                         "threads_total": prof.get("threadsTotal", 0),
                     }
                     return True, f"Gmail подключен успешно ({email_addr})", meta
-                if res.status_code in (401, 403):
-                    return False, f"Ошибка авторизации Google ({res.status_code}): токен недействителен или отозван.", {}
-                return False, f"Google API вернул HTTP {res.status_code}: {res.text[:200]}", {}
+                err_msg = parse_google_api_error(res, "Gmail")
+                return False, err_msg, {}
         except Exception as exc:
             return False, f"Ошибка соединения с Gmail: {exc}", {}
 

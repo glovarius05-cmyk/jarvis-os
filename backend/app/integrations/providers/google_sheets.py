@@ -15,7 +15,7 @@ from app.integrations.models import (
 )
 from app.integrations.oauth import OAuthClientConfig
 from app.integrations.providers.base import BaseProvider
-from app.integrations.providers.google_base import build_google_oauth_config
+from app.integrations.providers.google_base import build_google_oauth_config, parse_google_api_error
 
 SHEETS_API_BASE = "https://sheets.googleapis.com/v4/spreadsheets"
 
@@ -138,7 +138,8 @@ class GoogleSheetsProvider(BaseProvider):
                 data = resp.json()
                 email = data.get("email") or account.account_identifier
                 return True, f"Google Sheets подключен ({email})", {"email": email}
-            return False, f"Ошибка авторизации Google Sheets (HTTP {resp.status_code})", {}
+            err_msg = parse_google_api_error(resp, "Google Sheets")
+            return False, err_msg, {}
 
     async def execute_action(
         self,

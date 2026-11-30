@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from typing import Any
 
+import httpx
+
 from app.integrations.oauth import OAuthClientConfig
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -46,3 +48,25 @@ def build_google_oauth_config(provider_id: str, settings: dict[str, Any]) -> OAu
             "include_granted_scopes": "true",
         },
     )
+
+
+def parse_google_api_error(res: httpx.Response, service_name: str = "Google API") -> str:
+    """Extract human-readable error message from Google API error response."""
+    try:
+        data = res.json()
+        if isinstance(data, dict) and "error" in data:
+            err = data["error"]
+            if isinstance(err, dict):
+                msg = str(err.get("message") or "")
+                if "has not been used in project" in msg or "it is disabled" in msg or "accessNotConfigured" in str(err):
+                    return (
+                        f"В проекте Google Cloud не включено «{service_name} API». "
+                        f"Откройте Google Cloud Console -> APIs & Services -> Library -> найдите «{service_name} API» и нажмите «ENABLE» (Включить)."
+                    )
+                if "insufficient" in msg.lower() or "scope" in msg.lower():
+                    return f"Недостаточно прав доступа Google. При входе отметьте все запрашиваемые разрешения галочками: {msg}"
+                return f"Google API ({res.status_code}): {msg}"
+            return f"Google API ({res.status_code}): {err}"
+    except Exception:
+        pass
+    return f"Google API вернул HTTP {res.status_code}: {res.text[:200]}"

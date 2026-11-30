@@ -15,7 +15,7 @@ from app.integrations.models import (
 )
 from app.integrations.oauth import OAuthClientConfig
 from app.integrations.providers.base import BaseProvider
-from app.integrations.providers.google_base import build_google_oauth_config
+from app.integrations.providers.google_base import build_google_oauth_config, parse_google_api_error
 
 YOUTUBE_API_BASE = "https://www.googleapis.com/youtube/v3"
 
@@ -110,7 +110,8 @@ class YouTubeProvider(BaseProvider):
                 items = data.get("items", [])
                 title = items[0].get("snippet", {}).get("title") if items else account.account_identifier
                 return True, f"YouTube подключен ({title})", {"channel_title": title}
-            return False, f"Ошибка YouTube API (HTTP {resp.status_code})", {}
+            err_msg = parse_google_api_error(resp, "YouTube Data")
+            return False, err_msg, {}
 
     async def execute_action(
         self,
