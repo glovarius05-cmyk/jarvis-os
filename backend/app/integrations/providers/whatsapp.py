@@ -116,8 +116,12 @@ class WhatsAppProvider(BaseProvider):
         self,
         credentials: dict[str, Any],
         settings: dict[str, Any] | None = None,
+        account: ConnectedAccount | None = None,
     ) -> tuple[str, str]:
         """Resolves (access_token, phone_number_id)."""
+        raw_data = credentials.get("raw_data") if isinstance(credentials.get("raw_data"), dict) else {}
+        meta = account.metadata if (account and isinstance(account.metadata, dict)) else {}
+
         token = str(
             credentials.get("access_token")
             or credentials.get("api_key")
@@ -127,6 +131,8 @@ class WhatsAppProvider(BaseProvider):
 
         phone_id = str(
             credentials.get("phone_number_id")
+            or raw_data.get("phone_number_id")
+            or meta.get("phone_number_id")
             or (settings.get("whatsapp_phone_number_id") if settings else None)
             or os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
         ).strip()
@@ -138,7 +144,7 @@ class WhatsAppProvider(BaseProvider):
         account: ConnectedAccount,
         credentials: dict[str, Any],
     ) -> tuple[bool, str, dict[str, Any]]:
-        token, phone_id = self._resolve_connection_params(credentials)
+        token, phone_id = self._resolve_connection_params(credentials, account=account)
         if not token:
             return False, "WhatsApp Access Token не указан", {}
 
@@ -165,7 +171,7 @@ class WhatsAppProvider(BaseProvider):
         account: ConnectedAccount,
         credentials: dict[str, Any],
     ) -> Any:
-        token, phone_id = self._resolve_connection_params(credentials)
+        token, phone_id = self._resolve_connection_params(credentials, account=account)
         if not token:
             raise ValueError("WhatsApp Access Token не настроен")
         if not phone_id:

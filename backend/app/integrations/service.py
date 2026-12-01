@@ -236,6 +236,8 @@ class IntegrationService:
             metadata.get("email")
             or bot_username
             or ig_username
+            or metadata.get("name")
+            or metadata.get("verified_name")
             or metadata.get("user")
             or metadata.get("team")
             or metadata.get("channel_title")
@@ -331,6 +333,8 @@ class IntegrationService:
         account_identifier = (
             metadata.get("email")
             or bot_username
+            or metadata.get("verified_name")
+            or metadata.get("name")
             or metadata.get("user")
             or metadata.get("team")
             or metadata.get("channel_title")

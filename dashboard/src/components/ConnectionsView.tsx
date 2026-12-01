@@ -243,6 +243,7 @@ export function ConnectionsView() {
   const [clientSecretInput, setClientSecretInput] = useState("");
   const [configIdInput, setConfigIdInput] = useState("");
   const [apiKeyInput, setApiKeyInput] = useState("");
+  const [phoneNumberIdInput, setPhoneNumberIdInput] = useState("");
   const [apiKeyError, setApiKeyError] = useState<string | null>(null);
   const [savingKeys, setSavingKeys] = useState(false);
   const [keysSavedMsg, setKeysSavedMsg] = useState<string | null>(null);
@@ -430,12 +431,14 @@ export function ConnectionsView() {
       setClientSecretInput("");
       setConfigIdInput("");
       setApiKeyInput("");
+      setPhoneNumberIdInput("");
       setApiKeyError(null);
       setKeysSavedMsg(null);
       setShowKeysConfig(false);
       return;
     }
     setApiKeyInput("");
+    setPhoneNumberIdInput("");
     setApiKeyError(null);
     void api.getProviderConfig(connectModalProvider.id)
       .then((cfg) => {
@@ -506,10 +509,15 @@ export function ConnectionsView() {
     setConnectingProviderId(provider.id);
     setApiKeyError(null);
     try {
+      const extra: Record<string, unknown> = {};
+      if (provider.id === "whatsapp" && phoneNumberIdInput.trim()) {
+        extra.phone_number_id = phoneNumberIdInput.trim();
+      }
       const res = await api.connectIntegrationApiKey({
         provider_id: provider.id,
         api_key: apiKeyInput.trim(),
         account_name: label.trim() || undefined,
+        extra: Object.keys(extra).length > 0 ? extra : undefined,
       });
       setEngineMsg({
         type: "success",
@@ -2324,10 +2332,10 @@ export function ConnectionsView() {
                             className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
                           />
                         </div>
-                        {connectModalProvider.id === "instagram" && (
+                        {(connectModalProvider.id === "instagram" || connectModalProvider.id === "facebook") && (
                           <div>
                             <label className="block text-[10px] text-zinc-300 mb-0.5">
-                              Configuration ID (config_id из Meta Unified Login):
+                              Configuration ID (config_id из Meta Unified Login, опционально):
                             </label>
                             <input
                               type="text"
@@ -2386,6 +2394,20 @@ export function ConnectionsView() {
                       }
                       className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
                     />
+                    {connectModalProvider.id === "whatsapp" && (
+                      <div className="pt-1">
+                        <label className="block text-xs font-medium text-zinc-300 mb-1">
+                          Phone Number ID (из Meta WhatsApp API Setup):
+                        </label>
+                        <input
+                          type="text"
+                          value={phoneNumberIdInput}
+                          onChange={(e) => setPhoneNumberIdInput(e.target.value)}
+                          placeholder="например: 109876543210987"
+                          className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {apiKeyError && (

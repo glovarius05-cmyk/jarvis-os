@@ -88,25 +88,30 @@ class FacebookProvider(BaseProvider):
         ]
 
     def get_oauth_config(self, settings: dict[str, Any]) -> OAuthClientConfig:
-        cid = (
-            str(settings.get("facebook_client_id") or "")
-            if settings
-            else ""
-        ) or os.getenv("FACEBOOK_CLIENT_ID", "")
+        integ = settings.get("integrations", {}) if isinstance(settings, dict) else {}
+        fb_cfg = integ.get("facebook", {}) if isinstance(integ, dict) else {}
 
+        cid = (
+            str(fb_cfg.get("client_id") or "").strip()
+            or (str(settings.get("facebook_client_id") or "").strip() if settings else "")
+            or os.getenv("FACEBOOK_CLIENT_ID", "").strip()
+        )
         csec = (
-            str(settings.get("facebook_client_secret") or "")
-            if settings
-            else ""
-        ) or os.getenv("FACEBOOK_CLIENT_SECRET", "")
+            str(fb_cfg.get("client_secret") or "").strip()
+            or (str(settings.get("facebook_client_secret") or "").strip() if settings else "")
+            or os.getenv("FACEBOOK_CLIENT_SECRET", "").strip()
+        )
+        config_id = str(fb_cfg.get("config_id") or "").strip() or os.getenv("FACEBOOK_CONFIG_ID", "").strip()
+        extra_params = {"config_id": config_id} if config_id else {}
 
         return OAuthClientConfig(
             provider_id="facebook",
             client_id=cid,
             client_secret=csec,
-            authorize_url="https://www.facebook.com/v20.0/dialog/oauth",
-            token_url="https://graph.facebook.com/v20.0/oauth/access_token",
-            scopes=["pages_show_list", "pages_read_engagement", "pages_manage_posts"],
+            authorize_url="https://www.facebook.com/v21.0/dialog/oauth",
+            token_url="https://graph.facebook.com/v21.0/oauth/access_token",
+            use_pkce=False,
+            extra_auth_params=extra_params,
         )
 
     def _resolve_connection_params(
