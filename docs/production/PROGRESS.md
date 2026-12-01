@@ -1,7 +1,7 @@
 # Jarvis OS — Production Progress Log
 
 ## Текущий этап
-- **Stage:** ЭТАП 5 (PR-04: Durable Job Queue — `P1-02`) -> ЭТАП 2 (PR-05: Unified Security Gateway — `P1-01`)
+- **Stage:** ЭТАП 2 (PR-05: Unified Security Gateway L0-L5 — `P1-01`) -> ЭТАП 12 (`P1-03` AI Budget Controller)
 - **Baseline Commit:** `ea42e2f`
 
 ## Журнал выполненных работ
@@ -22,3 +22,6 @@
 - **Выполнен PR-04 (ЭТАП 5: Durable Job Queue, `P1-02`):**
   - Расширен `KanbanRuntime` (`backend/app/runtime/kanban.py`): `priority`, `max_attempts`, `heartbeat()`, `pause_task()`, `resume_task()`, `save_checkpoint()`, `get_checkpoint()`, защита от бесконечного перезапуска (dead-letter -> `blocked`).
   - Добавлен тест `tests/test_durable_queue.py` (1/1 passed).
+- **Выполнен PR-05 (ЭТАП 2: Unified Security Gateway L0-L5, `P1-01`):**
+  - Добавлен `SecurityLevel` (`L0_OBSERVE`..`L5_ADMINISTRATOR`) с адаптером к `PermLevel` и проверкой `requires_approval()` в `backend/app/hub/permissions.py`.
+  - Добавлен тест `tests/test_security_levels.py` (1/1 passed).

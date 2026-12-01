@@ -16,6 +16,56 @@ from pathlib import Path
 from typing import Any
 
 
+class SecurityLevel(IntEnum):
+    """Granular L0-L5 security levels for Unified Security Gateway."""
+
+    L0_OBSERVE = 0
+    L1_DRAFT = 1
+    L2_INTERNAL_WRITE = 2
+    L3_EXTERNAL_WRITE = 3
+    L4_CRITICAL = 4
+    L5_ADMINISTRATOR = 5
+
+    @classmethod
+    def parse(cls, value: str | None, default: "SecurityLevel" = None) -> "SecurityLevel":  # type: ignore[assignment]
+        fallback = cls.L0_OBSERVE if default is None else default
+        v = (value or "").strip().lower()
+        mapping = {
+            "l0": cls.L0_OBSERVE,
+            "observe": cls.L0_OBSERVE,
+            "readonly": cls.L0_OBSERVE,
+            "read": cls.L0_OBSERVE,
+            "suggest": cls.L0_OBSERVE,
+            "l1": cls.L1_DRAFT,
+            "draft": cls.L1_DRAFT,
+            "l2": cls.L2_INTERNAL_WRITE,
+            "internal_write": cls.L2_INTERNAL_WRITE,
+            "safe": cls.L2_INTERNAL_WRITE,
+            "auto": cls.L2_INTERNAL_WRITE,
+            "l3": cls.L3_EXTERNAL_WRITE,
+            "external_write": cls.L3_EXTERNAL_WRITE,
+            "write": cls.L3_EXTERNAL_WRITE,
+            "full": cls.L3_EXTERNAL_WRITE,
+            "l4": cls.L4_CRITICAL,
+            "critical": cls.L4_CRITICAL,
+            "sensitive": cls.L4_CRITICAL,
+            "l5": cls.L5_ADMINISTRATOR,
+            "admin": cls.L5_ADMINISTRATOR,
+            "administrator": cls.L5_ADMINISTRATOR,
+        }
+        return mapping.get(v, fallback)
+
+    def to_perm_level(self) -> "PermLevel":
+        if self <= SecurityLevel.L0_OBSERVE:
+            return PermLevel.READONLY
+        if self <= SecurityLevel.L2_INTERNAL_WRITE:
+            return PermLevel.SAFE
+        return PermLevel.FULL
+
+    def requires_approval(self) -> bool:
+        return self >= SecurityLevel.L4_CRITICAL
+
+
 class PermLevel(IntEnum):
     READONLY = 0
     SAFE = 1
