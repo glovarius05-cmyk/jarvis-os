@@ -146,8 +146,11 @@ class OAuthEngine:
             "Content-Type": "application/x-www-form-urlencoded",
         }
 
+        use_basic_auth = config.provider_id in ("notion", "twitter") and bool(config.client_secret)
+        auth_tuple = (config.client_id, config.client_secret) if use_basic_auth else None
+
         async with httpx.AsyncClient(timeout=15.0, transport=self._http_transport) as client:
-            resp = await client.post(config.token_url, data=data, headers=headers)
+            resp = await client.post(config.token_url, data=data, headers=headers, auth=auth_tuple)
             if resp.status_code >= 400:
                 err_text = resp.text[:400]
                 raise RuntimeError(
@@ -179,8 +182,11 @@ class OAuthEngine:
             "Content-Type": "application/x-www-form-urlencoded",
         }
 
+        use_basic_auth = config.provider_id in ("notion", "twitter") and bool(config.client_secret)
+        auth_tuple = (config.client_id, config.client_secret) if use_basic_auth else None
+
         async with httpx.AsyncClient(timeout=15.0, transport=self._http_transport) as client:
-            resp = await client.post(config.token_url, data=data, headers=headers)
+            resp = await client.post(config.token_url, data=data, headers=headers, auth=auth_tuple)
             if resp.status_code >= 400:
                 raise RuntimeError(
                     f"OAuth refresh failed with HTTP {resp.status_code}: {resp.text[:300]}"
