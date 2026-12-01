@@ -29,7 +29,7 @@ from app.runtime.workflows import WorkflowRunner
 if TYPE_CHECKING:
     from app.brain.vault import VaultManager
 
-VALID_STATUSES = frozenset({"triage", "ready", "running", "review", "blocked", "done", "cancelled"})
+VALID_STATUSES = frozenset({"triage", "ready", "running", "paused", "review", "blocked", "done", "cancelled"})
 LEASE_SECONDS = 120.0
 _NEEDS_INPUT_LINE_RE = re.compile(r"^\s*(?:[-*>]+\s*)?\[\[NEEDS_INPUT\]\]\s*(.*)$", re.MULTILINE)
 _JSON_OBJ_RE = re.compile(r"\{[\s\S]*\}")
@@ -134,11 +134,25 @@ class KanbanRuntime:
                     qa_log_json TEXT NOT NULL DEFAULT '[]',
                     lease_until REAL NOT NULL DEFAULT 0,
                     attempts INTEGER NOT NULL DEFAULT 0,
+                    priority INTEGER NOT NULL DEFAULT 0,
+                    max_attempts INTEGER NOT NULL DEFAULT 3,
+                    heartbeat_at REAL NOT NULL DEFAULT 0,
+                    checkpoint_json TEXT NOT NULL DEFAULT '{}',
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
                 )
                 """
             )
+            for col_ddl in (
+                "ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE tasks ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3",
+                "ALTER TABLE tasks ADD COLUMN heartbeat_at REAL NOT NULL DEFAULT 0",
+                "ALTER TABLE tasks ADD COLUMN checkpoint_json TEXT NOT NULL DEFAULT '{}'",
+            ):
+                try:
+                    conn.execute(col_ddl)
+                except sqlite3.OperationalError:
+                    pass
 
     def _load_auto_cfg(self) -> dict[str, bool]:
         if not self._cfg_path.exists():
@@ -257,30 +271,112 @@ class KanbanRuntime:
         now = time.time()
         with self._lock, self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            # Move expired running tasks that exceeded max_attempts to blocked (dead-letter)
+            conn.execute(
+                """
+                UPDATE tasks
+                SET status = 'blocked',
+                    block_reason = 'Max attempts exceeded (dead-letter)',
+                    lease_until = 0,
+                    updated_at = ?
+                WHERE brain = ?
+                  AND status = 'running'
+                  AND lease_until > 0
+                  AND lease_until < ?
+                  AND attempts >= max_attempts
+                """,
+                (now, brain, now),
+            )
             row = conn.execute(
                 """
                 SELECT id FROM tasks
                 WHERE brain = ?
-                  AND (status = 'ready' OR (status = 'running' AND lease_until > 0 AND lease_until < ?))
-                ORDER BY created_at ASC
+                  AND (
+                    status = 'ready'
+                    OR (status = 'running' AND lease_until > 0 AND lease_until < ? AND attempts < max_attempts)
+                  )
+                ORDER BY priority DESC, created_at ASC
                 LIMIT 1
                 """,
                 (brain, now),
             ).fetchone()
             if row is None:
-                conn.rollback()
+                conn.commit()
                 return None
             tid = str(row["id"])
             conn.execute(
                 """
                 UPDATE tasks
-                SET status = 'running', lease_until = ?, attempts = attempts + 1, updated_at = ?
+                SET status = 'running', lease_until = ?, heartbeat_at = ?, attempts = attempts + 1, updated_at = ?
                 WHERE id = ?
                 """,
-                (now + LEASE_SECONDS, now, tid),
+                (now + LEASE_SECONDS, now, now, tid),
             )
             conn.commit()
         return self.get_task(tid)
+
+    def heartbeat(self, task_id: str, extend_seconds: float = LEASE_SECONDS) -> bool:
+        """Extend lease and update heartbeat timestamp for an active running task."""
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE tasks
+                SET lease_until = ?, heartbeat_at = ?, updated_at = ?
+                WHERE id = ? AND status = 'running'
+                """,
+                (now + max(5.0, float(extend_seconds)), now, now, task_id),
+            )
+            return cur.rowcount > 0
+
+    def pause_task(self, task_id: str) -> KanbanTask:
+        """Pause a ready or running task so it is not claimed until resumed."""
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET status = 'paused', lease_until = 0, updated_at = ? WHERE id = ?",
+                (now, task_id),
+            )
+        task = self.get_task(task_id)
+        if task is None:
+            raise KeyError(f"Task '{task_id}' not found")
+        self._emit_ws_update(task_id, "paused")
+        return task
+
+    def resume_task(self, task_id: str) -> KanbanTask:
+        """Resume a paused task back to ready."""
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET status = 'ready', updated_at = ? WHERE id = ? AND status = 'paused'",
+                (now, task_id),
+            )
+        task = self.get_task(task_id)
+        if task is None:
+            raise KeyError(f"Task '{task_id}' not found")
+        self._emit_ws_update(task_id, "ready")
+        return task
+
+    def save_checkpoint(self, task_id: str, checkpoint: dict[str, Any]) -> None:
+        """Persist intermediate execution checkpoint for crash/restart recovery."""
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET checkpoint_json = ?, updated_at = ? WHERE id = ?",
+                (json.dumps(checkpoint, ensure_ascii=False), now, task_id),
+            )
+
+    def get_checkpoint(self, task_id: str) -> dict[str, Any]:
+        """Load persisted execution checkpoint for a task."""
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT checkpoint_json FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if row is None:
+            return {}
+        try:
+            data = json.loads(str(row["checkpoint_json"] or "{}"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
 
     def _emit_ws_update(self, task_id: str, status: str) -> None:
         pub = getattr(self._inbox, "_ws_publisher", None)

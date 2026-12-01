@@ -1,7 +1,7 @@
 # Jarvis OS — Production Progress Log
 
 ## Текущий этап
-- **Stage:** ЭТАП 1 (Стабилизация ядра: PR-03 Core Reliability & Health Monitoring) -> ЭТАП 2 / ЭТАП 5 (`P1-01` Unified Security Gateway / `P1-02` Durable Job Queue)
+- **Stage:** ЭТАП 5 (PR-04: Durable Job Queue — `P1-02`) -> ЭТАП 2 (PR-05: Unified Security Gateway — `P1-01`)
 - **Baseline Commit:** `ea42e2f`
 
 ## Журнал выполненных работ
@@ -19,3 +19,6 @@
   - Добавлены `/health`, `/ready`, `/api/ready` и расширен `/api/system/status` в `backend/app/api/routes/health.py`.
   - Реализован `ProviderCircuitBreaker` в `backend/app/engines/fallback.py`.
   - Добавлены тесты `tests/test_core_reliability.py` (2/2 passed), полный набор: 173 passed.
+- **Выполнен PR-04 (ЭТАП 5: Durable Job Queue, `P1-02`):**
+  - Расширен `KanbanRuntime` (`backend/app/runtime/kanban.py`): `priority`, `max_attempts`, `heartbeat()`, `pause_task()`, `resume_task()`, `save_checkpoint()`, `get_checkpoint()`, защита от бесконечного перезапуска (dead-letter -> `blocked`).
+  - Добавлен тест `tests/test_durable_queue.py` (1/1 passed).
