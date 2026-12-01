@@ -1,7 +1,7 @@
 # Jarvis OS — Production Progress Log
 
 ## Текущий этап
-- **Stage:** ЭТАП 4 (PR-09: Embedding Provider Interface — `P2-01`) -> ЭТАП 6 / ЭТАП 13 (Event Bus / Commercial Layer)
+- **Stage:** ЭТАП 6 (PR-12: Persisted Event Bus) -> ЭТАП 13 (PR-21: Commercial Entitlements)
 - **Baseline Commit:** `ea42e2f`
 
 ## Журнал выполненных работ
@@ -31,3 +31,6 @@
 - **Выполнен PR-09 (ЭТАП 4: Embedding Provider Interface, `P2-01`):**
   - Добавлен `EmbeddingProvider` Protocol в `backend/app/brain/hybrid_search.py`; `LocalDenseEmbeddingProvider` сохранен как lightweight fallback (`model_id="local-hash-384"`), `HybridIndexStore` поддерживает подключаемые embedder-провайдеры.
   - Добавлен тест `tests/test_embedding_provider.py` (1/1 passed).
+- **Выполнен PR-12 (ЭТАП 6: Persisted Event Bus):**
+  - Реализован `EventBus` (`backend/app/runtime/event_bus.py`) с хранением событий в SQLite (`events.sqlite3`), дедупликацией по `dedup_key`, маршрутизацией (`subscribe` + wildcard `*`) и отслеживанием доставки.
+  - Добавлен тест `tests/test_event_bus.py` (1/1 passed).
