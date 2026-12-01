@@ -45,7 +45,6 @@ def build_google_oauth_config(provider_id: str, settings: dict[str, Any]) -> OAu
         extra_auth_params={
             "access_type": "offline",
             "prompt": "consent",
-            "include_granted_scopes": "true",
         },
     )
 
