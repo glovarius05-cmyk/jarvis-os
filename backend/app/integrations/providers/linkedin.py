@@ -91,17 +91,19 @@ class LinkedInProvider(BaseProvider):
         ]
 
     def get_oauth_config(self, settings: dict[str, Any]) -> OAuthClientConfig:
-        cid = (
-            str(settings.get("linkedin_client_id") or "")
-            if settings
-            else ""
-        ) or os.getenv("LINKEDIN_CLIENT_ID", "")
+        integ = settings.get("integrations", {}) if isinstance(settings, dict) else {}
+        li_cfg = integ.get("linkedin", {}) if isinstance(integ, dict) else {}
 
+        cid = (
+            str(li_cfg.get("client_id") or "").strip()
+            or (str(settings.get("linkedin_client_id") or "").strip() if settings else "")
+            or os.getenv("LINKEDIN_CLIENT_ID", "").strip()
+        )
         csec = (
-            str(settings.get("linkedin_client_secret") or "")
-            if settings
-            else ""
-        ) or os.getenv("LINKEDIN_CLIENT_SECRET", "")
+            str(li_cfg.get("client_secret") or "").strip()
+            or (str(settings.get("linkedin_client_secret") or "").strip() if settings else "")
+            or os.getenv("LINKEDIN_CLIENT_SECRET", "").strip()
+        )
 
         return OAuthClientConfig(
             provider_id="linkedin",
@@ -109,8 +111,7 @@ class LinkedInProvider(BaseProvider):
             client_secret=csec,
             authorize_url="https://www.linkedin.com/oauth/v2/authorization",
             token_url="https://www.linkedin.com/oauth/v2/accessToken",
-            scopes=["openid", "profile", "email", "w_member_social"],
-            extra_params={"prompt": "consent"},
+            use_pkce=False,
         )
 
     def _resolve_token(self, credentials: dict[str, Any], settings: dict[str, Any] | None = None) -> str:
