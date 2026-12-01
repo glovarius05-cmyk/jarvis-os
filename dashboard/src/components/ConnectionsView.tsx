@@ -241,6 +241,7 @@ export function ConnectionsView() {
   } | null>(null);
   const [clientIdInput, setClientIdInput] = useState("");
   const [clientSecretInput, setClientSecretInput] = useState("");
+  const [configIdInput, setConfigIdInput] = useState("");
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [apiKeyError, setApiKeyError] = useState<string | null>(null);
   const [savingKeys, setSavingKeys] = useState(false);
@@ -427,6 +428,7 @@ export function ConnectionsView() {
       setProviderConfig(null);
       setClientIdInput("");
       setClientSecretInput("");
+      setConfigIdInput("");
       setApiKeyInput("");
       setApiKeyError(null);
       setKeysSavedMsg(null);
@@ -439,6 +441,7 @@ export function ConnectionsView() {
       .then((cfg) => {
         setProviderConfig(cfg);
         setClientIdInput(cfg.client_id || "");
+        setConfigIdInput(cfg.config_id || "");
         if (!cfg.is_ready) {
           setShowKeysConfig(true);
         }
@@ -457,6 +460,7 @@ export function ConnectionsView() {
       const res = await api.saveProviderConfig(providerId, {
         client_id: clientIdInput.trim(),
         client_secret: clientSecretInput.trim() || undefined,
+        config_id: configIdInput.trim() || undefined,
       });
       setKeysSavedMsg(res.message);
       const cfg = await api.getProviderConfig(providerId);
@@ -2316,10 +2320,24 @@ export function ConnectionsView() {
                             type="password"
                             value={clientSecretInput}
                             onChange={(e) => setClientSecretInput(e.target.value)}
-                            placeholder={providerConfig?.has_secret ? "••••••••••••••••" : "Введите Client Secret (GOCSPX-...)"}
+                            placeholder={providerConfig?.has_secret ? "••••••••••••••••" : "Введите Client Secret"}
                             className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
                           />
                         </div>
+                        {connectModalProvider.id === "instagram" && (
+                          <div>
+                            <label className="block text-[10px] text-zinc-300 mb-0.5">
+                              Configuration ID (config_id из Meta Unified Login):
+                            </label>
+                            <input
+                              type="text"
+                              value={configIdInput}
+                              onChange={(e) => setConfigIdInput(e.target.value)}
+                              placeholder="например: 1467422418894430 или вставьте URL входа целиком"
+                              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
+                            />
+                          </div>
+                        )}
                         <div className="flex items-center justify-between pt-1">
                           {keysSavedMsg ? (
                             <span className="text-[11px] text-emerald-400 font-medium">{keysSavedMsg}</span>

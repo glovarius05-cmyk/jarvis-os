@@ -103,10 +103,11 @@ class OAuthEngine:
             "response_type": "code",
             "client_id": config.client_id,
             "redirect_uri": redirect_uri,
-            "scope": " ".join(scopes),
             "state": state,
             **config.extra_auth_params,
         }
+        if scopes and "config_id" not in config.extra_auth_params:
+            params["scope"] = " ".join(scopes)
         if config.use_pkce and challenge:
             params["code_challenge"] = challenge
             params["code_challenge_method"] = "S256"

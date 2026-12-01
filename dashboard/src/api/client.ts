@@ -993,11 +993,12 @@ export const api = {
       auth_type?: string;
       group: string;
       client_id: string;
+      config_id?: string;
       has_secret: boolean;
       has_existing_token?: boolean;
       is_ready: boolean;
     }>(`/api/integrations/config/${encodeURIComponent(provider_id)}`),
-  saveProviderConfig: (provider_id: string, payload: { client_id: string; client_secret?: string }) =>
+  saveProviderConfig: (provider_id: string, payload: { client_id: string; client_secret?: string; config_id?: string }) =>
     requestJson<{ ok: boolean; message: string }>(`/api/integrations/config/${encodeURIComponent(provider_id)}`, {
       method: "POST",
       body: JSON.stringify(payload),

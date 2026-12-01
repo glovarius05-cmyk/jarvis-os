@@ -25,6 +25,7 @@ class ConnectAccountPayload(BaseModel):
 class SaveProviderConfigPayload(BaseModel):
     client_id: str = Field(default="", max_length=500)
     client_secret: str = Field(default="", max_length=500)
+    config_id: str = Field(default="", max_length=500)
 
 
 class ConnectApiKeyPayload(BaseModel):
@@ -98,6 +99,7 @@ def get_provider_config(
         "auth_type": provider.meta.auth_type.value,
         "group": "google" if is_google else provider_id,
         "client_id": oauth_cfg.client_id,
+        "config_id": str(oauth_cfg.extra_auth_params.get("config_id") or ""),
         "has_secret": bool(oauth_cfg.client_secret),
         "has_existing_token": has_existing_token,
         "is_ready": bool(oauth_cfg.client_id) if provider.meta.auth_type.value == "oauth2" else True,
@@ -113,6 +115,12 @@ def save_provider_config(
     """Save OAuth client_id and client_secret for this provider into encrypted settings."""
     cid = payload.client_id.strip()
     csec = payload.client_secret.strip()
+    cfg_id = payload.config_id.strip()
+    if "config_id=" in cfg_id:
+        import re
+        m = re.search(r"config_id=([0-9]+)", cfg_id)
+        if m:
+            cfg_id = m.group(1)
 
     is_google = provider_id in ("gmail", "google_calendar", "google_drive", "google_sheets", "youtube")
     updates: dict[str, Any] = {}
@@ -138,6 +146,8 @@ def save_provider_config(
         group_cfg["client_id"] = cid
     if csec:
         group_cfg["client_secret"] = csec
+    if cfg_id:
+        group_cfg["config_id"] = cfg_id
     current_integ[group] = group_cfg
     updates["integrations"] = current_integ
 

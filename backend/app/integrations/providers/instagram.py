@@ -17,13 +17,16 @@ from app.integrations.models import (
 from app.integrations.oauth import OAuthClientConfig
 from app.integrations.providers.base import BaseProvider
 
-INSTAGRAM_AUTH_URL = "https://api.instagram.com/oauth/authorize"
-INSTAGRAM_TOKEN_URL = "https://api.instagram.com/oauth/access_token"
+INSTAGRAM_AUTH_URL = "https://www.facebook.com/v21.0/dialog/oauth"
+INSTAGRAM_TOKEN_URL = "https://graph.facebook.com/v21.0/oauth/access_token"
 INSTAGRAM_GRAPH_BASE = "https://graph.instagram.com"
+FACEBOOK_GRAPH_BASE = "https://graph.facebook.com/v21.0"
 
 INSTAGRAM_SCOPES = [
-    "user_profile",
-    "user_media",
+    "instagram_basic",
+    "instagram_content_publish",
+    "pages_show_list",
+    "pages_read_engagement",
 ]
 
 
@@ -96,6 +99,11 @@ class InstagramProvider(BaseProvider):
 
         client_id = str(ig_cfg.get("client_id") or "").strip() or os.getenv("INSTAGRAM_CLIENT_ID", "").strip()
         client_secret = str(ig_cfg.get("client_secret") or "").strip() or os.getenv("INSTAGRAM_CLIENT_SECRET", "").strip()
+        config_id = str(ig_cfg.get("config_id") or "").strip() or os.getenv("INSTAGRAM_CONFIG_ID", "").strip()
+
+        extra_params: dict[str, str] = {}
+        if config_id:
+            extra_params["config_id"] = config_id
 
         return OAuthClientConfig(
             provider_id="instagram",
@@ -104,6 +112,7 @@ class InstagramProvider(BaseProvider):
             client_id=client_id,
             client_secret=client_secret,
             use_pkce=False,
+            extra_auth_params=extra_params,
         )
 
     async def test_connection(
@@ -116,6 +125,32 @@ class InstagramProvider(BaseProvider):
             return False, "Access token missing", {}
 
         async with httpx.AsyncClient(transport=self._http_transport, timeout=10.0) as client:
+            # 1. Try Facebook Graph API (Unified Login / Business Login)
+            fb_resp = await client.get(
+                f"{FACEBOOK_GRAPH_BASE}/me/accounts",
+                params={
+                    "fields": "id,name,instagram_business_account{id,username,media_count}",
+                    "access_token": access_token,
+                },
+            )
+            if fb_resp.status_code == 200:
+                pages = fb_resp.json().get("data", [])
+                for page in pages:
+                    ig_biz = page.get("instagram_business_account")
+                    if isinstance(ig_biz, dict) and ig_biz.get("id"):
+                        username = ig_biz.get("username") or page.get("name") or "instagram_business"
+                        return (
+                            True,
+                            f"Instagram подключен (@{username})",
+                            {
+                                "username": username,
+                                "ig_user_id": ig_biz["id"],
+                                "page_id": page.get("id"),
+                                "account_type": "BUSINESS",
+                            },
+                        )
+
+            # 2. Fallback to Instagram Graph API /me (direct IG token or test mock)
             resp = await client.get(
                 f"{INSTAGRAM_GRAPH_BASE}/me",
                 params={"fields": "id,username,account_type", "access_token": access_token},
@@ -123,7 +158,23 @@ class InstagramProvider(BaseProvider):
             if resp.status_code == 200:
                 data = resp.json()
                 username = data.get("username", "")
-                return True, f"Instagram подключен (@{username})", {"username": username, "account_type": data.get("account_type")}
+                if username:
+                    return True, f"Instagram подключен (@{username})", {"username": username, "account_type": data.get("account_type")}
+
+            # 3. Fallback to Facebook /me if user authorized without a linked Page yet
+            me_resp = await client.get(
+                f"{FACEBOOK_GRAPH_BASE}/me",
+                params={"fields": "id,name", "access_token": access_token},
+            )
+            if me_resp.status_code == 200:
+                me_data = me_resp.json()
+                name = me_data.get("name") or me_data.get("id") or "meta_user"
+                return (
+                    True,
+                    f"Meta / Instagram подключен ({name}). Если аккаунт Instagram еще не связан со Страницей Facebook, привяжите его в настройках Instagram.",
+                    {"username": name, "fb_user_id": me_data.get("id"), "account_type": "META"},
+                )
+
             return False, f"Ошибка Instagram API (HTTP {resp.status_code}): {resp.text[:150]}", {}
 
     async def execute_action(
@@ -134,11 +185,15 @@ class InstagramProvider(BaseProvider):
         credentials: dict[str, Any],
     ) -> Any:
         access_token = credentials.get("access_token", "")
+        ig_user_id = (account.metadata or {}).get("ig_user_id")
+        base_node = f"{FACEBOOK_GRAPH_BASE}/{ig_user_id}" if ig_user_id else f"{INSTAGRAM_GRAPH_BASE}/me"
+
         async with httpx.AsyncClient(transport=self._http_transport, timeout=20.0) as client:
             if action_id == "instagram_get_user_profile":
+                fields = "id,username,media_count" if ig_user_id else "id,username,account_type,media_count"
                 resp = await client.get(
-                    f"{INSTAGRAM_GRAPH_BASE}/me",
-                    params={"fields": "id,username,account_type,media_count", "access_token": access_token},
+                    base_node,
+                    params={"fields": fields, "access_token": access_token},
                 )
                 if resp.status_code != 200:
                     raise RuntimeError(f"Ошибка получения профиля Instagram: {resp.text}")
@@ -147,7 +202,7 @@ class InstagramProvider(BaseProvider):
             if action_id == "instagram_get_media":
                 limit = int(args.get("limit", 10))
                 resp = await client.get(
-                    f"{INSTAGRAM_GRAPH_BASE}/me/media",
+                    f"{base_node}/media",
                     params={
                         "fields": "id,caption,media_type,media_url,permalink,timestamp",
                         "limit": limit,
@@ -167,7 +222,7 @@ class InstagramProvider(BaseProvider):
 
                 # Step 1: Create media container
                 c_resp = await client.post(
-                    f"{INSTAGRAM_GRAPH_BASE}/me/media",
+                    f"{base_node}/media",
                     params={
                         "image_url": img_url,
                         "caption": caption,
@@ -180,7 +235,7 @@ class InstagramProvider(BaseProvider):
 
                 # Step 2: Publish media container
                 p_resp = await client.post(
-                    f"{INSTAGRAM_GRAPH_BASE}/me/media_publish",
+                    f"{base_node}/media_publish",
                     params={
                         "creation_id": container_id,
                         "access_token": access_token,

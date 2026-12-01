@@ -228,9 +228,14 @@ class IntegrationService:
         if bot_username and not str(bot_username).startswith("@"):
             bot_username = f"@{bot_username}"
 
+        ig_username = metadata.get("username")
+        if ig_username and not str(ig_username).startswith("@") and " " not in str(ig_username):
+            ig_username = f"@{ig_username}"
+
         account_identifier = (
             metadata.get("email")
             or bot_username
+            or ig_username
             or metadata.get("user")
             or metadata.get("team")
             or metadata.get("channel_title")
