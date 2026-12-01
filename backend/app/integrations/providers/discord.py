@@ -118,8 +118,11 @@ class DiscordProvider(BaseProvider):
             token = os.getenv("DISCORD_BOT_TOKEN", "").strip()
         if token.startswith("Bot ") or token.startswith("Bearer "):
             return {"Authorization": token}
-        # If looks like a bot token (contains dots and is longer than 50 chars), prefix with Bot
-        if "." in token and len(token) > 50:
+        # OAuth2 tokens have token_type == "Bearer" (even if they contain dots)
+        if str(credentials.get("token_type") or "").lower() == "bearer":
+            return {"Authorization": f"Bearer {token}"}
+        # If looks like a bot token (contains 2 dots and is longer than 50 chars), prefix with Bot
+        if token.count(".") == 2 and len(token) > 50:
             return {"Authorization": f"Bot {token}"}
         return {"Authorization": f"Bearer {token}"}
 
