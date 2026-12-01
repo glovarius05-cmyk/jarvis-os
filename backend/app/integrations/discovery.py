@@ -132,15 +132,22 @@ class IntegrationDiscovery:
         tools.append(
             ToolDefinition(
                 name="integration_search_tools",
-                description="Найти доступные инструменты интеграций (Gmail, Calendar, Drive, Slack) по описанию задачи директора или ключевым словам.",
+                description=(
+                    "Найти доступные инструменты интеграций Jarvis Integration Engine "
+                    "(Twitter/X, Instagram, YouTube, Threads, LinkedIn, Facebook, Telegram, WhatsApp, Discord, "
+                    "Zoom, Notion, Slack, Gmail, Calendar, Drive, Sheets и др.) по описанию задачи."
+                ),
                 required_perm=PermLevel.READONLY,
                 connection_perm=PermLevel.FULL,
                 handler=_search_handler,
                 schema={
                     "type": "object",
                     "properties": {
-                        "query": {"type": "string", "description": "Описание задачи или действия (например: 'найти письмо от клиента', 'встречи на завтра', 'сообщение в slack')"},
-                        "category": {"type": "string", "description": "Категория сервиса: 'email', 'calendar', 'comms', 'storage'"},
+                        "query": {
+                            "type": "string",
+                            "description": "Описание задачи или название сервиса (например: 'опубликовать твит twitter', 'instagram', 'youtube', 'telegram', 'найти письмо')",
+                        },
+                        "category": {"type": "string", "description": "Категория сервиса: 'social', 'email', 'calendar', 'comms', 'storage', 'crm'"},
                     },
                     "required": ["query"],
                 },
@@ -171,14 +178,20 @@ class IntegrationDiscovery:
         tools.append(
             ToolDefinition(
                 name="integration_execute_tool",
-                description="Универсальный вызов найденного действия интеграции с проверкой прав и подтверждением чувствительных операций.",
+                description=(
+                    "Универсальный вызов любого действия Jarvis Integration Engine "
+                    "(публикация в Twitter/X, Instagram, Threads, LinkedIn, Facebook, отправка в Telegram/WhatsApp, YouTube, Gmail, Calendar и др.)."
+                ),
                 required_perm=PermLevel.SAFE,
                 connection_perm=PermLevel.FULL,
                 handler=_execute_handler,
                 schema={
                     "type": "object",
                     "properties": {
-                        "action_id": {"type": "string", "description": "Идентификатор действия (например: 'gmail_search_messages', 'calendar_create_event')"},
+                        "action_id": {
+                            "type": "string",
+                            "description": "Точный ID действия (например: 'twitter_post_tweet', 'instagram_publish_photo', 'threads_post_thread', 'linkedin_create_post', 'telegram_send_message', 'gmail_search_messages')",
+                        },
                         "arguments": {"type": "object", "description": "Параметры для вызова выбранного действия"},
                         "account_id": {"type": "string", "description": "ID конкретного аккаунта при наличии нескольких подключений (необязательно)"},
                     },
