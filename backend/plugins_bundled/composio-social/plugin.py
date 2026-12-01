@@ -697,6 +697,11 @@ async def _get_connected_apps(
 
 
 def register(ctx) -> None:
+    if not _get_api_key(ctx):
+        # Composio is disabled/not configured; do not expose composio_* tools to the LLM
+        # so it cleanly uses the self-hosted Jarvis Integration Engine instead.
+        return
+
     async def composio_status(_args: dict, _brain: str) -> str:
         api_key = _get_api_key(ctx)
         if not api_key:
