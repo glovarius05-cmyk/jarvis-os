@@ -72,6 +72,8 @@ def create_app(container: AppContainer | None = None, *, enable_scheduler: bool 
         watcher_task = asyncio.create_task(ctr.watcher.start()) if enable_scheduler else None
         if enable_scheduler and ctr.telegram.is_enabled():
             ctr.telegram.start()
+        if enable_scheduler:
+            ctr.integrations.triggers.start()
         try:
             yield
         finally:
@@ -80,6 +82,8 @@ def create_app(container: AppContainer | None = None, *, enable_scheduler: bool 
             if sched_task is not None:
                 sched_task.cancel()
                 await asyncio.gather(sched_task, return_exceptions=True)
+            if enable_scheduler:
+                ctr.integrations.triggers.stop()
             await ctr.telegram.stop()
             await ctr.chat_runtime.shutdown()
 

@@ -46,10 +46,24 @@ def test_composio_secret_encryption_and_masking(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_composio_social_plugin_tools_and_permissions(tmp_path: Path) -> None:
     code_dir = Path(__file__).resolve().parent.parent
+    state_dir = tmp_path / "state"
+    brains_dir = tmp_path / "brains"
+
+    # 1. When Composio key is not configured, composio_* tools are hidden
+    ctr_unconfigured = AppContainer.build(
+        code_dir=code_dir,
+        state_dir=state_dir,
+        brains_dir=brains_dir,
+    )
+    unconfigured_tools = await ctr_unconfigured.hub.list_tools_info(brain="Brain Default", run_mode="full")
+    assert "composio_status" not in {t["name"] for t in unconfigured_tools}
+
+    # 2. When Composio key is configured, composio_* tools are registered
+    ctr_unconfigured.settings.update({"composio_api_key": "ak_test_composio_123"})
     ctr = AppContainer.build(
         code_dir=code_dir,
-        state_dir=tmp_path / "state",
-        brains_dir=tmp_path / "brains",
+        state_dir=state_dir,
+        brains_dir=brains_dir,
     )
     hub = ctr.hub
 
@@ -79,17 +93,17 @@ async def test_composio_social_plugin_tools_and_permissions(tmp_path: Path) -> N
     assert tool_map["composio_search"]["required_perm"] == "readonly"
     assert tool_map["composio_action"]["required_perm"] == "safe"
 
-    # Status check with no key configured
+    # Status check with key configured
     status_out = await hub.call_tool(name="composio_status", args={}, brain="Brain Default", run_mode="suggest")
-    assert "NOT configured" in status_out
+    assert "Ключ Composio активен" in status_out
 
     # Connect tool requires safe mode, blocked in suggest (readonly)
     connect_denied = await hub.call_tool(name="composio_connect", args={"app": "twitter"}, brain="Brain Default", run_mode="suggest")
     assert "Permission denied by MCP Hub" in connect_denied
 
-    # In safe mode, connect tool runs (returns missing key error if unconfigured)
+    # In safe mode, connect tool runs and returns auth link
     connect_out = await hub.call_tool(name="composio_connect", args={"app": "twitter"}, brain="Brain Default", run_mode="auto")
-    assert "ERROR: Composio API key is not configured" in connect_out
+    assert "https://dashboard.composio.dev/" in connect_out
 
     # Post tool requires FULL mode: strictly denied in suggest and auto
     post_denied_suggest = await hub.call_tool(
