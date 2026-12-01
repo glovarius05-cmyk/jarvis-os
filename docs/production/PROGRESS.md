@@ -1,7 +1,7 @@
 # Jarvis OS — Production Progress Log
 
 ## Текущий этап
-- **Stage:** ЭТАП 2 (PR-05: Unified Security Gateway L0-L5 — `P1-01`) -> ЭТАП 12 (`P1-03` AI Budget Controller)
+- **Stage:** ЭТАП 12 (PR-08: AI Budget Controller — `P1-03`) -> ЭТАП 4 (`P2-01` Embedding Provider Interface)
 - **Baseline Commit:** `ea42e2f`
 
 ## Журнал выполненных работ
@@ -25,3 +25,6 @@
 - **Выполнен PR-05 (ЭТАП 2: Unified Security Gateway L0-L5, `P1-01`):**
   - Добавлен `SecurityLevel` (`L0_OBSERVE`..`L5_ADMINISTRATOR`) с адаптером к `PermLevel` и проверкой `requires_approval()` в `backend/app/hub/permissions.py`.
   - Добавлен тест `tests/test_security_levels.py` (1/1 passed).
+- **Выполнен PR-08 (ЭТАП 12: AI Budget Controller, `P1-03`):**
+  - Расширен `UsageStore` (`backend/app/runtime/usage.py`): `set_budget_limits()`, `get_budget_limits()`, `get_spend()`, `check_budget()`.
+  - Добавлен тест `tests/test_budget_controller.py` (1/1 passed).

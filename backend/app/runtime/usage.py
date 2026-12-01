@@ -62,6 +62,16 @@ class UsageStore:
                 """
             )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_day ON usage_events(day DESC)")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS budget_limits (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    daily_limit_usd REAL,
+                    monthly_limit_usd REAL,
+                    updated_at REAL NOT NULL DEFAULT 0
+                )
+                """
+            )
 
     def record(
         self,
@@ -147,3 +157,79 @@ class UsageStore:
             "by_category": by_category,
             "by_provider": by_provider,
         }
+
+    def set_budget_limits(
+        self,
+        *,
+        daily_limit_usd: float | None = None,
+        monthly_limit_usd: float | None = None,
+    ) -> dict[str, float | None]:
+        """Persist daily and/or monthly AI spend limits in USD (None disables a limit)."""
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO budget_limits(id, daily_limit_usd, monthly_limit_usd, updated_at)
+                VALUES (1, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    daily_limit_usd = excluded.daily_limit_usd,
+                    monthly_limit_usd = excluded.monthly_limit_usd,
+                    updated_at = excluded.updated_at
+                """,
+                (daily_limit_usd, monthly_limit_usd, now),
+            )
+        return self.get_budget_limits()
+
+    def get_budget_limits(self) -> dict[str, float | None]:
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT daily_limit_usd, monthly_limit_usd FROM budget_limits WHERE id = 1").fetchone()
+        if row is None:
+            return {"daily_limit_usd": None, "monthly_limit_usd": None}
+        return {
+            "daily_limit_usd": row["daily_limit_usd"],
+            "monthly_limit_usd": row["monthly_limit_usd"],
+        }
+
+    def get_spend(self, brain: str | None = None) -> dict[str, float]:
+        now = time.time()
+        today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+        month_prefix = datetime.fromtimestamp(now).strftime("%Y-%m-")
+        with self._lock, self._connect() as conn:
+            if brain:
+                d_row = conn.execute(
+                    "SELECT COALESCE(SUM(cost_usd), 0.0) AS c FROM usage_events WHERE day = ? AND brain = ?",
+                    (today, brain),
+                ).fetchone()
+                m_row = conn.execute(
+                    "SELECT COALESCE(SUM(cost_usd), 0.0) AS c FROM usage_events WHERE day LIKE ? AND brain = ?",
+                    (f"{month_prefix}%", brain),
+                ).fetchone()
+            else:
+                d_row = conn.execute(
+                    "SELECT COALESCE(SUM(cost_usd), 0.0) AS c FROM usage_events WHERE day = ?",
+                    (today,),
+                ).fetchone()
+                m_row = conn.execute(
+                    "SELECT COALESCE(SUM(cost_usd), 0.0) AS c FROM usage_events WHERE day LIKE ?",
+                    (f"{month_prefix}%",),
+                ).fetchone()
+        return {
+            "daily_usd": round(float(d_row["c"] if d_row else 0.0), 6),
+            "monthly_usd": round(float(m_row["c"] if m_row else 0.0), 6),
+        }
+
+    def check_budget(self, estimated_cost_usd: float = 0.0, brain: str | None = None) -> tuple[bool, str]:
+        """Return (allowed, reason) against configured daily and monthly USD limits."""
+        limits = self.get_budget_limits()
+        daily_lim = limits.get("daily_limit_usd")
+        monthly_lim = limits.get("monthly_limit_usd")
+        if daily_lim is None and monthly_lim is None:
+            return True, "ok"
+
+        spend = self.get_spend(brain=brain)
+        est = max(0.0, float(estimated_cost_usd or 0.0))
+        if daily_lim is not None and (spend["daily_usd"] + est) > float(daily_lim):
+            return False, f"Daily AI budget limit exceeded (${spend['daily_usd']:.4f} + ${est:.4f} > ${float(daily_lim):.4f})"
+        if monthly_lim is not None and (spend["monthly_usd"] + est) > float(monthly_lim):
+            return False, f"Monthly AI budget limit exceeded (${spend['monthly_usd']:.4f} + ${est:.4f} > ${float(monthly_lim):.4f})"
+        return True, "ok"
