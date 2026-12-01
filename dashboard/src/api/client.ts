@@ -990,13 +990,20 @@ export const api = {
   getProviderConfig: (provider_id: string) =>
     requestJson<{
       provider_id: string;
+      auth_type?: string;
       group: string;
       client_id: string;
       has_secret: boolean;
+      has_existing_token?: boolean;
       is_ready: boolean;
     }>(`/api/integrations/config/${encodeURIComponent(provider_id)}`),
   saveProviderConfig: (provider_id: string, payload: { client_id: string; client_secret?: string }) =>
     requestJson<{ ok: boolean; message: string }>(`/api/integrations/config/${encodeURIComponent(provider_id)}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  connectIntegrationApiKey: (payload: { provider_id: string; api_key: string; account_name?: string; extra?: Record<string, unknown> }) =>
+    requestJson<{ ok: boolean; message: string; account: IntegrationAccount }>("/api/integrations/accounts/connect-key", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

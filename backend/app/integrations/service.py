@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 import uuid
 from pathlib import Path
@@ -222,11 +223,17 @@ class IntegrationService:
         if not ok:
             raise RuntimeError(f"Сбой проверки подключения после авторизации: {msg}")
 
-        # Resolve verified user identifier (email, user id, or team name)
+        # Resolve verified user identifier (email, user id, bot username, or team name)
+        bot_username = metadata.get("bot_username")
+        if bot_username and not str(bot_username).startswith("@"):
+            bot_username = f"@{bot_username}"
+
         account_identifier = (
             metadata.get("email")
+            or bot_username
             or metadata.get("user")
             or metadata.get("team")
+            or metadata.get("channel_title")
             or f"{provider_id}_user"
         )
 
@@ -266,6 +273,101 @@ class IntegrationService:
         return {
             "ok": True,
             "message": f"Аккаунт {account_identifier} ({provider.meta.name}) успешно подключен!",
+            "account": final_acc.to_public_dict(),
+        }
+
+    async def connect_api_key(
+        self,
+        provider_id: str,
+        *,
+        api_key: str = "",
+        account_name: str = "",
+        extra: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Connect an API-key / Bot-token based integration provider and verify it."""
+        provider = self.registry.get_provider(provider_id)
+        if not provider:
+            raise ValueError(f"Provider '{provider_id}' is not registered.")
+
+        token = api_key.strip()
+        if not token and provider_id == "telegram":
+            current_settings = self._settings.load() if self._settings else {}
+            token = str(current_settings.get("telegram_bot_token") or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+
+        if not token:
+            raise ValueError(f"Укажите API-ключ или токен для {provider.meta.name}.")
+
+        now = time.time()
+        temp_account_id = f"acc_{provider_id}_{uuid.uuid4().hex[:8]}"
+        creds: dict[str, Any] = {
+            "access_token": token,
+            "api_key": token,
+            **(extra or {}),
+        }
+        temp_acc = ConnectedAccount(
+            id=temp_account_id,
+            provider_id=provider_id,
+            account_identifier="pending_verification",
+            account_name=account_name.strip(),
+            status=AccountStatus.PENDING,
+            scopes=[],
+            created_at=now,
+            updated_at=now,
+        )
+
+        ok, msg, metadata = await provider.test_connection(temp_acc, creds)
+        if not ok:
+            raise ValueError(f"Проверка токена не пройдена: {msg}")
+
+        bot_username = metadata.get("bot_username")
+        if bot_username and not str(bot_username).startswith("@"):
+            bot_username = f"@{bot_username}"
+
+        account_identifier = (
+            metadata.get("email")
+            or bot_username
+            or metadata.get("user")
+            or metadata.get("team")
+            or metadata.get("channel_title")
+            or account_name.strip()
+            or f"{provider_id}_account"
+        )
+
+        existing_accounts = self.storage.list_accounts(provider_id=provider_id)
+        target_account = None
+        for ea in existing_accounts:
+            if ea.account_identifier.lower() == account_identifier.lower():
+                target_account = ea
+                break
+
+        final_id = target_account.id if target_account else temp_account_id
+        final_acc = ConnectedAccount(
+            id=final_id,
+            provider_id=provider_id,
+            account_identifier=account_identifier,
+            account_name=account_name.strip() or (target_account.account_name if target_account else ""),
+            status=AccountStatus.CONNECTED,
+            scopes=[],
+            created_at=target_account.created_at if target_account else now,
+            updated_at=now,
+            last_verified_at=now,
+            error_message="",
+            metadata=metadata,
+        )
+
+        self.storage.save_account(final_acc)
+        self.storage.save_credentials(
+            final_id,
+            access_token=token,
+            refresh_token="",
+            token_type="Bearer",
+            expires_at=0.0,
+            raw_data=extra or {},
+        )
+
+        return {
+            "ok": True,
+            "message": msg or f"Аккаунт {account_identifier} ({provider.meta.name}) успешно подключен!",
             "account": final_acc.to_public_dict(),
         }
 

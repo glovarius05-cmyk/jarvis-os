@@ -235,11 +235,14 @@ export function ConnectionsView() {
   const [providerConfig, setProviderConfig] = useState<{
     client_id: string;
     has_secret: boolean;
+    has_existing_token?: boolean;
     is_ready: boolean;
     group: string;
   } | null>(null);
   const [clientIdInput, setClientIdInput] = useState("");
   const [clientSecretInput, setClientSecretInput] = useState("");
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [apiKeyError, setApiKeyError] = useState<string | null>(null);
   const [savingKeys, setSavingKeys] = useState(false);
   const [keysSavedMsg, setKeysSavedMsg] = useState<string | null>(null);
   const [showKeysConfig, setShowKeysConfig] = useState(false);
@@ -424,10 +427,14 @@ export function ConnectionsView() {
       setProviderConfig(null);
       setClientIdInput("");
       setClientSecretInput("");
+      setApiKeyInput("");
+      setApiKeyError(null);
       setKeysSavedMsg(null);
       setShowKeysConfig(false);
       return;
     }
+    setApiKeyInput("");
+    setApiKeyError(null);
     void api.getProviderConfig(connectModalProvider.id)
       .then((cfg) => {
         setProviderConfig(cfg);
@@ -486,6 +493,28 @@ export function ConnectionsView() {
         text: err instanceof Error ? err.message : "Не удалось начать авторизацию OAuth",
       });
       setShowKeysConfig(true);
+    } finally {
+      setConnectingProviderId(null);
+    }
+  };
+
+  const handleConnectApiKey = async (provider: IntegrationProviderMeta, label = "") => {
+    setConnectingProviderId(provider.id);
+    setApiKeyError(null);
+    try {
+      const res = await api.connectIntegrationApiKey({
+        provider_id: provider.id,
+        api_key: apiKeyInput.trim(),
+        account_name: label.trim() || undefined,
+      });
+      setEngineMsg({
+        type: "success",
+        text: res.message || `Аккаунт ${provider.name} успешно подключен!`,
+      });
+      setConnectModalProvider(null);
+      await refreshEngine();
+    } catch (err) {
+      setApiKeyError(err instanceof Error ? err.message : "Не удалось подключить провайдер");
     } finally {
       setConnectingProviderId(null);
     }
@@ -1001,7 +1030,7 @@ export function ConnectionsView() {
                                   {prov.name}
                                   {prov.is_implemented ? (
                                     <span className="rounded bg-amber-500/15 px-1.5 py-0.2 text-[9px] font-semibold text-amber-300 border border-amber-500/30">
-                                      OAuth 2.0 PKCE
+                                      {prov.auth_type === "oauth2" ? "OAuth 2.0 PKCE" : "API Key / Token"}
                                     </span>
                                   ) : (
                                     <span className="rounded bg-zinc-800 px-1.5 py-0.2 text-[9px] text-zinc-500">
@@ -1070,14 +1099,28 @@ export function ConnectionsView() {
                                       >
                                         Тест
                                       </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => void handleInitiateConnect(prov, acc.account_name)}
-                                        className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300 hover:bg-amber-500/20 transition"
-                                        title="Обновить OAuth токены"
-                                      >
-                                        Re-auth
-                                      </button>
+                                      {prov.auth_type === "oauth2" ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleInitiateConnect(prov, acc.account_name)}
+                                          className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300 hover:bg-amber-500/20 transition"
+                                          title="Обновить OAuth токены"
+                                        >
+                                          Re-auth
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setConnectModalProvider(prov);
+                                            setAccountLabelInput(acc.account_name || "Основной аккаунт");
+                                          }}
+                                          className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300 hover:bg-amber-500/20 transition"
+                                          title="Обновить API-ключ / токен"
+                                        >
+                                          Токен
+                                        </button>
+                                      )}
                                       <button
                                         type="button"
                                         onClick={() => void handleDisconnectAccount(acc.id, acc.account_name)}
@@ -1107,7 +1150,15 @@ export function ConnectionsView() {
                               className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/25 transition disabled:opacity-50"
                             >
                               <Plus className="h-3.5 w-3.5" />
-                              <span>{provAccounts.length > 0 ? "Добавить еще один аккаунт" : "Подключить через OAuth 2.0"}</span>
+                              <span>
+                                {provAccounts.length > 0
+                                  ? "Добавить еще один аккаунт"
+                                  : prov.auth_type === "oauth2"
+                                  ? "Подключить через OAuth 2.0"
+                                  : prov.id === "telegram"
+                                  ? "Подключить Telegram-бота"
+                                  : "Подключить по API-ключу"}
+                              </span>
                             </button>
                           ) : (
                             <div className="text-center py-1 text-xs text-zinc-500 font-medium">
@@ -2150,6 +2201,7 @@ export function ConnectionsView() {
 
       {/* MODAL 1: Connect Account Modal */}
       {connectModalProvider && (() => {
+        const isOAuth = connectModalProvider.auth_type === "oauth2";
         const callbackUrl = `${window.location.origin}/api/integrations/oauth/callback/${connectModalProvider.id}`;
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/80 backdrop-blur-sm p-4">
@@ -2175,112 +2227,154 @@ export function ConnectionsView() {
                 </button>
               </div>
 
-              <p className="text-xs text-zinc-300 leading-relaxed">
-                Авторизация выполняется напрямую между Jarvis OS и серверами {connectModalProvider.name} по протоколу OAuth 2.0 PKCE без сторонних облачных посредников.
-              </p>
+              {isOAuth ? (
+                <>
+                  <p className="text-xs text-zinc-300 leading-relaxed">
+                    Авторизация выполняется напрямую между Jarvis OS и серверами {connectModalProvider.name} по протоколу OAuth 2.0 PKCE без сторонних облачных посредников.
+                  </p>
 
-              {/* OAuth Keys Status & Configuration */}
-              {providerConfig?.is_ready && !showKeysConfig ? (
-                <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
-                  <span className="flex items-center gap-1.5">
-                    <CheckCircle2 className="h-4 w-4" />
-                    OAuth Client ID настроен ({providerConfig.group})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowKeysConfig(true)}
-                    className="text-[11px] font-medium text-amber-400 hover:underline"
-                  >
-                    Изменить ключи
-                  </button>
-                </div>
-              ) : (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Key className="h-4 w-4 text-amber-400" />
-                      <span className="text-xs font-semibold text-amber-200">
-                        Настройка OAuth ключей ({connectModalProvider.name})
+                  {/* OAuth Keys Status & Configuration */}
+                  {providerConfig?.is_ready && !showKeysConfig ? (
+                    <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
+                      <span className="flex items-center gap-1.5">
+                        <CheckCircle2 className="h-4 w-4" />
+                        OAuth Client ID настроен ({providerConfig.group})
                       </span>
-                    </div>
-                    {providerConfig?.is_ready && (
                       <button
                         type="button"
-                        onClick={() => setShowKeysConfig(false)}
-                        className="text-[11px] text-zinc-400 hover:text-white"
+                        onClick={() => setShowKeysConfig(true)}
+                        className="text-[11px] font-medium text-amber-400 hover:underline"
                       >
-                        Скрыть
+                        Изменить ключи
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Key className="h-4 w-4 text-amber-400" />
+                          <span className="text-xs font-semibold text-amber-200">
+                            Настройка OAuth ключей ({connectModalProvider.name})
+                          </span>
+                        </div>
+                        {providerConfig?.is_ready && (
+                          <button
+                            type="button"
+                            onClick={() => setShowKeysConfig(false)}
+                            className="text-[11px] text-zinc-400 hover:text-white"
+                          >
+                            Скрыть
+                          </button>
+                        )}
+                      </div>
 
-                  {/* Callback redirect URI with copy button */}
-                  <div className="space-y-1">
-                    <label className="block text-[10px] text-zinc-400">
-                      Разрешенный URI перенаправления (Redirect URI):
+                      {/* Callback redirect URI with copy button */}
+                      <div className="space-y-1">
+                        <label className="block text-[10px] text-zinc-400">
+                          Разрешенный URI перенаправления (Redirect URI):
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <code className="flex-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-300 truncate">
+                            {callbackUrl}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(callbackUrl);
+                              setCopiedCallback(true);
+                              setTimeout(() => setCopiedCallback(false), 2000);
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-zinc-700 shrink-0"
+                            title="Скопировать Redirect URI"
+                          >
+                            {copiedCallback ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                            <span>{copiedCallback ? "Скопировано!" : "Копировать"}</span>
+                          </button>
+                        </div>
+                        <p className="text-[10px] text-zinc-500">
+                          Добавьте этот адрес в Google Cloud Console в раздел «Разрешенные URI перенаправления».
+                        </p>
+                      </div>
+
+                      {/* Client ID & Secret Inputs */}
+                      <div className="space-y-2 pt-1">
+                        <div>
+                          <label className="block text-[10px] text-zinc-300 mb-0.5">Client ID:</label>
+                          <input
+                            type="text"
+                            value={clientIdInput}
+                            onChange={(e) => setClientIdInput(e.target.value)}
+                            placeholder="например: 761526501158-...apps.googleusercontent.com"
+                            className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-zinc-300 mb-0.5">
+                            Client Secret {providerConfig?.has_secret ? "(сохранен, введите для обновления)" : ""}:
+                          </label>
+                          <input
+                            type="password"
+                            value={clientSecretInput}
+                            onChange={(e) => setClientSecretInput(e.target.value)}
+                            placeholder={providerConfig?.has_secret ? "••••••••••••••••" : "Введите Client Secret (GOCSPX-...)"}
+                            className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between pt-1">
+                          {keysSavedMsg ? (
+                            <span className="text-[11px] text-emerald-400 font-medium">{keysSavedMsg}</span>
+                          ) : <span />}
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveProviderKeys(connectModalProvider.id)}
+                            disabled={savingKeys || !clientIdInput.trim()}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/20 px-3 py-1 text-xs font-medium text-amber-300 hover:bg-amber-500/30 transition disabled:opacity-40"
+                          >
+                            <Key className="h-3 w-3" />
+                            <span>{savingKeys ? "Сохранение..." : "Сохранить ключи"}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-xs text-zinc-300 leading-relaxed">
+                    {connectModalProvider.id === "telegram"
+                      ? "Укажите токен Telegram-бота (его можно создать или скопировать у @BotFather в Telegram). Токен шифруется через Fernet AES и хранится локально на вашем сервере."
+                      : `Укажите API-ключ или токен доступа для ${connectModalProvider.name}. Ключ шифруется и хранится локально в Jarvis OS.`}
+                  </p>
+
+                  {connectModalProvider.id === "telegram" && providerConfig?.has_existing_token && (
+                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300 flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                      <span>В Jarvis OS уже сохранен токен бота (из вкладки «Telegram и Голос»). Можете оставить поле ниже пустым, чтобы подключить его автоматически, или ввести новый токен.</span>
+                    </div>
+                  )}
+
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 space-y-2">
+                    <label className="block text-xs font-medium text-zinc-300">
+                      {connectModalProvider.id === "telegram" ? "Telegram Bot Token:" : "API Key / Токен доступа:"}
                     </label>
-                    <div className="flex items-center gap-1.5">
-                      <code className="flex-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-300 truncate">
-                        {callbackUrl}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(callbackUrl);
-                          setCopiedCallback(true);
-                          setTimeout(() => setCopiedCallback(false), 2000);
-                        }}
-                        className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-zinc-700 shrink-0"
-                        title="Скопировать Redirect URI"
-                      >
-                        {copiedCallback ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                        <span>{copiedCallback ? "Скопировано!" : "Копировать"}</span>
-                      </button>
-                    </div>
-                    <p className="text-[10px] text-zinc-500">
-                      Добавьте этот адрес в Google Cloud Console в раздел «Разрешенные URI перенаправления».
-                    </p>
+                    <input
+                      type="password"
+                      value={apiKeyInput}
+                      onChange={(e) => setApiKeyInput(e.target.value)}
+                      placeholder={
+                        connectModalProvider.id === "telegram"
+                          ? (providerConfig?.has_existing_token ? "Оставьте пустым для использования сохраненного токена" : "например: 7123456789:AAH...")
+                          : "Введите API-ключ или Bearer токен..."
+                      }
+                      className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
+                    />
                   </div>
 
-                  {/* Client ID & Secret Inputs */}
-                  <div className="space-y-2 pt-1">
-                    <div>
-                      <label className="block text-[10px] text-zinc-300 mb-0.5">Client ID:</label>
-                      <input
-                        type="text"
-                        value={clientIdInput}
-                        onChange={(e) => setClientIdInput(e.target.value)}
-                        placeholder="например: 761526501158-...apps.googleusercontent.com"
-                        className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
-                      />
+                  {apiKeyError && (
+                    <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                      {apiKeyError}
                     </div>
-                    <div>
-                      <label className="block text-[10px] text-zinc-300 mb-0.5">
-                        Client Secret {providerConfig?.has_secret ? "(сохранен, введите для обновления)" : ""}:
-                      </label>
-                      <input
-                        type="password"
-                        value={clientSecretInput}
-                        onChange={(e) => setClientSecretInput(e.target.value)}
-                        placeholder={providerConfig?.has_secret ? "••••••••••••••••" : "Введите Client Secret (GOCSPX-...)"}
-                        className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between pt-1">
-                      {keysSavedMsg ? (
-                        <span className="text-[11px] text-emerald-400 font-medium">{keysSavedMsg}</span>
-                      ) : <span />}
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveProviderKeys(connectModalProvider.id)}
-                        disabled={savingKeys || !clientIdInput.trim()}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/20 px-3 py-1 text-xs font-medium text-amber-300 hover:bg-amber-500/30 transition disabled:opacity-40"
-                      >
-                        <Key className="h-3 w-3" />
-                        <span>{savingKeys ? "Сохранение..." : "Сохранить ключи"}</span>
-                      </button>
-                    </div>
-                  </div>
+                  )}
                 </div>
               )}
 
@@ -2308,15 +2402,30 @@ export function ConnectionsView() {
                 >
                   Отмена
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void handleInitiateConnect(connectModalProvider, accountLabelInput)}
-                  disabled={connectingProviderId === connectModalProvider.id || (!providerConfig?.is_ready && !clientIdInput.trim())}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition disabled:opacity-50"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  <span>{connectingProviderId === connectModalProvider.id ? "Открытие..." : "Перейти к авторизации OAuth"}</span>
-                </button>
+                {isOAuth ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleInitiateConnect(connectModalProvider, accountLabelInput)}
+                    disabled={connectingProviderId === connectModalProvider.id || (!providerConfig?.is_ready && !clientIdInput.trim())}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition disabled:opacity-50"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>{connectingProviderId === connectModalProvider.id ? "Открытие..." : "Перейти к авторизации OAuth"}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleConnectApiKey(connectModalProvider, accountLabelInput)}
+                    disabled={
+                      connectingProviderId === connectModalProvider.id ||
+                      (!apiKeyInput.trim() && !(connectModalProvider.id === "telegram" && providerConfig?.has_existing_token))
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>{connectingProviderId === connectModalProvider.id ? "Проверка..." : "Проверить и подключить"}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

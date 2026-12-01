@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -24,6 +25,13 @@ class ConnectAccountPayload(BaseModel):
 class SaveProviderConfigPayload(BaseModel):
     client_id: str = Field(default="", max_length=500)
     client_secret: str = Field(default="", max_length=500)
+
+
+class ConnectApiKeyPayload(BaseModel):
+    provider_id: str = Field(..., min_length=1)
+    api_key: str = Field(default="", max_length=2000)
+    account_name: str = ""
+    extra: dict[str, Any] = Field(default_factory=dict)
 
 
 class SearchToolsPayload(BaseModel):
@@ -80,12 +88,19 @@ def get_provider_config(
 
     is_google = provider_id in ("gmail", "google_calendar", "google_drive", "google_sheets", "youtube")
     oauth_cfg = provider.get_oauth_config(settings)
+    has_existing_token = False
+    if provider_id == "telegram":
+        has_existing_token = bool(
+            str(settings.get("telegram_bot_token") or os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+        )
     return {
         "provider_id": provider_id,
+        "auth_type": provider.meta.auth_type.value,
         "group": "google" if is_google else provider_id,
         "client_id": oauth_cfg.client_id,
         "has_secret": bool(oauth_cfg.client_secret),
-        "is_ready": bool(oauth_cfg.client_id),
+        "has_existing_token": has_existing_token,
+        "is_ready": bool(oauth_cfg.client_id) if provider.meta.auth_type.value == "oauth2" else True,
     }
 
 
@@ -128,6 +143,23 @@ def save_provider_config(
 
     container.settings.update(updates)
     return {"ok": True, "message": f"Ключи для {provider_id} успешно сохранены в зашифрованном хранилище Jarvis OS."}
+
+
+@router.post("/accounts/connect-key")
+async def connect_api_key_account(
+    payload: ConnectApiKeyPayload,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Connect an API-key / Bot-token provider directly without OAuth."""
+    try:
+        return await container.integrations.connect_api_key(
+            provider_id=payload.provider_id,
+            api_key=payload.api_key,
+            account_name=payload.account_name,
+            extra=payload.extra or None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/accounts/connect")
