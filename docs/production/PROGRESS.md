@@ -1,7 +1,7 @@
 # Jarvis OS — Production Progress Log
 
 ## Текущий этап
-- **Stage:** ЭТАП 0 (Технический аудит) -> ЭТАП 1 (Стабилизация ядра: Lifecycle & TriggerEngine)
+- **Stage:** ЭТАП 1 (Стабилизация ядра: PR-03 Core Reliability & Health Monitoring) -> ЭТАП 2 / ЭТАП 5 (`P1-01` Unified Security Gateway / `P1-02` Durable Job Queue)
 - **Baseline Commit:** `ea42e2f`
 
 ## Журнал выполненных работ
@@ -15,3 +15,7 @@
 - **Закрыты P0-01 и P0-02:**
   - `tests/test_composio_social.py` обновлен для проверки обоих режимов (без ключа и с ключом Composio).
   - `TriggerEngine.start()` и `stop()` подключены к `lifespan` в `backend/app/main.py`.
+- **Выполнен PR-03 (ЭТАП 1: Core Reliability & Health Monitoring):**
+  - Добавлены `/health`, `/ready`, `/api/ready` и расширен `/api/system/status` в `backend/app/api/routes/health.py`.
+  - Реализован `ProviderCircuitBreaker` в `backend/app/engines/fallback.py`.
+  - Добавлены тесты `tests/test_core_reliability.py` (2/2 passed), полный набор: 173 passed.

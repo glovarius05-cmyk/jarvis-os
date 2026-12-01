@@ -30,6 +30,40 @@ def is_retryable_provider_error(message: str) -> bool:
     return bool(_TRANSIENT_ERR_RE.search(message or ""))
 
 
+class ProviderCircuitBreaker:
+    """Lightweight in-memory circuit breaker per LLM provider."""
+
+    def __init__(self, failure_threshold: int = 3, recovery_timeout_sec: float = 30.0) -> None:
+        self._failure_threshold = max(1, int(failure_threshold))
+        self._recovery_timeout_sec = max(1.0, float(recovery_timeout_sec))
+        self._failures: dict[str, int] = {}
+        self._opened_at: dict[str, float] = {}
+
+    def is_open(self, provider: str) -> bool:
+        opened = self._opened_at.get(provider)
+        if opened is None:
+            return False
+        if (time.monotonic() - opened) >= self._recovery_timeout_sec:
+            # Half-open: allow one probe attempt
+            self._opened_at.pop(provider, None)
+            self._failures[provider] = max(0, self._failure_threshold - 1)
+            return False
+        return True
+
+    def record_success(self, provider: str) -> None:
+        self._failures.pop(provider, None)
+        self._opened_at.pop(provider, None)
+
+    def record_failure(self, provider: str) -> None:
+        count = self._failures.get(provider, 0) + 1
+        self._failures[provider] = count
+        if count >= self._failure_threshold:
+            self._opened_at[provider] = time.monotonic()
+
+
+_DEFAULT_CIRCUIT_BREAKER = ProviderCircuitBreaker()
+
+
 class FallbackEngine:
     """Wraps a primary engine and automatically cascades through fallback providers on transient errors."""
 
@@ -44,6 +78,7 @@ class FallbackEngine:
         brain: str = "",
         run_mode: str = "full",
         telemetry: Any = None,
+        circuit_breaker: ProviderCircuitBreaker | None = None,
     ) -> None:
         self._primary_engine = primary_engine
         self._primary_provider = primary_provider
@@ -53,6 +88,7 @@ class FallbackEngine:
         self._brain = brain
         self._run_mode = run_mode
         self._telemetry = telemetry
+        self._circuit_breaker = circuit_breaker or _DEFAULT_CIRCUIT_BREAKER
 
     async def stream(self, req: EngineRequest) -> AsyncIterator[EngineEvent]:
         attempts: list[tuple[str, str, EngineProtocol | None]] = [
@@ -65,6 +101,10 @@ class FallbackEngine:
             is_fallback = idx > 0
             if req.cancel_event is not None and req.cancel_event.is_set():
                 return
+
+            if idx + 1 < len(attempts) and self._circuit_breaker.is_open(prov):
+                last_error = f"Circuit breaker open for provider '{prov}'"
+                continue
 
             try:
                 engine = prebuilt or self._router.build_engine(
@@ -114,6 +154,7 @@ class FallbackEngine:
                     if ev.type in {"text", "tool_call"}:
                         emitted_any = True
                     if ev.type == "final":
+                        self._circuit_breaker.record_success(prov)
                         usage = dict(ev.usage or {})
                         usage.setdefault("provider", prov)
                         usage.setdefault("model", mdl)
@@ -131,6 +172,7 @@ class FallbackEngine:
                     return
 
             if failed_before_emit:
+                self._circuit_breaker.record_failure(prov)
                 last_error = attempt_error
                 if self._telemetry is not None:
                     self._telemetry.record_span(
