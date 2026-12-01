@@ -1,7 +1,7 @@
 # Jarvis OS — Production Progress Log
 
 ## Текущий этап
-- **Stage:** ЭТАП 12 (PR-08: AI Budget Controller — `P1-03`) -> ЭТАП 4 (`P2-01` Embedding Provider Interface)
+- **Stage:** ЭТАП 4 (PR-09: Embedding Provider Interface — `P2-01`) -> ЭТАП 6 / ЭТАП 13 (Event Bus / Commercial Layer)
 - **Baseline Commit:** `ea42e2f`
 
 ## Журнал выполненных работ
@@ -28,3 +28,6 @@
 - **Выполнен PR-08 (ЭТАП 12: AI Budget Controller, `P1-03`):**
   - Расширен `UsageStore` (`backend/app/runtime/usage.py`): `set_budget_limits()`, `get_budget_limits()`, `get_spend()`, `check_budget()`.
   - Добавлен тест `tests/test_budget_controller.py` (1/1 passed).
+- **Выполнен PR-09 (ЭТАП 4: Embedding Provider Interface, `P2-01`):**
+  - Добавлен `EmbeddingProvider` Protocol в `backend/app/brain/hybrid_search.py`; `LocalDenseEmbeddingProvider` сохранен как lightweight fallback (`model_id="local-hash-384"`), `HybridIndexStore` поддерживает подключаемые embedder-провайдеры.
+  - Добавлен тест `tests/test_embedding_provider.py` (1/1 passed).

@@ -15,7 +15,7 @@ import sqlite3
 import struct
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
 
@@ -120,6 +120,18 @@ def chunk_markdown(content: str, path: str, max_chunk_chars: int = 1500) -> list
     return chunks
 
 
+@runtime_checkable
+class EmbeddingProvider(Protocol):
+    """Pluggable embedding provider contract for HybridSearchIndex (BGE-M3, E5, Qwen, or local fallback)."""
+
+    dim: int
+    model_id: str
+
+    def embed(self, text: str) -> np.ndarray: ...
+
+    def embed_batch(self, texts: list[str]) -> list[np.ndarray]: ...
+
+
 class LocalDenseEmbeddingProvider:
     """Fast, deterministic subword and n-gram hash projection into a normalized 384-d vector space.
 
@@ -127,8 +139,9 @@ class LocalDenseEmbeddingProvider:
     suffixes, Russian grammatical inflections, and English lemmas via character 3-4 grams + word tokens.
     """
 
-    def __init__(self, dim: int = EMBEDDING_DIM) -> None:
+    def __init__(self, dim: int = EMBEDDING_DIM, model_id: str = "local-hash-384") -> None:
         self.dim = dim
+        self.model_id = model_id
 
     def embed(self, text: str) -> np.ndarray:
         vec = np.zeros(self.dim, dtype=np.float32)
@@ -180,7 +193,7 @@ class HybridIndexStore:
     def __init__(
         self,
         db_path: Path,
-        embedder: LocalDenseEmbeddingProvider | None = None,
+        embedder: EmbeddingProvider | None = None,
     ) -> None:
         self.db_path = db_path
         self.embedder = embedder or LocalDenseEmbeddingProvider()

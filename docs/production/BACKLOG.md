@@ -7,4 +7,4 @@
 | P1-01 | P1 | Unified Security Gateway (L0-L5) и единый Approval Center | `backend/app/hub/permissions.py` | DONE |
 | P1-02 | P1 | Durable Job Queue (heartbeat, lease recovery, DLQ) | `backend/app/runtime/kanban.py` | DONE |
 | P1-03 | P1 | AI Budget Controller (тарифы, лимиты, блокировка при превышении) | `backend/app/runtime/usage.py` | DONE |
-| P2-01 | P2 | Embedding Provider Interface (BGE-M3 / E5 / Qwen) | `backend/app/memory/` | PLANNED |
+| P2-01 | P2 | Embedding Provider Interface (BGE-M3 / E5 / Qwen) | `backend/app/brain/hybrid_search.py` | DONE |
