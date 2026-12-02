@@ -186,7 +186,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
         } else if (msg.type === "audio" && msg.data) {
           pcmBufferRef.current.rate = msg.rate || 24000;
           pcmBufferRef.current.chunks.push(msg.data);
-          if (pcmBufferRef.current.chunks.length >= 24) {
+          if (pcmBufferRef.current.chunks.length >= 64) {
             flushLiveAudio();
           }
         } else if (msg.type === "turn_complete") {
@@ -279,12 +279,13 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
       const uri = recorder.uri;
       if (!uri) throw new Error("Аудио не записано");
       const transcript = await client.transcribeAudioFile(uri, "voice.m4a", "audio/mp4");
-      if (!transcript.trim()) {
+      const cleanTranscript = typeof transcript === "string" ? transcript.trim() : "";
+      if (!cleanTranscript) {
         appendLine("system", "Речь не распознана, попробуйте ещё раз");
         setTurnBusy(false);
         return;
       }
-      await runVoiceTurnText(transcript);
+      await runVoiceTurnText(cleanTranscript);
     } catch (e) {
       appendLine("system", `Ошибка STT: ${e instanceof Error ? e.message : String(e)}`);
       setTurnBusy(false);
