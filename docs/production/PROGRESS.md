@@ -50,3 +50,5 @@
   - В `dashboard/src/App.tsx` интегрированы `BrandMark`, переключатель темы `ThemeCycleButton` (`dark`/`light`/`system`) и семантические токены оболочки (`bg-j-background`, `bg-j-surface`, `border-j-border`, `text-j-text`).
 - **Выполнен GOLD PR-4 (Mobile Theme Foundation):**
   - Добавлен `MobileThemeProvider` (`mobile/src/theme/ThemeProvider.tsx`) с поддержкой `dark`/`light`/`system` на базе `GOLD_TOKENS` из `mobile/src/constants/theme.ts` без изменения `bundleIdentifier`/`package`.
+- **Выполнен GOLD PR-5 (Voice Identity):**
+  - Реализован компонент `JarvisCore` (`dashboard/src/components/JarvisCore.tsx`) с состояниями `idle`, `listening`, `thinking`, `speaking`, `completed`, `error`, поддержкой `prefers-reduced-motion` и явным управлением микрофоном/стопом.
