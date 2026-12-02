@@ -44,3 +44,5 @@
   - Реализован `ThemeProvider` (`dashboard/src/theme/ThemeProvider.tsx`) с режимами `dark`/`light`/`system` и сохранением в `localStorage`.
   - Добавлены `BrandMark` (`dashboard/src/components/BrandMark.tsx`) и `BrandLockup` (`dashboard/src/components/BrandLockup.tsx`) с SVG-ассетами в `dashboard/public/brand/`.
   - Синхронизированы токены `mobile/src/constants/theme.ts` с `docs/design/tokens.json` (`GOLD_TOKENS.dark` / `light`).
+- **Выполнен GOLD PR-2 (UI Kit):**
+  - Созданы базовые доступные UI-компоненты на семантических токенах в `dashboard/src/components/ui/`: `Button`, `Input`, `Textarea`, `Card`, `Panel`, `CardHeader`, `CardTitle`, `StatusBadge` (со статусами backend), `Dialog`.
