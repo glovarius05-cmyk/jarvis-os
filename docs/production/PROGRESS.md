@@ -46,3 +46,5 @@
   - Синхронизированы токены `mobile/src/constants/theme.ts` с `docs/design/tokens.json` (`GOLD_TOKENS.dark` / `light`).
 - **Выполнен GOLD PR-2 (UI Kit):**
   - Созданы базовые доступные UI-компоненты на семантических токенах в `dashboard/src/components/ui/`: `Button`, `Input`, `Textarea`, `Card`, `Panel`, `CardHeader`, `CardTitle`, `StatusBadge` (со статусами backend), `Dialog`.
+- **Выполнен GOLD PR-3 (Dashboard Shell):**
+  - В `dashboard/src/App.tsx` интегрированы `BrandMark`, переключатель темы `ThemeCycleButton` (`dark`/`light`/`system`) и семантические токены оболочки (`bg-j-background`, `bg-j-surface`, `border-j-border`, `text-j-text`).

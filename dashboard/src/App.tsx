@@ -5,6 +5,8 @@ import {
   ListChecks,
   Menu,
   MessageSquare,
+  Monitor,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
@@ -12,9 +14,12 @@ import {
   Radio,
   Search,
   Sparkles,
+  Sun,
   Terminal,
   X,
 } from "lucide-react";
+import { BrandMark } from "./components/BrandMark";
+import { useTheme } from "./theme/ThemeProvider";
 import { api, type BrainItem, type OnboardingStatus, type ProvidersResponse, type SystemStatus } from "./api/client";
 import { BrainsView } from "./components/BrainsView";
 import { ChannelsView } from "./components/ChannelsView";
@@ -129,20 +134,20 @@ export function App() {
   const activeBrain = status?.active_brain ?? "Brain Default";
 
   return (
-    <div className="flex h-[100dvh] flex-col md:flex-row overflow-hidden bg-zinc-950 text-zinc-100">
+    <div className="flex h-[100dvh] flex-col md:flex-row overflow-hidden bg-j-background text-j-text">
       {/* Mobile top bar */}
-      <header className="flex items-center justify-between border-b border-zinc-800/80 bg-zinc-900/80 px-3 py-2.5 backdrop-blur-md md:hidden">
+      <header className="flex items-center justify-between border-b border-j-border bg-j-surface/90 px-3 py-2.5 backdrop-blur-md md:hidden">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
             aria-label="Открыть меню"
-            className="rounded-lg border border-zinc-800 bg-zinc-950/70 p-1.5 text-zinc-300 hover:bg-zinc-800"
+            className="rounded-lg border border-j-border bg-j-background/70 p-1.5 text-j-secondary hover:bg-j-elevated"
           >
             <Menu className="h-5 w-5" />
           </button>
           <div className="flex items-center gap-2">
-            <Brain className="h-4 w-4 text-amber-400" />
+            <BrandMark size={32} decorative />
             <span className="text-sm font-semibold tracking-tight">{t("app.title")}</span>
           </div>
         </div>
@@ -167,15 +172,13 @@ export function App() {
       <aside
         className={`${
           mobileNavOpen ? "fixed inset-y-0 left-0 z-50 flex w-64 p-4" : "hidden"
-        } md:static md:z-auto md:flex shrink-0 flex-col border-r border-zinc-800/80 bg-zinc-900/95 md:bg-zinc-900/70 backdrop-blur-md transition-all duration-200 ${
+        } md:static md:z-auto md:flex shrink-0 flex-col border-r border-j-border bg-j-surface/95 md:bg-j-surface/80 backdrop-blur-md transition-all duration-200 ${
           sidebarCollapsed ? "md:w-16 md:p-2.5 md:items-center" : "md:w-60 md:p-4"
         }`}
       >
         <div className={`mb-4 flex items-center ${sidebarCollapsed ? "md:justify-center justify-between" : "justify-between gap-2"}`}>
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/15 text-amber-400 shadow-sm shadow-amber-500/10">
-              <Brain className="h-5 w-5" />
-            </div>
+            <BrandMark size={36} decorative />
             {(!sidebarCollapsed || mobileNavOpen) && (
               <div className="min-w-0">
                 <h1 className="truncate text-sm font-semibold tracking-tight">{t("app.title")}</h1>
@@ -274,23 +277,26 @@ export function App() {
         </nav>
 
         <div
-          className={`mt-4 flex items-center border-t border-zinc-800/80 pt-3 ${
+          className={`mt-4 flex items-center border-t border-j-border pt-3 ${
             sidebarCollapsed ? "flex-col gap-2" : "justify-between"
           }`}
         >
           <span
-            className="flex items-center gap-1.5 text-xs text-zinc-400"
+            className="flex items-center gap-1.5 text-xs text-j-secondary"
             title={status ? t("status.online") : t("status.offline")}
           >
-            <span className={`h-2 w-2 rounded-full ${status ? "bg-emerald-400" : "bg-rose-400"}`} />
+            <span className={`h-2 w-2 rounded-full ${status ? "bg-j-success" : "bg-j-danger"}`} />
             {!sidebarCollapsed && <span>{status ? t("status.online") : t("status.offline")}</span>}
           </span>
-          <button
-            onClick={() => setLang(lang === "ru" ? "en" : "ru")}
-            className="rounded border border-zinc-700 px-2 py-0.5 text-[11px] font-medium text-zinc-300 hover:border-zinc-500"
-          >
-            {lang.toUpperCase()}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <ThemeCycleButton />
+            <button
+              onClick={() => setLang(lang === "ru" ? "en" : "ru")}
+              className="rounded border border-j-border px-2 py-0.5 text-[11px] font-medium text-j-secondary hover:text-j-text cursor-pointer"
+            >
+              {lang.toUpperCase()}
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -373,5 +379,22 @@ export function App() {
         onClose={() => setCmdOpen(false)}
       />
     </div>
+  );
+}
+
+function ThemeCycleButton() {
+  const { mode, setMode } = useTheme();
+  const next = mode === "dark" ? "light" : mode === "light" ? "system" : "dark";
+  const Icon = mode === "dark" ? Moon : mode === "light" ? Sun : Monitor;
+  return (
+    <button
+      type="button"
+      onClick={() => setMode(next)}
+      title={`Theme: ${mode} (click to switch to ${next})`}
+      aria-label={`Theme: ${mode}`}
+      className="rounded border border-j-border p-1 text-j-secondary hover:text-j-text cursor-pointer"
+    >
+      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+    </button>
   );
 }
