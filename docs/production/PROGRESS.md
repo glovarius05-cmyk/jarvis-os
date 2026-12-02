@@ -1,7 +1,7 @@
 # Jarvis OS — Production Progress Log
 
 ## Текущий этап
-- **Stage:** ЭТАП 13 (PR-21: Commercial Entitlements) -> ЭТАП 15 / ЭТАП 16 (Production Infrastructure & CI/CD)
+- **Stage:** ЭТАП 16 (PR-22: CI/CD & Release Pipeline) -> Готов к финальному аудиту
 - **Baseline Commit:** `ea42e2f`
 
 ## Журнал выполненных работ
@@ -37,3 +37,5 @@
 - **Выполнен PR-21 (ЭТАП 13: Commercial Entitlements):**
   - Реализованы `Edition` (`community`..`enterprise`) и `EntitlementService` (`backend/app/commercial/entitlements.py`) с гарантией, что `security`, `audit_log` и `data_export` никогда не блокируются тарифом.
   - Добавлен тест `tests/test_commercial_entitlements.py` (1/1 passed).
+- **Выполнен PR-22 (ЭТАП 16: CI/CD & Release Pipeline):**
+  - Добавлен GitHub Actions workflow `.github/workflows/ci.yml` для автоматического прогона `pytest -q` и сборки `dashboard` (`npm run build`) на `push` и `pull_request` в `main`.
