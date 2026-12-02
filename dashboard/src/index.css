@@ -29,6 +29,12 @@
   --j-fast: 120ms;
   --j-normal: 220ms;
   --j-slow: 400ms;
+
+  /* Map Tailwind zinc/amber to GOLD Dark */
+  --color-amber-300: #F0CB8A;
+  --color-amber-400: #E8BD74;
+  --color-amber-500: #C69A50;
+  --color-amber-600: #A87F3A;
 }
 
 [data-theme="light"] {
@@ -49,6 +55,24 @@
   --j-warning: #92400E;
   --j-danger: #BE123C;
   --j-info: #0369A1;
+
+  /* Map Tailwind zinc/amber to GOLD Light for full light-mode readability */
+  --color-zinc-950: #F3EFE6;
+  --color-zinc-900: #FFFFFF;
+  --color-zinc-800: #E9E5DC;
+  --color-zinc-700: #AFA594;
+  --color-zinc-600: #8B8273;
+  --color-zinc-500: #6D685F;
+  --color-zinc-400: #52525B;
+  --color-zinc-300: #3F3F46;
+  --color-zinc-200: #27272A;
+  --color-zinc-100: #18181B;
+  --color-zinc-50: #09090B;
+  --color-amber-200: #6B4416;
+  --color-amber-300: #80551F;
+  --color-amber-400: #80551F;
+  --color-amber-500: #8C622B;
+  --color-amber-600: #734E1E;
 }
 
 @media (prefers-reduced-motion: reduce) {
