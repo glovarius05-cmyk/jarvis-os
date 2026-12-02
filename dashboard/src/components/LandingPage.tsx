@@ -1,4 +1,3 @@
-import React from "react";
 import { ArrowRight, BookOpen, Brain, ShieldCheck, Workflow } from "lucide-react";
 import { BrandLockup } from "./BrandLockup";
 import { Button, Card, CardTitle } from "./ui";
