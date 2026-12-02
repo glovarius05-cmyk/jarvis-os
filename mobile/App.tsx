@@ -249,11 +249,8 @@ export default function App() {
             style={styles.settingsBtn}
             accessibilityLabel={lang === "ru" ? "Настройки" : lang === "pl" ? "Ustawienia" : "Settings"}
           >
-            <Image source={require("./assets/splash-icon.png")} style={styles.logoImg} />
-            <Text style={styles.settingsBtnText}>
-              {lang === "ru" ? "Настройки" : lang === "pl" ? "Ustawienia" : "Settings"}
-            </Text>
-            <Ionicons name="chevron-down" size={14} color={COLORS.textSecondary} />
+            <Image source={require("./assets/icon.png")} style={styles.logoImg} />
+            <Ionicons name="settings-outline" size={16} color={COLORS.textSecondary} />
           </Pressable>
           <Text style={styles.topBrainText} numberOfLines={1}>
             {activeBrain}
