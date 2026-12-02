@@ -52,3 +52,5 @@
   - Добавлен `MobileThemeProvider` (`mobile/src/theme/ThemeProvider.tsx`) с поддержкой `dark`/`light`/`system` на базе `GOLD_TOKENS` из `mobile/src/constants/theme.ts` без изменения `bundleIdentifier`/`package`.
 - **Выполнен GOLD PR-5 (Voice Identity):**
   - Реализован компонент `JarvisCore` (`dashboard/src/components/JarvisCore.tsx`) с состояниями `idle`, `listening`, `thinking`, `speaking`, `completed`, `error`, поддержкой `prefers-reduced-motion` и явным управлением микрофоном/стопом.
+- **Выполнен GOLD PR-6 (Marketing Website):**
+  - Реализован публичный лендинг `LandingPage` (`dashboard/src/components/LandingPage.tsx`) со слоганом `Your intelligence. Your infrastructure. Your rules.`, 3 ключевыми возможностями, разделом Architecture & Privacy и обзором редакций `Community`..`Enterprise`.
