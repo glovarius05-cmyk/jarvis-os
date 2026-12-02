@@ -291,7 +291,7 @@ export function App() {
           <div className="flex items-center gap-1.5">
             <ThemeCycleButton />
             <button
-              onClick={() => setLang(lang === "ru" ? "en" : "ru")}
+              onClick={() => setLang(lang === "ru" ? "en" : lang === "en" ? "pl" : "ru")}
               className="rounded border border-j-border px-2 py-0.5 text-[11px] font-medium text-j-secondary hover:text-j-text cursor-pointer"
             >
               {lang.toUpperCase()}
