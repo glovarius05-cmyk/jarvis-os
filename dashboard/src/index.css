@@ -1,12 +1,95 @@
 @import "tailwindcss";
 
-:root {
+/* Jarvis OS GOLD v1.0 — semantic tokens */
+:root, [data-theme="dark"] {
   color-scheme: dark;
+  --j-background: #09090B;
+  --j-surface: #121214;
+  --j-card: #18181B;
+  --j-elevated: #27272A;
+  --j-text: #F3EFE6;
+  --j-secondary: #A1A1AA;
+  --j-muted: #8B8B94;
+  --j-border: #3F3F46;
+  --j-brand: #C69A50;
+  --j-accent: #E8BD74;
+  --j-on-brand: #09090B;
+  --j-focus: #E8BD74;
+  --j-success: #10B981;
+  --j-warning: #F59E0B;
+  --j-danger: #FB7185;
+  --j-info: #38BDF8;
+  --j-font: "Manrope", system-ui, sans-serif;
+  --j-mono: "JetBrains Mono", ui-monospace, monospace;
+  --j-radius-sm: 6px;
+  --j-radius-md: 10px;
+  --j-radius-lg: 16px;
+  --j-radius-xl: 24px;
+  --j-space: 4px;
+  --j-fast: 120ms;
+  --j-normal: 220ms;
+  --j-slow: 400ms;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --j-background: #F3EFE6;
+  --j-surface: #E9E5DC;
+  --j-card: #FFFFFF;
+  --j-elevated: #FCFAF5;
+  --j-text: #18181B;
+  --j-secondary: #52525B;
+  --j-muted: #6D685F;
+  --j-border: #AFA594;
+  --j-brand: #8C622B;
+  --j-accent: #80551F;
+  --j-on-brand: #FFFFFF;
+  --j-focus: #80551F;
+  --j-success: #047857;
+  --j-warning: #92400E;
+  --j-danger: #BE123C;
+  --j-info: #0369A1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --j-fast: 0ms;
+    --j-normal: 0ms;
+    --j-slow: 0ms;
+  }
+}
+
+@theme inline {
+  --color-j-background: var(--j-background);
+  --color-j-surface: var(--j-surface);
+  --color-j-card: var(--j-card);
+  --color-j-elevated: var(--j-elevated);
+  --color-j-text: var(--j-text);
+  --color-j-secondary: var(--j-secondary);
+  --color-j-muted: var(--j-muted);
+  --color-j-border: var(--j-border);
+  --color-j-brand: var(--j-brand);
+  --color-j-accent: var(--j-accent);
+  --color-j-on-brand: var(--j-on-brand);
+  --color-j-focus: var(--j-focus);
+  --color-j-success: var(--j-success);
+  --color-j-warning: var(--j-warning);
+  --color-j-danger: var(--j-danger);
+  --color-j-info: var(--j-info);
+  --font-sans: var(--j-font);
+  --font-mono: var(--j-mono);
 }
 
 body {
+  background-color: var(--j-background);
+  color: var(--j-text);
+  font-family: var(--j-font);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 ::-webkit-scrollbar {

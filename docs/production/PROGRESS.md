@@ -39,3 +39,8 @@
   - Добавлен тест `tests/test_commercial_entitlements.py` (1/1 passed).
 - **Выполнен PR-22 (ЭТАП 16: CI/CD & Release Pipeline):**
   - Добавлен GitHub Actions workflow `.github/workflows/ci.yml` для автоматического прогона `pytest -q` и сборки `dashboard` (`npm run build`) на `push` и `pull_request` в `main`.
+- **Выполнен GOLD PR-1 (Design Foundation):**
+  - Внедрены семантические токены GOLD v1.0 (`dark`/`light`, `prefers-reduced-motion`, `@theme inline`) в `dashboard/src/index.css`.
+  - Реализован `ThemeProvider` (`dashboard/src/theme/ThemeProvider.tsx`) с режимами `dark`/`light`/`system` и сохранением в `localStorage`.
+  - Добавлены `BrandMark` (`dashboard/src/components/BrandMark.tsx`) и `BrandLockup` (`dashboard/src/components/BrandLockup.tsx`) с SVG-ассетами в `dashboard/public/brand/`.
+  - Синхронизированы токены `mobile/src/constants/theme.ts` с `docs/design/tokens.json` (`GOLD_TOKENS.dark` / `light`).
