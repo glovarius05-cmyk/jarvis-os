@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, AppState, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { JarvisApiClient, JarvisApiError } from "./src/api/client";
 import { COLORS } from "./src/constants/theme";
@@ -28,6 +28,8 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   const [serverConfig, setServerConfig] = useState<ServerConfig | null>(null);
   const [showSetup, setShowSetup] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [lang, setLang] = useState<"ru" | "en" | "pl">("ru");
 
   const [tab, setTab] = useState<TabId>("chat");
   const [status, setStatus] = useState<SystemStatus | null>(null);
@@ -241,6 +243,85 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <StatusBar style="light" />
+        <View style={styles.topBar}>
+          <Pressable
+            onPress={() => setSettingsOpen(true)}
+            style={styles.settingsBtn}
+            accessibilityLabel={lang === "ru" ? "Настройки" : lang === "pl" ? "Ustawienia" : "Settings"}
+          >
+            <Image source={require("./assets/splash-icon.png")} style={styles.logoImg} />
+            <Text style={styles.settingsBtnText}>
+              {lang === "ru" ? "Настройки" : lang === "pl" ? "Ustawienia" : "Settings"}
+            </Text>
+            <Ionicons name="chevron-down" size={14} color={COLORS.textSecondary} />
+          </Pressable>
+          <Text style={styles.topBrainText} numberOfLines={1}>
+            {activeBrain}
+          </Text>
+        </View>
+
+        <Modal
+          visible={settingsOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setSettingsOpen(false)}
+        >
+          <Pressable style={styles.modalBackdrop} onPress={() => setSettingsOpen(false)}>
+            <Pressable style={styles.dropdownCard} onPress={(e) => e.stopPropagation()}>
+              <Text style={styles.dropdownTitle}>
+                {lang === "ru" ? "Настройки" : lang === "pl" ? "Ustawienia" : "Settings"}
+              </Text>
+
+              <Text style={styles.dropdownSection}>
+                {lang === "ru" ? "Язык" : lang === "pl" ? "Język" : "Language"}
+              </Text>
+              <View style={styles.langRow}>
+                {(["ru", "en", "pl"] as const).map((code) => (
+                  <Pressable
+                    key={code}
+                    onPress={() => setLang(code)}
+                    style={[styles.langPill, lang === code && styles.langPillActive]}
+                  >
+                    <Text style={[styles.langPillText, lang === code && styles.langPillTextActive]}>
+                      {code.toUpperCase()}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <Pressable
+                style={styles.menuItem}
+                onPress={() => {
+                  setSettingsOpen(false);
+                  setShowSetup(true);
+                }}
+              >
+                <Ionicons name="server-outline" size={18} color={COLORS.amber} />
+                <Text style={styles.menuItemText}>
+                  {lang === "ru" ? "Сервер и токен" : lang === "pl" ? "Serwer i token" : "Server & Token"}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={styles.menuItem}
+                onPress={() => {
+                  setSettingsOpen(false);
+                  if (syncConfig?.folderUri) {
+                    runObsidianSync();
+                  } else {
+                    setTab("vault");
+                  }
+                }}
+              >
+                <Ionicons name="sync-outline" size={18} color={COLORS.amber} />
+                <Text style={styles.menuItemText}>
+                  {lang === "ru" ? "Синхронизация Obsidian" : lang === "pl" ? "Synchronizacja Obsidian" : "Obsidian Sync"}
+                </Text>
+              </Pressable>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
         <View style={styles.body}>
           {tab === "chat" && (
             <ChatScreen
@@ -338,4 +419,68 @@ const styles = StyleSheet.create({
   },
   tabLabel: { fontSize: 11, color: COLORS.textMuted, fontWeight: "600" },
   tabLabelActive: { color: COLORS.amber },
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    backgroundColor: COLORS.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  settingsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+  },
+  logoImg: { width: 22, height: 22, borderRadius: 4 },
+  settingsBtnText: { fontSize: 13, fontWeight: "600", color: COLORS.text },
+  topBrainText: { fontSize: 12, color: COLORS.textSecondary, maxWidth: "45%" },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "flex-start",
+    paddingTop: 58,
+    paddingHorizontal: 14,
+  },
+  dropdownCard: {
+    width: 260,
+    backgroundColor: COLORS.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    padding: 14,
+    gap: 10,
+  },
+  dropdownTitle: { fontSize: 15, fontWeight: "700", color: COLORS.text },
+  dropdownSection: { fontSize: 11, fontWeight: "600", color: COLORS.textMuted, textTransform: "uppercase" },
+  langRow: { flexDirection: "row", gap: 8 },
+  langPill: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  langPillActive: { backgroundColor: COLORS.amberSoft, borderColor: COLORS.amberBorder },
+  langPillText: { fontSize: 12, fontWeight: "600", color: COLORS.textSecondary },
+  langPillTextActive: { color: COLORS.amber },
+  menuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  menuItemText: { fontSize: 14, color: COLORS.text, fontWeight: "500" },
 });
