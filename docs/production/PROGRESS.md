@@ -1,7 +1,7 @@
 # Jarvis OS — Production Progress Log
 
 ## Текущий этап
-- **Stage:** ЭТАП 6 (PR-12: Persisted Event Bus) -> ЭТАП 13 (PR-21: Commercial Entitlements)
+- **Stage:** ЭТАП 13 (PR-21: Commercial Entitlements) -> ЭТАП 15 / ЭТАП 16 (Production Infrastructure & CI/CD)
 - **Baseline Commit:** `ea42e2f`
 
 ## Журнал выполненных работ
@@ -34,3 +34,6 @@
 - **Выполнен PR-12 (ЭТАП 6: Persisted Event Bus):**
   - Реализован `EventBus` (`backend/app/runtime/event_bus.py`) с хранением событий в SQLite (`events.sqlite3`), дедупликацией по `dedup_key`, маршрутизацией (`subscribe` + wildcard `*`) и отслеживанием доставки.
   - Добавлен тест `tests/test_event_bus.py` (1/1 passed).
+- **Выполнен PR-21 (ЭТАП 13: Commercial Entitlements):**
+  - Реализованы `Edition` (`community`..`enterprise`) и `EntitlementService` (`backend/app/commercial/entitlements.py`) с гарантией, что `security`, `audit_log` и `data_export` никогда не блокируются тарифом.
+  - Добавлен тест `tests/test_commercial_entitlements.py` (1/1 passed).
