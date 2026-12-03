@@ -413,7 +413,7 @@ class ApprovalManager:
 
         try:
             await asyncio.wait_for(req.event.wait(), timeout=wait_s)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             resolved_at = time.time()
             req.status = "expired"
             req.decision = "expired"
