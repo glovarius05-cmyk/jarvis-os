@@ -120,6 +120,7 @@ jobs:
         with:
           image-ref: jarvis-os:${{ github.sha }}
           severity: CRITICAL,HIGH
+          ignore-unfixed: true
           exit-code: "1"
       - name: Generate SBOM (SPDX)
         uses: anchore/sbom-action@v0

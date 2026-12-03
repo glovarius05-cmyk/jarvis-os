@@ -17,6 +17,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     JARVIS_ENV=production
 
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends git curl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 jarvis \
