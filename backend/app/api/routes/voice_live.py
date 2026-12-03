@@ -130,25 +130,42 @@ def _build_live_system_instruction(
             [
                 "Если вопрос касается актуальных событий, новостей, курсов или информации в сети на сегодня - ОБЯЗАТЕЛЬНО вызови web_search / web_fetch / jarvis_browser_navigate / jarvis_browser_task.",
                 "Для погоды используй jarvis_weather. Для задач Kanban используй jarvis_task (op='list' или op='add').",
-                "Для работы с подключёнными сервисами пользователя через Composio (почта Gmail, Google Calendar, GitHub, Zoom, Google Drive/Docs/Sheets/Photos, Notion, Slack, Stripe, Cloudflare, WhatsApp и др.) ОБЯЗАТЕЛЬНО используй composio_status, composio_gmail, composio_calendar, composio_zoom, composio_github, composio_feed, composio_search и composio_action. Для создания конференций Zoom используй composio_zoom(action='create', topic='...'). Для удаления писем в Gmail сначала получи ID через composio_gmail(action='list'), затем вызови composio_gmail(action='trash', message_id='...') (или message_ids).",
+                "Для работы с подключёнными сервисами пользователя (Zoom, Gmail, Google Calendar, Slack, Drive и др.) "
+                "ОБЯЗАТЕЛЬНО используй прямые инструменты Jarvis Integration Engine: zoom_list_meetings, zoom_create_meeting, "
+                "zoom_delete_meeting, gmail_search_messages, gmail_get_message, gmail_create_draft, integration_search_tools и integration_execute_tool. "
+                "Для удаления встречи в Zoom сначала найди meeting_id через zoom_list_meetings, затем вызови zoom_delete_meeting(meeting_id='...').",
                 "Если пользователь просит записать заметку, идею или найти/прочитать заметки во Втором мозге (Obsidian Vault) - ОБЯЗАТЕЛЬНО вызови vault_write (сохраняй в wiki/notes/<slug>.md), vault_edit, vault_search, vault_read или vault_list.",
                 "КРИТИЧЕСКИ ВАЖНО: Никогда не говори, что проверил почту/календарь/сервис или записал заметку, если ты реально не вызвал инструмент и не получил результат от него!",
                 "Если пользователь просит закончить или завершить голосовой разговор (например, 'закончим разговор', 'завершить', 'отбой', 'пока'), сразу вызови инструмент end_voice_conversation.",
             ]
         )
         try:
-            cfg = container.settings.load()
-            connected_apps = cfg.get("composio_connected_apps") or []
-            account_emails = cfg.get("composio_account_emails") or {}
-            has_composio_key = bool(str(cfg.get("composio_api_key") or "").strip())
-            if connected_apps:
-                app_labels = [
-                    f"{a} ({account_emails[a]})" if a in account_emails and account_emails[a] else str(a)
-                    for a in connected_apps
+            if getattr(container, "integrations", None) is not None:
+                direct_accs = [
+                    a for a in container.integrations.list_accounts() if a.get("status") == "connected"
                 ]
-                parts.append(f"Подключённые Composio-сервисы пользователя: {', '.join(app_labels)}.")
-            elif has_composio_key:
-                parts.append("Composio API подключён; при вопросе про сервисы вызови composio_status для проверки аккаунтов.")
+                if direct_accs:
+                    direct_labels = [
+                        f"{a.get('provider_id')} ({a.get('account_identifier') or a.get('account_name') or a.get('id')})"
+                        for a in direct_accs
+                    ]
+                    parts.append(f"Подключённые прямые сервисы пользователя (Jarvis Integration Engine): {', '.join(direct_labels)}.")
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            cfg = container.settings.load()
+            if cfg.get("composio_enabled", False) and os.getenv("JARVIS_DISABLE_COMPOSIO", "").strip() != "1":
+                connected_apps = cfg.get("composio_connected_apps") or []
+                account_emails = cfg.get("composio_account_emails") or {}
+                has_composio_key = bool(str(cfg.get("composio_api_key") or "").strip())
+                if connected_apps:
+                    app_labels = [
+                        f"{a} ({account_emails[a]})" if a in account_emails and account_emails[a] else str(a)
+                        for a in connected_apps
+                    ]
+                    parts.append(f"Подключённые Composio-сервисы пользователя: {', '.join(app_labels)}.")
+                elif has_composio_key:
+                    parts.append("Composio API подключён; при вопросе про сервисы вызови composio_status для проверки аккаунтов.")
         except Exception:  # noqa: BLE001
             pass
     else:
@@ -164,10 +181,8 @@ def _build_live_system_instruction(
     return "\n".join(parts)
 
 
-def _build_live_tools() -> list[dict[str, Any]]:
-    return [
-        {
-            "functionDeclarations": [
+def _build_live_tools(*, include_composio: bool = False) -> list[dict[str, Any]]:
+    decls: list[dict[str, Any]] = [
                 {
                     "name": "web_search",
                     "description": "Search the public web for up-to-date information, news, weather, prices, and events.",
@@ -271,6 +286,143 @@ def _build_live_tools() -> list[dict[str, Any]]:
                         "required": ["path", "old_text", "new_text"],
                     },
                 },
+                {
+                    "name": "zoom_list_meetings",
+                    "description": "List upcoming or scheduled Zoom meetings via direct Jarvis Integration Engine.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "type": {"type": "STRING", "description": "'upcoming' or 'scheduled'"},
+                            "page_size": {"type": "INTEGER", "description": "Max meetings to return"},
+                        },
+                    },
+                },
+                {
+                    "name": "zoom_create_meeting",
+                    "description": "Create a scheduled Zoom meeting via direct Jarvis Integration Engine.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "topic": {"type": "STRING", "description": "Meeting topic/title"},
+                            "start_time": {"type": "STRING", "description": "ISO 8601 start time"},
+                            "duration": {"type": "INTEGER", "description": "Duration in minutes"},
+                            "timezone": {"type": "STRING", "description": "Timezone (e.g. Europe/Moscow or UTC)"},
+                            "agenda": {"type": "STRING", "description": "Optional meeting agenda"},
+                        },
+                        "required": ["topic"],
+                    },
+                },
+                {
+                    "name": "zoom_delete_meeting",
+                    "description": "Delete a scheduled Zoom meeting by meeting_id via direct Jarvis Integration Engine.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "meeting_id": {"type": "STRING", "description": "Zoom Meeting ID"},
+                        },
+                        "required": ["meeting_id"],
+                    },
+                },
+                {
+                    "name": "gmail_search_messages",
+                    "description": "Search Gmail messages via direct Jarvis Integration Engine.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "query": {"type": "STRING", "description": "Gmail search query (e.g. 'in:inbox')"},
+                            "max_results": {"type": "INTEGER", "description": "Max messages to return"},
+                        },
+                    },
+                },
+                {
+                    "name": "gmail_get_message",
+                    "description": "Read a specific Gmail message by message_id.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "message_id": {"type": "STRING", "description": "Gmail message ID"},
+                        },
+                        "required": ["message_id"],
+                    },
+                },
+                {
+                    "name": "gmail_create_draft",
+                    "description": "Create a Gmail draft email.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "to": {"type": "STRING", "description": "Recipient email"},
+                            "subject": {"type": "STRING", "description": "Email subject"},
+                            "body": {"type": "STRING", "description": "Email body"},
+                        },
+                        "required": ["to", "subject", "body"],
+                    },
+                },
+                {
+                    "name": "integration_search_tools",
+                    "description": "Discover available direct Jarvis Integration Engine actions (Calendar, Drive, Slack, Zoom, Gmail, etc.).",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "query": {"type": "STRING", "description": "Task or service name"},
+                            "category": {"type": "STRING", "description": "Optional category"},
+                        },
+                        "required": ["query"],
+                    },
+                },
+                {
+                    "name": "integration_execute_tool",
+                    "description": "Execute any direct Jarvis Integration Engine action by action_id.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "action_id": {"type": "STRING", "description": "Exact action_id (e.g. 'calendar_list_events')"},
+                            "arguments_json": {"type": "STRING", "description": "JSON-encoded arguments object string, e.g. '{}'"},
+                            "account_id": {"type": "STRING", "description": "Optional connected account_id"},
+                        },
+                        "required": ["action_id"],
+                    },
+                },
+                {
+                    "name": "jarvis_weather",
+                    "description": "Get live weather and forecast for any city via Open-Meteo.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "location": {"type": "STRING", "description": "City name (e.g. Moscow, Minsk, Warsaw)"},
+                            "days": {"type": "INTEGER", "description": "Forecast days (1-7)"},
+                        },
+                        "required": ["location"],
+                    },
+                },
+                {
+                    "name": "jarvis_task",
+                    "description": "Manage autonomous Kanban background tasks (list tasks or add a new background task).",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "op": {"type": "STRING", "enum": ["list", "add"], "description": "Operation: list or add"},
+                            "title": {"type": "STRING", "description": "Task title (for op=add)"},
+                            "description": {"type": "STRING", "description": "Task instructions (for op=add)"},
+                        },
+                        "required": ["op"],
+                    },
+                },
+                {
+                    "name": "end_voice_conversation",
+                    "description": "End the live voice conversation when the user asks to stop or finish talking.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "reason": {"type": "STRING", "description": "Short reason why conversation ended"},
+                        },
+                        "required": ["reason"],
+                    },
+                },
+    ]
+    if include_composio:
+        decls.extend(
+            [
                 {
                     "name": "composio_status",
                     "description": "Check Composio API configuration and list all connected cloud accounts (Gmail, Calendar, GitHub, Notion, Drive, Slack, etc.).",
@@ -406,45 +558,9 @@ def _build_live_tools() -> list[dict[str, Any]]:
                         "required": ["action_name"],
                     },
                 },
-                {
-                    "name": "jarvis_weather",
-                    "description": "Get live weather and forecast for any city via Open-Meteo.",
-                    "parameters": {
-                        "type": "OBJECT",
-                        "properties": {
-                            "location": {"type": "STRING", "description": "City name (e.g. Moscow, Minsk, Warsaw)"},
-                            "days": {"type": "INTEGER", "description": "Forecast days (1-7)"},
-                        },
-                        "required": ["location"],
-                    },
-                },
-                {
-                    "name": "jarvis_task",
-                    "description": "Manage autonomous Kanban background tasks (list tasks or add a new background task).",
-                    "parameters": {
-                        "type": "OBJECT",
-                        "properties": {
-                            "op": {"type": "STRING", "enum": ["list", "add"], "description": "Operation: list or add"},
-                            "title": {"type": "STRING", "description": "Task title (for op=add)"},
-                            "description": {"type": "STRING", "description": "Task instructions (for op=add)"},
-                        },
-                        "required": ["op"],
-                    },
-                },
-                {
-                    "name": "end_voice_conversation",
-                    "description": "End the live voice conversation when the user asks to stop or finish talking.",
-                    "parameters": {
-                        "type": "OBJECT",
-                        "properties": {
-                            "reason": {"type": "STRING", "description": "Short reason why conversation ended"},
-                        },
-                        "required": ["reason"],
-                    },
-                },
             ]
-        },
-    ]
+        )
+    return [{"functionDeclarations": decls}]
 
 
 @router.get("/api/voice/live/status")
@@ -558,7 +674,11 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                     "outputAudioTranscription": {},
                 }
                 if with_tools:
-                    setup_inner["tools"] = _build_live_tools()
+                    use_composio = (
+                        bool(raw_cfg.get("composio_enabled", False))
+                        and os.getenv("JARVIS_DISABLE_COMPOSIO", "").strip() != "1"
+                    )
+                    setup_inner["tools"] = _build_live_tools(include_composio=use_composio)
                 await gemini_ws.send(json.dumps({"setup": setup_inner}))
 
                 async def _browser_to_gemini() -> None:
@@ -624,7 +744,7 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                                     fc_id = str(fc.get("id") or "")
                                     fc_name = str(fc.get("name") or "")
                                     fc_args = dict(fc.get("args")) if isinstance(fc.get("args"), dict) else {}
-                                    if fc_name == "composio_action" and "arguments_json" in fc_args and "arguments" not in fc_args:
+                                    if fc_name in ("composio_action", "integration_execute_tool") and "arguments_json" in fc_args and "arguments" not in fc_args:
                                         raw_aj = str(fc_args.pop("arguments_json") or "").strip()
                                         if raw_aj:
                                             try:

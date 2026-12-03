@@ -54,23 +54,19 @@ def test_voice_live_tools_and_date_instruction(tmp_path: Path):
     assert "vault_read" in names
     assert "vault_search" in names
     assert "vault_list" in names
-    assert "composio_status" in names
-    assert "composio_gmail" in names
-    assert "composio_calendar" in names
-    assert "composio_github" in names
-    assert "composio_feed" in names
-    assert "composio_search" in names
-    assert "composio_action" in names
+    assert "zoom_list_meetings" in names
+    assert "zoom_create_meeting" in names
+    assert "zoom_delete_meeting" in names
+    assert "gmail_search_messages" in names
+    assert "gmail_get_message" in names
+    assert "gmail_create_draft" in names
+    assert "integration_search_tools" in names
+    assert "integration_execute_tool" in names
+    assert "composio_status" not in names
+    assert "composio_zoom" not in names
     assert "jarvis_weather" in names
     assert "jarvis_task" in names
     assert "end_voice_conversation" in names
-
-    gmail_tool = next(f for f in fn_decls if f["name"] == "composio_gmail")
-    gmail_actions = gmail_tool["parameters"]["properties"]["action"]["enum"]
-    for act in ("trash", "delete", "untrash"):
-        assert act in gmail_actions
-    assert "message_ids" in gmail_tool["parameters"]["properties"]
-    assert "permanent" in gmail_tool["parameters"]["properties"]
 
 
 def test_voice_stop_phrase_detection():
@@ -107,10 +103,22 @@ def test_voice_mapping_and_gender_persona(tmp_path: Path):
         brains_dir=tmp_path / "brains",
         force_login=False,
     )
-    ctr.settings.update({"composio_connected_apps": ["gmail", "googlecalendar", "notion"]})
+    from app.integrations.models import AccountStatus, ConnectedAccount
+
+    ctr.integrations.storage.save_account(
+        ConnectedAccount(
+            id="acc_voice_zoom",
+            provider_id="zoom",
+            account_name="Zoom",
+            account_identifier="owner@example.com",
+            status=AccountStatus.CONNECTED,
+        )
+    )
+    ctr.settings.update({"composio_enabled": True, "composio_connected_apps": ["gmail", "googlecalendar", "notion"]})
     fem_instr = _build_live_system_instruction(ctr, "Brain Default", voice_name="Aoede", with_tools=True)
     assert "женском роде" in fem_instr
     assert "vault_write" in fem_instr
+    assert "zoom (owner@example.com)" in fem_instr
     assert "gmail" in fem_instr and "googlecalendar" in fem_instr and "notion" in fem_instr
     no_tools_instr = _build_live_system_instruction(ctr, "Brain Default", voice_name="Aoede", with_tools=False)
     assert "отключены" in no_tools_instr

@@ -244,6 +244,13 @@ class ZoomProvider(BaseProvider):
                     raise ValueError("Параметр 'meeting_id' обязателен")
                 resp = await client.delete(f"{ZOOM_API_BASE}/meetings/{mid}", headers=headers)
                 if resp.status_code not in (200, 204):
+                    if "does not contain scopes" in resp.text or "meeting:delete" in resp.text:
+                        raise RuntimeError(
+                            "Недостаточно прав (OAuth scopes) у Zoom-приложения для удаления встречи. "
+                            "В Zoom App Marketplace откройте своё приложение → Scopes → добавьте право "
+                            "'meeting:delete:meeting' (Delete a meeting), сохраните и переподключите Zoom "
+                            f"в MCP Hub. Ответ Zoom: {resp.text}"
+                        )
                     raise RuntimeError(f"Не удалось удалить встречу Zoom {mid}: {resp.text}")
                 return {"success": True, "deleted_meeting_id": mid, "message": f"Конференция Zoom {mid} удалена"}
 
