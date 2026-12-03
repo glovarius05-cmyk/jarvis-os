@@ -106,6 +106,7 @@ def _default_settings() -> dict[str, Any]:
         "anthropic_api_key": "",
         "groq_api_key": "",
         "telegram_bot_token": "",
+        "composio_enabled": False,
         "composio_api_key": "",
         "composio_connected_apps": [],
         "composio_account_emails": {},

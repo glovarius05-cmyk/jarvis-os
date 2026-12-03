@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -185,7 +186,8 @@ class MCPHubGateway:
                 for t in extra:
                     if t.name not in table:
                         table[t.name] = t
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                logging.getLogger(__name__).warning("Extra tool provider failed: %s", exc)
                 continue
         return table
 

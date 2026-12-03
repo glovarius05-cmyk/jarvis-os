@@ -10,6 +10,7 @@ Order matches the Jarvis architecture contract:
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -155,14 +156,14 @@ class PromptBuilder:
             if skill_idx:
                 sections.append(f"# === AVAILABLE SKILLS ===\n{skill_idx}")
 
-        # 3c. Connected user integrations & accounts (Gmail, Calendar, etc.)
-        if self._settings is not None:
+        # 3c. Connected user integrations & accounts (Composio — disabled unless explicitly enabled)
+        if self._settings is not None and os.getenv("JARVIS_DISABLE_COMPOSIO", "").strip() != "1":
             try:
                 cfg = self._settings.load()
                 account_emails = cfg.get("composio_account_emails") or {}
                 account_ids = cfg.get("composio_account_ids") or {}
                 connected_apps = cfg.get("composio_connected_apps") or []
-                if account_emails or connected_apps or account_ids:
+                if cfg.get("composio_enabled", False) and (account_emails or connected_apps or account_ids):
                     lines = ["# === CONNECTED USER ACCOUNTS & INTEGRATIONS ==="]
                     lines.append("The owner has connected and authorized the following external accounts via Composio:")
                     all_apps = set(connected_apps) | set(account_emails.keys()) | set(account_ids.keys())

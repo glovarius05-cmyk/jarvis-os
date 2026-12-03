@@ -58,8 +58,8 @@ async def test_composio_social_plugin_tools_and_permissions(tmp_path: Path) -> N
     unconfigured_tools = await ctr_unconfigured.hub.list_tools_info(brain="Brain Default", run_mode="full")
     assert "composio_status" not in {t["name"] for t in unconfigured_tools}
 
-    # 2. When Composio key is configured, composio_* tools are registered
-    ctr_unconfigured.settings.update({"composio_api_key": "ak_test_composio_123"})
+    # 2. When Composio key is configured and enabled, composio_* tools are registered
+    ctr_unconfigured.settings.update({"composio_enabled": True, "composio_api_key": "ak_test_composio_123"})
     ctr = AppContainer.build(
         code_dir=code_dir,
         state_dir=state_dir,
@@ -164,7 +164,7 @@ def test_composio_hub_endpoints(tmp_path: Path) -> None:
     assert "Composio API key is not configured" in res.json()["detail"]
 
     # 3. Configure key and verify status updates
-    container.settings.update({"composio_api_key": "comp_dummy_test_key"})
+    container.settings.update({"composio_enabled": True, "composio_api_key": "comp_dummy_test_key"})
     res = client.get("/api/hub/composio/status")
     assert res.status_code == 200
     data = res.json()
@@ -227,7 +227,7 @@ async def test_composio_gmail_and_calendar_tools_action_execution(tmp_path: Path
         state_dir=tmp_path / "state",
         brains_dir=tmp_path / "brains",
     )
-    ctr.settings.update({"composio_api_key": "ak_mock_live_test_key"})
+    ctr.settings.update({"composio_enabled": True, "composio_api_key": "ak_mock_live_test_key"})
     hub = ctr.hub
 
     captured_posts: list[dict] = []
@@ -346,6 +346,7 @@ def test_composio_email_api_and_prompt_injection(tmp_path: Path) -> None:
     # 3. Settings on disk updated
     assert ctr.settings.load()["composio_account_emails"]["gmail"] == "testowner@gmail.com"
 
+    ctr.settings.update({"composio_enabled": True})
     # 4. Check prompt builder system prompt includes the connected email
     prompt = ctr.prompt_builder.build(
         brain="Brain Default",
@@ -381,6 +382,7 @@ async def test_composio_github_tool_execution(tmp_path: Path, monkeypatch: pytes
     hub = ctr.hub
 
     ctr.settings.update({
+        "composio_enabled": True,
         "composio_api_key": "ck_test_consumer_key_12345",
         "composio_account_ids": {"github": "ca_test_gh_999"},
         "composio_account_emails": {"github": "testuser"},
@@ -483,6 +485,7 @@ async def test_composio_gmail_trash_delete_untrash_and_approval(tmp_path: Path, 
     hub = ctr.hub
 
     ctr.settings.update({
+        "composio_enabled": True,
         "composio_api_key": "ck_test_consumer_key_12345",
         "composio_connected_apps": ["gmail"],
         "composio_account_ids": {"gmail": "ca_test_gmail_999"},
@@ -670,6 +673,7 @@ async def test_composio_zoom_workflow_and_sync(tmp_path: Path, monkeypatch: pyte
         brains_dir=tmp_path / "brains",
     )
     ctr.settings.update({
+        "composio_enabled": True,
         "composio_api_key": "ak_mock_zoom_key",
         "composio_connected_apps": ["zoom", "googlecalendar"],
         "composio_account_ids": {"zoom": "ca_test_zoom_123", "googlecalendar": "ca_test_cal_456"},
@@ -868,6 +872,47 @@ async def test_composio_zoom_workflow_and_sync(tmp_path: Path, monkeypatch: pyte
     # Verify Obsidian note was deleted from vault
     remaining_notes = list((brain_path / "wiki" / "meetings").glob("*.md"))
     assert len(remaining_notes) == 0
+
+
+@pytest.mark.asyncio
+async def test_direct_integrations_registered_and_composio_disabled_by_default(tmp_path: Path) -> None:
+    code_dir = Path(__file__).resolve().parent.parent
+    ctr = AppContainer.build(
+        code_dir=code_dir,
+        state_dir=tmp_path / "state",
+        brains_dir=tmp_path / "brains",
+    )
+    # Even if stale Composio fields exist, composio_enabled defaults to False
+    ctr.settings.update(
+        {
+            "composio_api_key": "ak_stale_key",
+            "composio_connected_apps": ["gmail"],
+            "composio_account_emails": {"gmail": "stale@gmail.com"},
+        }
+    )
+    ctr2 = AppContainer.build(
+        code_dir=code_dir,
+        state_dir=tmp_path / "state",
+        brains_dir=tmp_path / "brains",
+    )
+    tools = await ctr2.hub.discover_schemas(brain="Brain Default", run_mode="full")
+    names = {t["name"] for t in tools}
+    assert "composio_status" not in names
+    assert "composio_gmail" not in names
+    assert "integration_search_tools" in names
+    assert "integration_execute_tool" in names
+    assert "gmail_search_messages" in names
+    assert "gmail_get_message" in names
+
+    prompt = ctr2.prompt_builder.build(
+        brain="Brain Default",
+        provider="google",
+        model="gemini-3.5-flash",
+    )
+    assert "# === CONNECTED USER ACCOUNTS & INTEGRATIONS ===" not in prompt
+    assert "stale@gmail.com" not in prompt
+    assert "composio_gmail" not in prompt
+
 
 
 

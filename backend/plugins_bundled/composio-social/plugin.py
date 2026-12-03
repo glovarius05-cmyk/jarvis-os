@@ -80,13 +80,17 @@ def _extract_email_from_account(it: Any) -> str:
 
 
 def _get_api_key(ctx) -> str:
+    import os
+    if os.getenv("JARVIS_DISABLE_COMPOSIO", "").strip() == "1":
+        return ""
     settings = ctx.services.get("settings")
     if settings is not None:
         cfg = settings.load()
+        if not cfg.get("composio_enabled", False):
+            return ""
         key = str(cfg.get("composio_api_key") or "").strip()
         if key:
             return key
-    import os
     return os.getenv("COMPOSIO_API_KEY", "").strip()
 
 

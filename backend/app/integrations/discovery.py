@@ -8,7 +8,7 @@ from typing import Any
 from app.hub.builtin_tools import ToolDefinition
 from app.hub.permissions import PermLevel
 from app.integrations.executor import IntegrationExecutor
-from app.integrations.models import AccountStatus
+from app.integrations.models import AccountStatus, RiskLevel
 from app.integrations.registry import IntegrationRegistry
 from app.integrations.storage import IntegrationStorage
 
@@ -140,7 +140,7 @@ class IntegrationDiscovery:
                 required_perm=PermLevel.READONLY,
                 connection_perm=PermLevel.FULL,
                 handler=_search_handler,
-                schema={
+                parameters={
                     "type": "object",
                     "properties": {
                         "query": {
@@ -185,7 +185,7 @@ class IntegrationDiscovery:
                 required_perm=PermLevel.SAFE,
                 connection_perm=PermLevel.FULL,
                 handler=_execute_handler,
-                schema={
+                parameters={
                     "type": "object",
                     "properties": {
                         "action_id": {
@@ -219,9 +219,12 @@ class IntegrationDiscovery:
                 except Exception as exc:
                     return f"ERROR: Ошибка вызова {captured_id}: {exc}"
 
-            perm = PermLevel.FULL if action.risk_level == PermLevel.FULL else PermLevel.SAFE
-            if action.risk_level.value == "read":
+            if action.risk_level == RiskLevel.READ:
                 perm = PermLevel.READONLY
+            elif action.risk_level == RiskLevel.SENSITIVE:
+                perm = PermLevel.FULL
+            else:
+                perm = PermLevel.SAFE
 
             tools.append(
                 ToolDefinition(
@@ -230,7 +233,7 @@ class IntegrationDiscovery:
                     required_perm=perm,
                     connection_perm=PermLevel.FULL,
                     handler=_action_runner,
-                    schema=action.parameters,
+                    parameters=action.parameters,
                     source=f"integration:{action.provider_id}",
                 )
             )
