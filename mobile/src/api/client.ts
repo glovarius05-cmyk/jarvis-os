@@ -16,12 +16,28 @@ import type {
   VoiceLiveStatus,
 } from "../types/api";
 
+export function isLocalHostUrl(url: string): boolean {
+  const clean = url.trim().toLowerCase();
+  return (
+    clean.startsWith("http://localhost") ||
+    clean.startsWith("http://127.0.0.1") ||
+    clean.startsWith("http://10.0.2.2") ||
+    clean.startsWith("https://localhost") ||
+    clean.startsWith("https://127.0.0.1")
+  );
+}
+
+export function isCleartextRemoteUrl(url: string): boolean {
+  const clean = url.trim().toLowerCase();
+  return clean.startsWith("http://") && !isLocalHostUrl(clean);
+}
+
 export function normalizeBaseUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, "");
   if (!trimmed) return "";
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  // Default plain IP:port to http and hostnames to https
-  if (/^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/i.test(trimmed) || trimmed.startsWith("localhost")) {
+  // Default loopback/emulator hosts to http, everything else to https
+  if (/^(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?$/i.test(trimmed)) {
     return `http://${trimmed}`;
   }
   return `https://${trimmed}`;
@@ -38,10 +54,16 @@ export class JarvisApiError extends Error {
 export class JarvisApiClient {
   private baseUrl: string;
   private token: string;
+  private onUnauthorized?: () => void;
 
-  constructor(baseUrl: string, token = "") {
+  constructor(baseUrl: string, token = "", onUnauthorized?: () => void) {
     this.baseUrl = normalizeBaseUrl(baseUrl);
     this.token = token;
+    this.onUnauthorized = onUnauthorized;
+  }
+
+  setOnUnauthorized(cb?: () => void): void {
+    this.onUnauthorized = cb;
   }
 
   getBaseUrl(): string {
@@ -103,6 +125,9 @@ export class JarvisApiClient {
             }
           }
         } catch {}
+        if (res.status === 401 && this.onUnauthorized) {
+          this.onUnauthorized();
+        }
         throw new JarvisApiError(res.status, msg);
       }
       return (await res.json()) as T;
@@ -246,6 +271,15 @@ export class JarvisApiClient {
     );
   };
 
+  listApprovalHistory = (sessionId?: string, limit = 50) => {
+    const params = new URLSearchParams();
+    if (sessionId) params.set("session_id", sessionId);
+    params.set("limit", String(limit));
+    return this.requestJson<{ ok: boolean; history: import("../types/api").PendingApprovalItem[] }>(
+      `/api/hub/approvals/history?${params.toString()}`
+    );
+  };
+
   resolveApproval = (approvalId: string, decision: "approve" | "deny") =>
     this.requestJson<{ ok: boolean; approval: import("../types/api").PendingApprovalItem }>(
       `/api/hub/approvals/${encodeURIComponent(approvalId)}/resolve`,
@@ -253,6 +287,12 @@ export class JarvisApiClient {
         method: "POST",
         body: JSON.stringify({ decision }),
       }
+    );
+
+  cancelApproval = (approvalId: string) =>
+    this.requestJson<{ ok: boolean; approval: import("../types/api").PendingApprovalItem }>(
+      `/api/hub/approvals/${encodeURIComponent(approvalId)}/cancel`,
+      { method: "POST" }
     );
 
   uploadBase64 = (payload: {

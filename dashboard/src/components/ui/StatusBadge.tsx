@@ -7,6 +7,18 @@ export type BackendStatus =
   | "done"
   | "cancelled"
   | "failed"
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "denied"
+  | "expired"
+  | "consumed"
+  | "reconciliation_required"
+  | "offline"
+  | "degraded"
+  | "ready"
+  | "success"
+  | "disabled"
   | "unknown";
 
 const STATUS_STYLE: Record<BackendStatus, { label: string; classes: string }> = {
@@ -18,6 +30,18 @@ const STATUS_STYLE: Record<BackendStatus, { label: string; classes: string }> = 
   done: { label: "Done", classes: "bg-j-success/15 text-j-success border-j-success/30" },
   cancelled: { label: "Cancelled", classes: "bg-j-elevated text-j-muted border-j-border" },
   failed: { label: "Failed", classes: "bg-j-danger/15 text-j-danger border-j-danger/30" },
+  pending: { label: "Pending", classes: "bg-j-brand/15 text-j-accent border-j-brand/40" },
+  approved: { label: "Approved", classes: "bg-j-success/15 text-j-success border-j-success/30" },
+  rejected: { label: "Rejected", classes: "bg-j-danger/15 text-j-danger border-j-danger/30" },
+  denied: { label: "Denied", classes: "bg-j-danger/15 text-j-danger border-j-danger/30" },
+  expired: { label: "Expired", classes: "bg-j-elevated text-j-muted border-j-border" },
+  consumed: { label: "Consumed", classes: "bg-j-success/15 text-j-success border-j-success/30" },
+  reconciliation_required: { label: "Reconcile", classes: "bg-j-warning/15 text-j-warning border-j-warning/30" },
+  offline: { label: "Offline", classes: "bg-j-warning/15 text-j-warning border-j-warning/30" },
+  degraded: { label: "Degraded", classes: "bg-j-warning/15 text-j-warning border-j-warning/30" },
+  ready: { label: "Ready", classes: "bg-j-success/15 text-j-success border-j-success/30" },
+  success: { label: "Success", classes: "bg-j-success/15 text-j-success border-j-success/30" },
+  disabled: { label: "Disabled", classes: "bg-j-elevated text-j-muted border-j-border" },
   unknown: { label: "Unknown", classes: "bg-j-elevated text-j-muted border-j-border" },
 };
 

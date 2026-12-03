@@ -22,8 +22,8 @@ interface Props {
 }
 
 const PRESET_URLS = [
-  "https://assasin-jarvis.duckdns.org",
-  "http://202.71.13.37:7777",
+  "https://jarvis.local",
+  "http://127.0.0.1:7777",
 ];
 
 export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel }: Props) {

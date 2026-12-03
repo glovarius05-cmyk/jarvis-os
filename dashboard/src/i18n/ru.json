@@ -58,5 +58,6 @@
   "models.keyConfigured": "Ключ сохранён",
   "models.keyMissing": "Ключ не задан",
   "models.localUrl": "Адрес локальной Llama (Ollama / LM Studio)",
+  "chat.micStartTitle": "Голосовой ввод",
   "comingSoon.tasks": "Автономный Kanban, Loops и Reminders появятся в Фазе 4."
 }

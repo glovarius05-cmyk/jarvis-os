@@ -58,5 +58,6 @@
   "models.keyConfigured": "Key saved",
   "models.keyMissing": "Key missing",
   "models.localUrl": "Local Llama URL (Ollama / LM Studio)",
+  "chat.micStartTitle": "Voice input",
   "comingSoon.tasks": "Autonomous Kanban, Loops, and Reminders arrive in Phase 4."
 }

@@ -523,10 +523,20 @@ export const api = {
     const q = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
     return requestJson<{ ok: boolean; pending: ApprovalItem[] }>(`/api/hub/approvals/pending${q}`);
   },
+  listApprovalHistory: (sessionId?: string, limit = 50) => {
+    const params = new URLSearchParams();
+    if (sessionId) params.set("session_id", sessionId);
+    params.set("limit", String(limit));
+    return requestJson<{ ok: boolean; history: ApprovalItem[] }>(`/api/hub/approvals/history?${params.toString()}`);
+  },
   resolveApproval: (approvalId: string, decision: "approve" | "deny") =>
     requestJson<{ ok: boolean; approval: ApprovalItem }>(`/api/hub/approvals/${encodeURIComponent(approvalId)}/resolve`, {
       method: "POST",
       body: JSON.stringify({ decision }),
+    }),
+  cancelApproval: (approvalId: string) =>
+    requestJson<{ ok: boolean; approval: ApprovalItem }>(`/api/hub/approvals/${encodeURIComponent(approvalId)}/cancel`, {
+      method: "POST",
     }),
   listBrains: () => requestJson<BrainsResponse>("/api/brains"),
   createBrain: (name: string, activate = true) =>
@@ -979,7 +989,13 @@ export const api = {
       body: JSON.stringify({ query, category }),
     }),
   executeIntegrationTool: (payload: { action_id: string; arguments?: Record<string, unknown>; account_id?: string; session_id?: string; brain?: string }) =>
-    requestJson<{ ok: boolean; action_id: string; result: unknown }>("/api/integrations/tools/execute", {
+    requestJson<{
+      ok: boolean;
+      status?: "success" | "denied" | "failed" | "reconciliation_required";
+      action_id: string;
+      result: unknown;
+      error?: string;
+    }>("/api/integrations/tools/execute", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -1007,5 +1023,31 @@ export const api = {
     requestJson<{ ok: boolean; message: string; account: IntegrationAccount }>("/api/integrations/accounts/connect-key", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+  getDiagnostics: () =>
+    requestJson<{
+      ok: boolean;
+      version: string;
+      checks: Record<string, { ok: boolean; error?: string }>;
+      queue: { ready_depth: number; running_depth: number; oldest_ready_latency_ms: number };
+      events: { total_recent: number; delivered: number; pending: number; failed: number; dlq: number };
+      models: { total_traces: number; avg_model_latency_ms: number; provider_errors: number };
+      budget: { spend: { daily_usd: number; monthly_usd: number }; alerts: Array<{ scope: string; utilization_pct: number }> };
+      backups: { count: number; latest: { name: string; size_bytes: number; encrypted: boolean; modified_at: number } | null };
+    }>("/api/system/diagnostics"),
+  listBackups: () =>
+    requestJson<{
+      ok: boolean;
+      backups: Array<{ name: string; path: string; size_bytes: number; encrypted: boolean; modified_at: number }>;
+    }>("/api/system/backups"),
+  createBackup: (passphrase = "", keepLast = 7) =>
+    requestJson<{ ok: boolean; backup_id: string; path: string; size_bytes: number; encrypted: boolean }>("/api/system/backup", {
+      method: "POST",
+      body: JSON.stringify({ passphrase, keep_last: keepLast }),
+    }),
+  restoreBackup: (archiveName: string, passphrase = "", dryRun = true) =>
+    requestJson<{ ok: boolean; dry_run: boolean; backup_id: string }>("/api/system/restore", {
+      method: "POST",
+      body: JSON.stringify({ archive_name: archiveName, passphrase, dry_run: dryRun }),
     }),
 };

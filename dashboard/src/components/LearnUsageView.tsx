@@ -12,7 +12,8 @@ import {
   ThumbsUp,
   Trash2,
 } from "lucide-react";
-import { api, type ExperienceItem } from "../api/client";
+import { api, type ApprovalItem, type ExperienceItem } from "../api/client";
+import { StateView, StatusBadge } from "./ui";
 
 export function LearnUsageView() {
   const [commits, setCommits] = useState<
@@ -35,6 +36,11 @@ export function LearnUsageView() {
   const [newPatch, setNewPatch] = useState("");
   const [newCmd, setNewCmd] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<Awaited<ReturnType<typeof api.getDiagnostics>> | null>(null);
+  const [diagError, setDiagError] = useState<string>("");
+  const [approvalHistory, setApprovalHistory] = useState<ApprovalItem[]>([]);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupStatusMsg, setBackupStatusMsg] = useState("");
 
   const refreshExperience = useCallback(async () => {
     try {
@@ -55,6 +61,17 @@ export function LearnUsageView() {
     setIsGit(hist.is_git_repo);
     setUsage(usg);
     void refreshExperience();
+    try {
+      const [diag, apprHist] = await Promise.all([
+        api.getDiagnostics(),
+        api.listApprovalHistory(undefined, 15),
+      ]);
+      setDiagnostics(diag);
+      setDiagError("");
+      setApprovalHistory(apprHist.history ?? []);
+    } catch (err) {
+      setDiagError(err instanceof Error ? err.message : "Failed to load diagnostics");
+    }
   }, [refreshExperience]);
 
   useEffect(() => {
@@ -380,6 +397,106 @@ export function LearnUsageView() {
             </div>
           ))}
         </div>
+      </section>
+
+      {/* System Health, Approvals History & Backups (GOLD UI Kit) */}
+      <section className="space-y-3" aria-label="System Health and Approvals">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-semibold text-j-text">
+            <ShieldCheck className="h-4 w-4 text-j-accent" aria-hidden="true" />
+            <span>System Health, Approvals & Backups</span>
+          </div>
+          <button
+            type="button"
+            disabled={backupBusy}
+            onClick={async () => {
+              setBackupBusy(true);
+              setBackupStatusMsg("");
+              try {
+                const res = await api.createBackup("", 7);
+                setBackupStatusMsg(`Backup created: ${res.backup_id}`);
+                await refresh();
+              } catch (err) {
+                setBackupStatusMsg(err instanceof Error ? err.message : "Backup failed");
+              } finally {
+                setBackupBusy(false);
+              }
+            }}
+            className="rounded-lg border border-j-border bg-j-surface px-3 py-1.5 text-xs font-medium text-j-text hover:border-j-brand disabled:opacity-50"
+          >
+            {backupBusy ? "Creating backup..." : "Create Backup"}
+          </button>
+        </div>
+
+        {backupStatusMsg && (
+          <StateView kind="success" title={backupStatusMsg} />
+        )}
+
+        {diagError ? (
+          <StateView
+            kind="error"
+            title="Diagnostics unavailable"
+            description={diagError}
+            actionLabel="Retry"
+            onAction={() => void refresh()}
+          />
+        ) : !diagnostics ? (
+          <StateView kind="loading" title="Loading system diagnostics..." />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-xl border border-j-border bg-j-surface/70 p-3 text-xs space-y-1">
+              <div className="text-j-muted">Readiness</div>
+              <StatusBadge status={diagnostics.ok ? "ready" : "degraded"} />
+              <div className="text-j-muted pt-1">v{diagnostics.version}</div>
+            </div>
+            <div className="rounded-xl border border-j-border bg-j-surface/70 p-3 text-xs space-y-1">
+              <div className="text-j-muted">Queue / Events</div>
+              <div className="text-j-text font-medium">
+                Ready: {diagnostics.queue.ready_depth} · Running: {diagnostics.queue.running_depth}
+              </div>
+              <div className="text-j-muted">DLQ: {diagnostics.events.dlq}</div>
+            </div>
+            <div className="rounded-xl border border-j-border bg-j-surface/70 p-3 text-xs space-y-1">
+              <div className="text-j-muted">Models & Budget</div>
+              <div className="text-j-text font-medium">
+                Latency: {diagnostics.models.avg_model_latency_ms} ms
+              </div>
+              <div className="text-j-muted">
+                Today: ${diagnostics.budget.spend.daily_usd.toFixed(4)}
+              </div>
+            </div>
+            <div className="rounded-xl border border-j-border bg-j-surface/70 p-3 text-xs space-y-1">
+              <div className="text-j-muted">Backups</div>
+              <div className="text-j-text font-medium">Archives: {diagnostics.backups.count}</div>
+              <div className="text-j-muted truncate">
+                {diagnostics.backups.latest ? diagnostics.backups.latest.name : "None yet"}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {approvalHistory.length === 0 ? (
+          <StateView
+            kind="empty"
+            title="No approval history yet"
+            description="Sensitive tool requests and owner decisions will appear here."
+          />
+        ) : (
+          <div className="space-y-1.5">
+            {approvalHistory.slice(0, 8).map((item) => (
+              <div
+                key={item.approval_id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-j-border bg-j-surface/50 px-3 py-2 text-xs"
+              >
+                <div className="min-w-0 flex-1">
+                  <span className="font-mono text-j-accent">{item.tool_name}</span>
+                  <span className="text-j-muted ml-2">{item.reason}</span>
+                </div>
+                <StatusBadge status={item.status} />
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );
