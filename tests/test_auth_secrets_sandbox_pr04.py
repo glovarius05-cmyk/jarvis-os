@@ -123,3 +123,58 @@ def test_safe_resolve_blocks_symlink_escape(tmp_path: Path) -> None:
 
     with pytest.raises(VaultPathError):
         safe_resolve(vault, "leak.md")
+
+
+def test_secret_store_edge_cases_and_dict_fields(tmp_path: Path) -> None:
+    state_dir = tmp_path / "state"
+    store = SecretStore(state_dir)
+
+    assert store.encrypt("") == ""
+    assert store.decrypt("") == ""
+    assert store.encrypt("enc:already-encrypted") == "enc:already-encrypted"
+    assert store.decrypt("plaintext-legacy") == "plaintext-legacy"
+
+    # Re-encrypting plaintext/empty encrypts it
+    enc_plain = store.reencrypt("from-plain")
+    assert enc_plain.startswith("enc:")
+    assert store.decrypt(enc_plain) == "from-plain"
+
+    # Invalid ciphertext raises ValueError
+    with pytest.raises(ValueError, match="Failed to decrypt"):
+        store.decrypt("enc:not-a-valid-fernet-token")
+    with pytest.raises(ValueError, match="Failed to rotate"):
+        store.reencrypt("enc:not-a-valid-fernet-token")
+
+    # Dict field helpers preserve non-secret fields and empty values
+    cfg = {"api_key": "my-api-key", "empty": "", "count": 3}
+    enc_cfg = store.encrypt_dict_fields(cfg, {"api_key", "empty", "missing"})
+    assert enc_cfg["api_key"].startswith("enc:")
+    assert enc_cfg["empty"] == ""
+    assert enc_cfg["count"] == 3
+    dec_cfg = store.decrypt_dict_fields(enc_cfg, {"api_key", "empty", "missing"})
+    assert dec_cfg == cfg
+
+    # Fresh SecretStore reloads .secret_key and .secret_key.prev from disk
+    store.rotate_key()
+    reloaded = SecretStore(state_dir)
+    assert reloaded.decrypt(enc_plain) == "from-plain"
+
+
+def test_redaction_extra_secrets_tuples_primitives_and_depth() -> None:
+    text = redact_text("token=my-custom-secret-val and short=abc", extra_secrets=["my-custom-secret-val", "abc"])
+    assert "my-custom-secret-val" not in text
+    assert "[REDACTED]" in text
+    assert "short=abc" in text
+
+    assert redact_payload(("Bearer abcdefghijklmnop", 42, None)) == ("[REDACTED]", 42, None)
+
+    deep: dict[str, object] = {"leaf": "ok"}
+    for _ in range(14):
+        deep = {"nest": deep}
+    redacted_deep = redact_payload(deep)
+    cur: object = redacted_deep
+    for _ in range(13):
+        assert isinstance(cur, dict)
+        cur = cur["nest"]
+    assert cur == "[REDACTED_DEPTH]"
+
