@@ -54,6 +54,10 @@ def extract_request_session_token(
     return cookies.get(SESSION_COOKIE_NAME)
 
 
+def _hash_session_token(token: str) -> str:
+    return "sha256:" + hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
 def _hash_password(password: str, salt: bytes | None = None) -> str:
     salt_bytes = salt or secrets.token_bytes(16)
     derived = hashlib.scrypt(
@@ -228,7 +232,8 @@ class AuthManager:
     def _create_session_locked(self, username: str) -> str:
         sessions = self._prune_sessions_locked(self._load_json(self._sessions_path))
         token = secrets.token_urlsafe(32)
-        sessions[token] = {
+        token_hash = _hash_session_token(token)
+        sessions[token_hash] = {
             "username": username,
             "created_at": time.time(),
             "expires_at": time.time() + SESSION_TTL_SECONDS,
@@ -258,13 +263,17 @@ class AuthManager:
     def validate_session(self, token: str | None) -> str | None:
         if not token:
             return None
+        token_hash = _hash_session_token(token)
         with self._lock:
             sessions = self._load_json(self._sessions_path)
-            meta = sessions.get(token)
+            lookup_key = token_hash if token_hash in sessions else (token if token in sessions else "")
+            if not lookup_key:
+                return None
+            meta = sessions.get(lookup_key)
             if not isinstance(meta, dict):
                 return None
             if float(meta.get("expires_at", 0)) <= time.time():
-                sessions.pop(token, None)
+                sessions.pop(lookup_key, None)
                 self._save_json(self._sessions_path, sessions)
                 return None
             return str(meta.get("username") or "")
@@ -272,11 +281,24 @@ class AuthManager:
     def logout(self, token: str | None) -> None:
         if not token:
             return
+        token_hash = _hash_session_token(token)
         with self._lock:
             sessions = self._load_json(self._sessions_path)
-            if token in sessions:
-                sessions.pop(token, None)
+            removed = False
+            for k in (token_hash, token):
+                if k in sessions:
+                    sessions.pop(k, None)
+                    removed = True
+            if removed:
                 self._save_json(self._sessions_path, sessions)
+
+    def revoke_all_sessions(self) -> int:
+        """Revoke all active sessions immediately."""
+        with self._lock:
+            sessions = self._load_json(self._sessions_path)
+            count = len(sessions)
+            self._save_json(self._sessions_path, {})
+            return count
 
     def status(self, token: str | None) -> AuthStatus:
         user = self.validate_session(token)

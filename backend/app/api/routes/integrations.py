@@ -334,14 +334,22 @@ async def execute_tool(
     """Execute an integration action through the permission and human approval gate."""
     brain = payload.brain or container.settings.load_public().get("active_brain", "Brain Default")
     try:
-        result = await container.integrations.execute_action(
+        res = await container.integrations.execute_action_structured(
             action_id=payload.action_id,
             arguments=payload.arguments,
             account_id=payload.account_id,
             session_id=payload.session_id,
             brain=brain,
         )
-        return {"ok": True, "action_id": payload.action_id, "result": result}
+        return {
+            "ok": res.ok,
+            "status": res.status,
+            "action_id": payload.action_id,
+            "account_id": res.account_id,
+            "operation_id": res.operation_id,
+            "result": res.result,
+            "error": res.error,
+        }
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RuntimeError as exc:

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import get_container
 from app.container import AppContainer
 from app.runtime.terminal import run_fenced_command
+from app.security.middleware import is_production_profile
 
 router = APIRouter(tags=["terminal-webhooks-cli"])
 
@@ -46,13 +47,19 @@ async def terminal_exec(
     brain = container.settings.load_public()["active_brain"]
     target_cwd = Path(payload.cwd).expanduser().resolve() if payload.cwd.strip() else container.vaults.brain_path(brain)
     sandbox_cfg = container.settings.load().get("sandbox", {}) if hasattr(container.settings, "load") else {}
+    sandbox_mode = str(sandbox_cfg.get("mode") or "local").lower()
+    if is_production_profile() and sandbox_mode != "docker":
+        raise HTTPException(
+            status_code=403,
+            detail="Unisolated local shell execution is disabled in production profile; configure Docker sandbox.",
+        )
     try:
         res = await run_fenced_command(
             payload.command,
             cwd=target_cwd,
             timeout_s=payload.timeout_s,
             extra_secrets=[container.hub.hub_token()],
-            sandbox_mode=str(sandbox_cfg.get("mode") or "local").lower(),
+            sandbox_mode=sandbox_mode,
             docker_image=str(sandbox_cfg.get("docker_image") or "python:3.12-slim"),
             docker_network=str(sandbox_cfg.get("network") or "none"),
             memory_limit=str(sandbox_cfg.get("memory_limit") or "512m"),

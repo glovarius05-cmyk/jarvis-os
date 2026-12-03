@@ -12,6 +12,7 @@ from app.security.auth import (
     SESSION_TTL_SECONDS,
     extract_request_session_token,
 )
+from app.security.middleware import is_trusted_proxy
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -28,7 +29,9 @@ class EnableTotpPayload(BaseModel):
 
 
 def _set_session_cookie(response: Response, request: Request, token: str) -> None:
-    is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    client_host = request.client.host if request.client else None
+    forwarded_https = is_trusted_proxy(client_host) and request.headers.get("x-forwarded-proto") == "https"
+    is_https = request.url.scheme == "https" or forwarded_https
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=token,
@@ -100,6 +103,20 @@ def auth_logout(
     container.auth.logout(token)
     response.delete_cookie(SESSION_COOKIE_NAME)
     return {"ok": True}
+
+
+@router.post("/revoke-all")
+def auth_revoke_all(
+    request: Request,
+    response: Response,
+    container: AppContainer = Depends(get_container),
+) -> dict:
+    st = container.auth.status(extract_request_session_token(request.headers, request.cookies))
+    if not st.authenticated:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    revoked = container.auth.revoke_all_sessions()
+    response.delete_cookie(SESSION_COOKIE_NAME)
+    return {"ok": True, "revoked": revoked}
 
 
 @router.post("/totp/setup")

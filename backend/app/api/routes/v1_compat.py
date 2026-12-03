@@ -172,13 +172,27 @@ async def create_v1_chat_completion(request: Request) -> Any:
         if m.get("role") in {"user", "assistant", "tool"}
     ]
 
-    tools = await ctr.hub.discover_schemas(brain=brain, run_mode="full") if ctr.hub else []
-    tool_executor = ctr.hub.make_executor(brain=brain, run_mode="full") if ctr.hub else None
+    raw_cfg = ctr.settings.load()
+    requested_mode = str(
+        request.headers.get("x-jarvis-mode")
+        or body.get("mode")
+        or raw_cfg.get("default_run_mode")
+        or "auto"
+    ).strip().lower()
+    if requested_mode not in {"suggest", "auto", "full"}:
+        requested_mode = "suggest"
+
+    tools = await ctr.hub.discover_schemas(brain=brain, run_mode=requested_mode) if ctr.hub else []
+    tool_executor = (
+        ctr.hub.make_executor(brain=brain, run_mode=requested_mode, source="openai_compat")
+        if ctr.hub
+        else None
+    )
 
     engine = ctr.engine_router.build_engine(
         resolved_provider,
         brain=brain,
-        run_mode="full",
+        run_mode=requested_mode,
         model=resolved_model,
     )
 

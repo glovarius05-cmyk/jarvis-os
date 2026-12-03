@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from app.hub.approval import ApprovalManager
-from app.hub.permissions import PermLevel
+from app.hub.permissions import ExecutionContext, PermLevel, SecurityLevel
 from app.integrations.models import ActionDef, RiskLevel
 
 _DESTRUCTIVE_PATTERN = re.compile(
@@ -67,20 +67,40 @@ class IntegrationPolicy:
         brain: str,
         run_mode: str = "full",
         approval_config: dict[str, Any] | None = None,
+        context: ExecutionContext | None = None,
     ) -> tuple[bool, str]:
-        """Check if action requires human confirmation, and request it through ApprovalManager."""
+        """Check if action is authorized by SecurityLevel and human confirmation via ApprovalManager."""
+        ctx = context or ExecutionContext.from_params(
+            session_id=session_id,
+            brain=brain,
+            source="integration",
+            run_mode=run_mode,
+            account_context={"account_id": account_id, "account_identifier": account_identifier},
+        )
         effective_risk = self.determine_risk(action, args)
+        required_perm = self.map_to_perm_level(effective_risk)
+        required_sec = SecurityLevel.from_perm_level(required_perm)
+
+        # Enforce L0-L5 security level from ExecutionContext (unknown run_mode downgrades to L0_OBSERVE)
+        if ctx.security_level < required_sec:
+            return (
+                False,
+                f"Permission denied: integration action '{action.id}' requires {required_sec.name}, "
+                f"but context security level is {ctx.security_level.name} (run_mode={ctx.run_mode}).",
+            )
+
         cfg = approval_config or {}
         auto_approved = set(cfg.get("auto_approve_tools", []))
 
-        # Check if action is exempted via explicit auto_approve setting
-        if action.id in auto_approved:
+        # Non-critical tools may be exempted via explicit auto_approve_tools,
+        # but RiskLevel.SENSITIVE (L4_CRITICAL) can NEVER be bypassed via auto_approve_tools.
+        if effective_risk != RiskLevel.SENSITIVE and action.id in auto_approved:
             return True, "auto_approved_by_settings"
 
         needs_approval = False
         reason = ""
 
-        # Sensitive actions ALWAYS require owner approval, even in 'full' mode
+        # Sensitive actions ALWAYS require owner approval, even in 'full' mode or auto_approve_tools
         if effective_risk == RiskLevel.SENSITIVE:
             needs_approval = True
             reason = (
@@ -95,8 +115,14 @@ class IntegrationPolicy:
                 needs_approval = True
                 reason = f"Действие на изменение данных '{action.name}' требует подтверждения руководителя."
 
-        if not needs_approval or self._approval_manager is None:
+        if not needs_approval:
             return True, "approval_not_required"
+
+        if self._approval_manager is None:
+            return (
+                False,
+                f"ApprovalManager unavailable; '{action.id}' requires explicit approval (fail-closed).",
+            )
 
         timeout_s = float(cfg.get("timeout_s", 120.0))
 
@@ -108,17 +134,25 @@ class IntegrationPolicy:
             "account_id": account_id,
             "account_identifier": account_identifier,
             "risk_level": effective_risk.value,
+            "operation_id": ctx.operation_id,
+            "actor_id": ctx.identity,
+            "source": ctx.source,
             "parameters": args,
         }
 
         approved, reason_resp = await self._approval_manager.request_approval(
-            session_id=session_id or "default",
-            brain=brain,
+            session_id=ctx.session_id or "default",
+            brain=ctx.brain,
             tool_name=action.id,
             args=approval_args,
             reason=reason,
-            channel="web",
+            channel=ctx.source if ctx.source in {"web", "telegram", "mobile"} else "web",
             timeout_s=timeout_s,
+            actor_id=ctx.identity,
+            operation_id=ctx.operation_id,
+            account_id=account_id,
+            risk_level=effective_risk.value,
+            audit_metadata={"provider_id": action.provider_id, "source": ctx.source},
         )
 
         if not approved:

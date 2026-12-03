@@ -10,7 +10,8 @@ from __future__ import annotations
 import json
 import threading
 import time
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, field
 from enum import IntEnum
 from pathlib import Path
 from typing import Any
@@ -65,6 +66,14 @@ class SecurityLevel(IntEnum):
     def requires_approval(self) -> bool:
         return self >= SecurityLevel.L4_CRITICAL
 
+    @classmethod
+    def from_perm_level(cls, perm: "PermLevel") -> "SecurityLevel":
+        if perm <= PermLevel.READONLY:
+            return cls.L0_OBSERVE
+        if perm == PermLevel.SAFE:
+            return cls.L2_INTERNAL_WRITE
+        return cls.L3_EXTERNAL_WRITE
+
 
 class PermLevel(IntEnum):
     READONLY = 0
@@ -94,8 +103,109 @@ class PermLevel(IntEnum):
 
 
 def mode_to_level(run_mode: str | None) -> PermLevel:
-    """Convert run mode ('suggest' | 'auto' | 'full') to maximum allowed PermLevel."""
-    return PermLevel.parse(run_mode, default=PermLevel.FULL)
+    """Convert run mode ('suggest' | 'auto' | 'full' | l0..l5) to maximum allowed PermLevel.
+
+    Unknown or missing modes safely downgrade to READONLY (never FULL).
+    """
+    return PermLevel.parse(run_mode, default=PermLevel.READONLY)
+
+
+@dataclass(frozen=True)
+class ExecutionContext:
+    """Unified security and execution context passed across all channels, runtime, and tools."""
+
+    identity: str = "owner"
+    session_id: str = "default"
+    brain: str = "Brain Default"
+    source: str = "system"
+    run_mode: str = "auto"
+    security_level: SecurityLevel = SecurityLevel.L2_INTERNAL_WRITE
+    tool_permissions: dict[str, Any] = field(default_factory=dict)
+    account_context: dict[str, Any] = field(default_factory=dict)
+    operation_id: str = field(default_factory=lambda: f"op_{uuid.uuid4().hex[:12]}")
+
+    @classmethod
+    def from_params(
+        cls,
+        *,
+        identity: str = "owner",
+        session_id: str = "default",
+        brain: str = "Brain Default",
+        source: str = "system",
+        run_mode: str | None = "auto",
+        tool_permissions: dict[str, Any] | None = None,
+        account_context: dict[str, Any] | None = None,
+        operation_id: str | None = None,
+    ) -> "ExecutionContext":
+        sec_lvl = SecurityLevel.parse(run_mode, default=SecurityLevel.L0_OBSERVE)
+        raw_mode = (run_mode or "").strip().lower()
+        # Normalize unknown modes safely to read-only ('suggest')
+        known_modes = {
+            "suggest", "readonly", "read", "observe", "l0",
+            "l1", "draft",
+            "auto", "safe", "internal_write", "l2",
+            "full", "write", "external_write", "l3",
+            "critical", "sensitive", "l4",
+            "admin", "administrator", "l5",
+            "consensus", "debate",
+        }
+        norm_mode = raw_mode if raw_mode in known_modes else "suggest"
+        if norm_mode in {"consensus", "debate"}:
+            sec_lvl = SecurityLevel.L0_OBSERVE
+        return cls(
+            identity=identity or "owner",
+            session_id=session_id or "default",
+            brain=brain or "Brain Default",
+            source=source or "system",
+            run_mode=norm_mode,
+            security_level=sec_lvl,
+            tool_permissions=dict(tool_permissions or {}),
+            account_context=dict(account_context or {}),
+            operation_id=operation_id or f"op_{uuid.uuid4().hex[:12]}",
+        )
+
+
+def evaluate_security_gate(
+    *,
+    tool_name: str,
+    required: str | PermLevel | SecurityLevel,
+    connection_perm: str | PermLevel,
+    context: ExecutionContext,
+) -> tuple[bool, str, SecurityLevel]:
+    """Evaluate L0-L5 security policy + per-context tool permissions."""
+    perms = context.tool_permissions or {}
+    deny_list = set(perms.get("deny") or [])
+    if tool_name in deny_list:
+        return False, f"Permission denied: tool '{tool_name}' is explicitly denied in ExecutionContext.", SecurityLevel.L0_OBSERVE
+
+    allow_list = perms.get("allow")
+    if isinstance(allow_list, (list, tuple, set)) and len(allow_list) > 0 and tool_name not in allow_list:
+        return False, f"Permission denied: tool '{tool_name}' is not in ExecutionContext allowlist.", SecurityLevel.L0_OBSERVE
+
+    if isinstance(required, SecurityLevel):
+        req_sec = required
+        req_perm = required.to_perm_level()
+    else:
+        req_perm = required if isinstance(required, PermLevel) else PermLevel.parse(required, PermLevel.FULL)
+        req_sec = SecurityLevel.from_perm_level(req_perm)
+
+    eff_sec = min(context.security_level, SecurityLevel.from_perm_level(
+        connection_perm if isinstance(connection_perm, PermLevel) else PermLevel.parse(connection_perm, PermLevel.READONLY)
+    ))
+    max_level_override = perms.get("max_level")
+    if max_level_override is not None:
+        eff_sec = min(eff_sec, SecurityLevel.parse(str(max_level_override), default=SecurityLevel.L0_OBSERVE))
+
+    if req_sec <= eff_sec:
+        return True, f"allowed ({req_sec.name} <= {eff_sec.name})", eff_sec
+
+    return (
+        False,
+        f"Permission denied by MCP Hub: tool requires '{req_perm.label()}' ({req_sec.name}), "
+        f"but effective level is '{eff_sec.to_perm_level().label()}' ({eff_sec.name}) "
+        f"(tool={tool_name}, source={context.source}, run_mode={context.run_mode}, conn_perm={connection_perm}).",
+        eff_sec,
+    )
 
 
 def effective_level(connection_perm: str | PermLevel, run_mode: str | PermLevel) -> PermLevel:
@@ -133,9 +243,12 @@ class AuditEntry:
     allowed: bool
     reason: str
     duration_ms: float = 0.0
+    operation_id: str = ""
+    actor_id: str = ""
+    security_level: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "ts": round(self.ts, 3),
             "brain": self.brain,
             "session_id": self.session_id,
@@ -146,6 +259,13 @@ class AuditEntry:
             "reason": self.reason,
             "duration_ms": round(self.duration_ms, 2),
         }
+        if self.operation_id:
+            out["operation_id"] = self.operation_id
+        if self.actor_id:
+            out["actor_id"] = self.actor_id
+        if self.security_level:
+            out["security_level"] = self.security_level
+        return out
 
 
 class AuditLogger:

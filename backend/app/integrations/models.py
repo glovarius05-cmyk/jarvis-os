@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
+
+ExecutionOutcome = Literal["success", "denied", "failed", "reconciliation_required"]
 
 
 class RiskLevel(str, Enum):
@@ -70,6 +72,7 @@ class ProviderMeta:
     icon: str = ""
     docs_url: str = ""
     configurable: bool = True  # requires client_id/client_secret in settings/env
+    maturity: str = "verified"  # verified | beta | experimental | unavailable
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -83,6 +86,7 @@ class ProviderMeta:
             "icon": self.icon,
             "docs_url": self.docs_url,
             "configurable": self.configurable,
+            "maturity": self.maturity,
         }
 
 
@@ -211,3 +215,41 @@ class TriggerEvent:
             "received_at": round(self.received_at, 3),
             "processed_at": round(self.processed_at, 3),
         }
+
+
+@dataclass
+class IntegrationExecutionResult:
+    """Structured outcome for every integration action execution."""
+
+    status: ExecutionOutcome  # success | denied | failed | reconciliation_required
+    action_id: str
+    provider_id: str
+    account_id: str = ""
+    operation_id: str = ""
+    result: Any = None
+    error: str = ""
+    duration_ms: float = 0.0
+
+    @property
+    def ok(self) -> bool:
+        return self.status == "success"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "status": self.status,
+            "action_id": self.action_id,
+            "provider_id": self.provider_id,
+            "account_id": self.account_id,
+            "operation_id": self.operation_id,
+            "result": self.result,
+            "error": self.error,
+            "duration_ms": round(self.duration_ms, 2),
+        }
+
+    def __str__(self) -> str:
+        if self.status == "denied":
+            return f"ОТКЛОНЕНО РУКОВОДИТЕЛЕМ: {self.error}"
+        if self.status == "success":
+            return str(self.result)
+        return f"{self.status.upper()}: {self.error}"

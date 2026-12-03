@@ -201,7 +201,12 @@ class TelegramBotService:
                 )
             return False
 
-        res = await self._shell.handle_message(channel="telegram", peer_id=chat_id, text=text, run_mode="full")
+        raw_cfg = self._settings.load()
+        tg_cfg = raw_cfg.get("telegram") if isinstance(raw_cfg.get("telegram"), dict) else {}
+        tg_mode = str(tg_cfg.get("run_mode") or raw_cfg.get("default_run_mode") or "auto").strip().lower()
+        if tg_mode not in {"suggest", "auto", "full"}:
+            tg_mode = "suggest"
+        res = await self._shell.handle_message(channel="telegram", peer_id=chat_id, text=text, run_mode=tg_mode)
         reply = str(res.get("reply") or "").strip()
         if reply:
             await self.send_message(chat_id, reply)

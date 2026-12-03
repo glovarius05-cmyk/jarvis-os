@@ -1,16 +1,20 @@
-"""Execution engine for integration actions with account routing, token refresh, and audit recording."""
+"""Execution engine for integration actions with single-flight refresh, account disambiguation, retries, and structured results."""
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import time
 import uuid
 from typing import Any
 
+from app.hub.permissions import ExecutionContext
 from app.integrations.models import (
     AccountStatus,
     ActionDef,
     ConnectedAccount,
     ExecutionRecord,
+    IntegrationExecutionResult,
     RiskLevel,
 )
 from app.integrations.oauth import OAuthEngine
@@ -18,10 +22,13 @@ from app.integrations.policy import IntegrationPolicy
 from app.integrations.providers.base import BaseProvider
 from app.integrations.registry import IntegrationRegistry
 from app.integrations.storage import IntegrationStorage
+from app.security.redaction import redact_payload
+
+DEFAULT_PROVIDER_TIMEOUT_S = 30.0
 
 
 class IntegrationExecutor:
-    """Coordinates account resolution, credential auto-refresh, execution, and audit logging."""
+    """Coordinates account resolution, single-flight token refresh, validation, execution, and audit logging."""
 
     def __init__(
         self,
@@ -34,6 +41,14 @@ class IntegrationExecutor:
         self._storage = storage
         self._oauth = oauth
         self._policy = policy
+        self._refresh_locks: dict[str, asyncio.Lock] = {}
+
+    def _get_refresh_lock(self, account_id: str) -> asyncio.Lock:
+        lock = self._refresh_locks.get(account_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._refresh_locks[account_id] = lock
+        return lock
 
     async def execute(
         self,
@@ -45,8 +60,47 @@ class IntegrationExecutor:
         brain: str = "Brain Default",
         run_mode: str = "full",
         approval_config: dict[str, Any] | None = None,
+        context: ExecutionContext | None = None,
     ) -> Any:
+        """Backward-compatible execution entrypoint returning raw result on success or raising/returning denial."""
+        res = await self.execute_structured(
+            action_id=action_id,
+            args=args,
+            account_id=account_id,
+            session_id=session_id,
+            brain=brain,
+            run_mode=run_mode,
+            approval_config=approval_config,
+            context=context,
+        )
+        if res.status == "success":
+            return res.result
+        if res.status == "denied":
+            return f"ОТКЛОНЕНО РУКОВОДИТЕЛЕМ: {res.error}"
+        if res.status == "reconciliation_required":
+            return {
+                "status": "reconciliation_required",
+                "operation_id": res.operation_id,
+                "error": res.error,
+            }
+        raise RuntimeError(res.error)
+
+    async def execute_structured(
+        self,
+        action_id: str,
+        args: dict[str, Any],
+        *,
+        account_id: str | None = None,
+        session_id: str = "default",
+        brain: str = "Brain Default",
+        run_mode: str = "full",
+        approval_config: dict[str, Any] | None = None,
+        context: ExecutionContext | None = None,
+        timeout_s: float = DEFAULT_PROVIDER_TIMEOUT_S,
+    ) -> IntegrationExecutionResult:
+        """Execute an integration action and always return a structured IntegrationExecutionResult."""
         t0 = time.perf_counter()
+        op_id = context.operation_id if context else f"op_{uuid.uuid4().hex[:12]}"
         action = self._registry.get_action(action_id)
         if action is None:
             raise ValueError(f"Инструмент '{action_id}' не найден в реестре интеграций.")
@@ -55,9 +109,34 @@ class IntegrationExecutor:
         if provider is None:
             raise ValueError(f"Провайдер '{action.provider_id}' не зарегистрирован.")
 
-        # 1. Resolve target connected account
-        account = self._resolve_account(action.provider_id, account_id)
+        effective_risk = self._policy.determine_risk(action, args)
+
+        # 0. Schema validation (required fields)
+        schema_err = self._validate_args_schema(action, args)
+        if schema_err:
+            return IntegrationExecutionResult(
+                status="failed",
+                action_id=action_id,
+                provider_id=action.provider_id,
+                operation_id=op_id,
+                error=schema_err,
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+
+        # 1. Resolve target connected account (require explicit selection on ambiguous critical actions)
+        account, acct_err = self._resolve_account_strict(action.provider_id, account_id, effective_risk)
         if account is None:
+            if acct_err == "ambiguous":
+                accounts = self._storage.list_accounts(provider_id=action.provider_id)
+                choices = ", ".join(f"{a.id} ({a.account_identifier})" for a in accounts)
+                return IntegrationExecutionResult(
+                    status="denied",
+                    action_id=action_id,
+                    provider_id=action.provider_id,
+                    operation_id=op_id,
+                    error=f"Неоднозначный выбор аккаунта для '{action_id}': подключено несколько аккаунтов ({choices}). Укажите account_id явно.",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
             raise RuntimeError(
                 f"Сервис '{provider.meta.name}' не подключен. "
                 f"Перейдите в Integration Hub (Раздел Connections) для подключения аккаунта."
@@ -69,7 +148,21 @@ class IntegrationExecutor:
                 f"Требуется повторная авторизация (Re-auth)."
             )
 
-        # 2. Retrieve credentials and auto-refresh access token if expired
+        # Scope validation when account has explicit granted scopes
+        if action.required_scopes and account.scopes:
+            missing = [s for s in action.required_scopes if s not in set(account.scopes)]
+            if missing:
+                return IntegrationExecutionResult(
+                    status="denied",
+                    action_id=action_id,
+                    provider_id=action.provider_id,
+                    account_id=account.id,
+                    operation_id=op_id,
+                    error=f"Недостаточно OAuth scopes для '{action_id}': требуются {missing}.",
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+
+        # 2. Retrieve credentials and single-flight auto-refresh access token if expired
         credentials = self._storage.get_credentials(account.id)
         if not credentials or not credentials.get("access_token"):
             raise RuntimeError(f"Учетные данные для аккаунта {account.account_identifier} не найдены в хранилище.")
@@ -86,6 +179,7 @@ class IntegrationExecutor:
             brain=brain,
             run_mode=run_mode,
             approval_config=approval_config,
+            context=context,
         )
         if not approved:
             duration_ms = (time.perf_counter() - t0) * 1000.0
@@ -98,45 +192,156 @@ class IntegrationExecutor:
                 error_message=f"Approval denied: {reason_appr}",
                 args=args,
             )
-            return f"ОТКЛОНЕНО РУКОВОДИТЕЛЕМ: {reason_appr}"
-
-        # 4. Execute through provider
-        exec_status = "success"
-        err_msg = ""
-        result: Any = None
-        try:
-            result = await provider.execute_action(action_id, args, account, credentials)
-            return result
-        except Exception as exc:
-            exec_status = "error"
-            err_msg = str(exc)
-            raise
-        finally:
-            duration_ms = (time.perf_counter() - t0) * 1000.0
-            self._record_audit(
-                action=action,
-                account=account,
-                session_id=session_id,
-                status=exec_status,
+            return IntegrationExecutionResult(
+                status="denied",
+                action_id=action_id,
+                provider_id=action.provider_id,
+                account_id=account.id,
+                operation_id=op_id,
+                error=reason_appr,
                 duration_ms=duration_ms,
-                error_message=err_msg,
-                args=args,
             )
 
+        # 4. Execute through provider with timeout, safe READ retries, and ambiguous-outcome reconciliation
+        max_attempts = 2 if effective_risk == RiskLevel.READ else 1
+        last_exc: Exception | None = None
+        for attempt in range(max_attempts):
+            try:
+                result = await asyncio.wait_for(
+                    provider.execute_action(action_id, args, account, credentials),
+                    timeout=max(0.1, float(timeout_s)),
+                )
+                duration_ms = (time.perf_counter() - t0) * 1000.0
+                self._record_audit(
+                    action=action,
+                    account=account,
+                    session_id=session_id,
+                    status="success",
+                    duration_ms=duration_ms,
+                    error_message="",
+                    args=args,
+                )
+                return IntegrationExecutionResult(
+                    status="success",
+                    action_id=action_id,
+                    provider_id=action.provider_id,
+                    account_id=account.id,
+                    operation_id=op_id,
+                    result=result,
+                    duration_ms=duration_ms,
+                )
+            except (TimeoutError, asyncio.TimeoutError, ConnectionError) as exc:
+                last_exc = exc
+                if effective_risk == RiskLevel.READ and attempt + 1 < max_attempts:
+                    await asyncio.sleep(0.05)
+                    continue
+                duration_ms = (time.perf_counter() - t0) * 1000.0
+                if effective_risk in (RiskLevel.WRITE, RiskLevel.SENSITIVE):
+                    err_msg = f"Ambiguous outcome ({type(exc).__name__}): {exc}"
+                    self._record_audit(
+                        action=action,
+                        account=account,
+                        session_id=session_id,
+                        status="reconciliation_required",
+                        duration_ms=duration_ms,
+                        error_message=err_msg,
+                        args=args,
+                    )
+                    return IntegrationExecutionResult(
+                        status="reconciliation_required",
+                        action_id=action_id,
+                        provider_id=action.provider_id,
+                        account_id=account.id,
+                        operation_id=op_id,
+                        error=err_msg,
+                        duration_ms=duration_ms,
+                    )
+                self._record_audit(
+                    action=action,
+                    account=account,
+                    session_id=session_id,
+                    status="error",
+                    duration_ms=duration_ms,
+                    error_message=str(exc),
+                    args=args,
+                )
+                return IntegrationExecutionResult(
+                    status="failed",
+                    action_id=action_id,
+                    provider_id=action.provider_id,
+                    account_id=account.id,
+                    operation_id=op_id,
+                    error=str(exc),
+                    duration_ms=duration_ms,
+                )
+            except Exception as exc:  # noqa: BLE001
+                duration_ms = (time.perf_counter() - t0) * 1000.0
+                self._record_audit(
+                    action=action,
+                    account=account,
+                    session_id=session_id,
+                    status="error",
+                    duration_ms=duration_ms,
+                    error_message=str(exc),
+                    args=args,
+                )
+                return IntegrationExecutionResult(
+                    status="failed",
+                    action_id=action_id,
+                    provider_id=action.provider_id,
+                    account_id=account.id,
+                    operation_id=op_id,
+                    error=str(exc),
+                    duration_ms=duration_ms,
+                )
+
+        duration_ms = (time.perf_counter() - t0) * 1000.0
+        return IntegrationExecutionResult(
+            status="failed",
+            action_id=action_id,
+            provider_id=action.provider_id,
+            account_id=account.id,
+            operation_id=op_id,
+            error=str(last_exc or "Unknown execution failure"),
+            duration_ms=duration_ms,
+        )
+
+    @staticmethod
+    def _validate_args_schema(action: ActionDef, args: dict[str, Any]) -> str | None:
+        if not isinstance(args, dict):
+            return "Arguments must be a JSON object."
+        schema = action.parameters if isinstance(action.parameters, dict) else {}
+        required = schema.get("required") or []
+        for field_name in required:
+            if field_name not in args or args.get(field_name) in (None, ""):
+                return f"Missing required parameter '{field_name}' for action '{action.id}'."
+        return None
+
     def _resolve_account(self, provider_id: str, account_id: str | None) -> ConnectedAccount | None:
+        acct, _ = self._resolve_account_strict(provider_id, account_id, RiskLevel.READ)
+        return acct
+
+    def _resolve_account_strict(
+        self,
+        provider_id: str,
+        account_id: str | None,
+        risk_level: RiskLevel,
+    ) -> tuple[ConnectedAccount | None, str]:
         accounts = self._storage.list_accounts(provider_id=provider_id)
         if not accounts:
-            return None
+            return None, "missing"
         if account_id:
             for a in accounts:
                 if a.id == account_id:
-                    return a
-            return None
-        # Default to the first active connected account
+                    return a, ""
+            return None, "not_found"
+        active = [a for a in accounts if a.status in (AccountStatus.CONNECTED, AccountStatus.EXPIRED)]
+        if len(active) > 1 and risk_level in (RiskLevel.WRITE, RiskLevel.SENSITIVE):
+            return None, "ambiguous"
         for a in accounts:
             if a.status == AccountStatus.CONNECTED:
-                return a
-        return accounts[0]
+                return a, ""
+        return accounts[0], ""
 
     async def _ensure_fresh_token(
         self,
@@ -144,17 +349,28 @@ class IntegrationExecutor:
         account: ConnectedAccount,
         credentials: dict[str, Any],
     ) -> dict[str, Any]:
-        """Automatically refresh access token if expiration is within 60 seconds."""
+        """Single-flight token refresh per account_id if expiration is within 60 seconds."""
         expires_at = float(credentials.get("expires_at") or 0.0)
         refresh_token = str(credentials.get("refresh_token") or "")
         now = time.time()
 
-        if refresh_token and expires_at > 0 and now >= (expires_at - 60.0):
+        if not (refresh_token and expires_at > 0 and now >= (expires_at - 60.0)):
+            return credentials
+
+        async with self._get_refresh_lock(account.id):
+            # Re-read credentials after acquiring lock in case another coroutine already refreshed
+            latest = self._storage.get_credentials(account.id) or credentials
+            latest_exp = float(latest.get("expires_at") or 0.0)
+            latest_ref = str(latest.get("refresh_token") or refresh_token)
+            now = time.time()
+            if latest_exp > 0 and now < (latest_exp - 60.0):
+                return latest
+
             try:
                 oauth_cfg = provider.get_oauth_config({})
-                refreshed = await self._oauth.refresh_access_token(oauth_cfg, refresh_token)
+                refreshed = await self._oauth.refresh_access_token(oauth_cfg, latest_ref)
                 new_access = str(refreshed.get("access_token") or "")
-                new_refresh = str(refreshed.get("refresh_token") or refresh_token)
+                new_refresh = str(refreshed.get("refresh_token") or latest_ref)
                 new_expires_in = float(refreshed.get("expires_in") or 3600.0)
 
                 if new_access:
@@ -166,14 +382,15 @@ class IntegrationExecutor:
                         expires_at=now + new_expires_in,
                         raw_data=refreshed,
                     )
-                    credentials["access_token"] = new_access
-                    credentials["expires_at"] = now + new_expires_in
+                    latest["access_token"] = new_access
+                    latest["refresh_token"] = new_refresh
+                    latest["expires_at"] = now + new_expires_in
             except Exception as exc:
                 account.status = AccountStatus.EXPIRED
                 account.error_message = f"Token refresh failed: {exc}"
                 self._storage.save_account(account)
 
-        return credentials
+            return latest
 
     def _record_audit(
         self,
@@ -187,8 +404,7 @@ class IntegrationExecutor:
         args: dict[str, Any],
     ) -> None:
         try:
-            # Mask sensitive parameters in audit summary
-            safe_args = {k: ("***" if "password" in k.lower() or "secret" in k.lower() else v) for k, v in args.items()}
+            safe_args = redact_payload(args)
             rec = ExecutionRecord(
                 id=f"exec_{uuid.uuid4().hex[:12]}",
                 action_id=action.id,
@@ -203,5 +419,5 @@ class IntegrationExecutor:
                 args_summary=str(safe_args)[:500],
             )
             self._storage.record_execution(rec)
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Failed to record integration audit: %s", exc)

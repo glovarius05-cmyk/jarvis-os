@@ -28,7 +28,15 @@ from app.brain.vault import VaultManager, VaultPathError, safe_resolve
 from app.engines.base import ToolExecutor
 from app.hub.builtin_tools import ToolDefinition, build_builtin_tools
 from app.hub.mcp_client import MCPClientPool, MCPConnectionStore
-from app.hub.permissions import AuditEntry, AuditLogger, PermLevel, is_tool_allowed
+from app.hub.permissions import (
+    AuditEntry,
+    AuditLogger,
+    ExecutionContext,
+    PermLevel,
+    SecurityLevel,
+    evaluate_security_gate,
+    is_tool_allowed,
+)
 from app.hub.shaper import ToolResultShaper, ToolResultStore
 from app.security.secrets import SecretStore
 
@@ -226,9 +234,17 @@ class MCPHubGateway:
         run_mode: str = "full",
         session_id: str = "",
         for_model: bool = True,
+        context: ExecutionContext | None = None,
+        source: str = "system",
     ) -> str:
-        """Execute a tool through the hard permission gate, audit log, and result shaper."""
+        """Execute a tool through the Unified Security Gateway (L0-L5), audit log, and result shaper."""
         t0 = time.perf_counter()
+        ctx = context or ExecutionContext.from_params(
+            session_id=session_id or "default",
+            brain=brain,
+            source=source,
+            run_mode=run_mode,
+        )
         defs = await self.all_tool_definitions(brain)
         tool = defs.get(name)
         if tool is None:
@@ -237,111 +253,144 @@ class MCPHubGateway:
                 AuditEntry(
                     ts=time.time(),
                     brain=brain,
-                    session_id=session_id,
-                    run_mode=run_mode,
+                    session_id=ctx.session_id,
+                    run_mode=ctx.run_mode,
                     tool=name,
                     source="unknown",
                     allowed=False,
                     reason="unknown tool",
+                    operation_id=ctx.operation_id,
+                    actor_id=ctx.identity,
+                    security_level=ctx.security_level.name,
                 )
             )
             return msg
 
-        allowed, reason = is_tool_allowed(
+        allowed, reason, eff_sec = evaluate_security_gate(
+            tool_name=name,
             required=tool.required_perm,
             connection_perm=tool.connection_perm,
-            run_mode=run_mode,
+            context=ctx,
         )
         if not allowed:
             self.audit.record(
                 AuditEntry(
                     ts=time.time(),
                     brain=brain,
-                    session_id=session_id,
-                    run_mode=run_mode,
+                    session_id=ctx.session_id,
+                    run_mode=ctx.run_mode,
                     tool=name,
                     source=tool.source,
                     allowed=False,
                     reason=reason,
+                    operation_id=ctx.operation_id,
+                    actor_id=ctx.identity,
+                    security_level=eff_sec.name,
                 )
             )
             return f"ERROR: {reason}"
 
-        # Human-in-the-loop interactive approval gate
-        if self._approval_manager is not None:
-            approval_cfg = {}
-            if self._settings_store is not None:
-                try:
-                    loaded = self._settings_store.load()
-                    approval_cfg = loaded.get("approval", {}) if isinstance(loaded, dict) else {}
-                except Exception:
-                    approval_cfg = {}
+        # Human-in-the-loop interactive approval gate (fail-closed)
+        approval_cfg = {}
+        if self._settings_store is not None:
+            try:
+                loaded = self._settings_store.load()
+                approval_cfg = loaded.get("approval", {}) if isinstance(loaded, dict) else {}
+            except Exception:
+                approval_cfg = {}
 
-            require_for_full = bool(approval_cfg.get("require_for_full_tools", False))
-            require_for_dangerous = bool(approval_cfg.get("require_for_dangerous_actions", True))
-            auto_approved = set(approval_cfg.get("auto_approve_tools", []))
-            timeout_s = float(approval_cfg.get("timeout_s", 120.0))
+        require_for_full = bool(approval_cfg.get("require_for_full_tools", False))
+        require_for_dangerous = bool(approval_cfg.get("require_for_dangerous_actions", True))
+        auto_approved = set(approval_cfg.get("auto_approve_tools", []))
+        timeout_s = float(approval_cfg.get("timeout_s", 120.0))
 
-            req_level = tool.required_perm if isinstance(tool.required_perm, PermLevel) else PermLevel.parse(tool.required_perm, PermLevel.FULL)
-            needs_approval = False
-            approval_reason = f"Tool '{name}' requires human confirmation (Full permission level)"
+        req_level = tool.required_perm if isinstance(tool.required_perm, PermLevel) else PermLevel.parse(tool.required_perm, PermLevel.FULL)
+        needs_approval = False
+        approval_reason = f"Tool '{name}' requires human confirmation (Full permission level)"
 
-            destructive_action = ""
-            if name in ("composio_action", "mcp__composio__COMPOSIO_EXECUTE_TOOL") and isinstance(args, dict):
-                act_str = str(args.get("action_name") or args.get("tool_name") or "").strip()
-                if act_str and _DANGEROUS_ACTION_RE.search(act_str):
-                    destructive_action = act_str
-            elif name == "composio_gmail" and isinstance(args, dict):
-                g_act = str(args.get("action") or "").strip().lower()
-                raw_perm = args.get("permanent", False)
-                is_perm = (
-                    raw_perm.strip().lower() in ("1", "true", "yes", "on")
-                    if isinstance(raw_perm, str)
-                    else bool(raw_perm)
-                ) or g_act in ("delete_forever", "hard_delete", "purge", "permanent_delete")
-                if is_perm and g_act in (
-                    "trash",
-                    "delete",
-                    "remove",
-                    "move_to_trash",
-                    "delete_forever",
-                    "hard_delete",
-                    "purge",
-                    "permanent_delete",
-                ):
-                    destructive_action = "GMAIL_DELETE_MESSAGE"
+        destructive_action = ""
+        if name in ("composio_action", "mcp__composio__COMPOSIO_EXECUTE_TOOL") and isinstance(args, dict):
+            act_str = str(args.get("action_name") or args.get("tool_name") or "").strip()
+            if act_str and _DANGEROUS_ACTION_RE.search(act_str):
+                destructive_action = act_str
+        elif name == "composio_gmail" and isinstance(args, dict):
+            g_act = str(args.get("action") or "").strip().lower()
+            raw_perm = args.get("permanent", False)
+            is_perm = (
+                raw_perm.strip().lower() in ("1", "true", "yes", "on")
+                if isinstance(raw_perm, str)
+                else bool(raw_perm)
+            ) or g_act in ("delete_forever", "hard_delete", "purge", "permanent_delete")
+            if is_perm and g_act in (
+                "trash",
+                "delete",
+                "remove",
+                "move_to_trash",
+                "delete_forever",
+                "hard_delete",
+                "purge",
+                "permanent_delete",
+            ):
+                destructive_action = "GMAIL_DELETE_MESSAGE"
 
-            if name not in auto_approved:
-                if require_for_full and req_level == PermLevel.FULL:
-                    needs_approval = True
-                elif require_for_dangerous and destructive_action:
-                    needs_approval = True
-                    approval_reason = f"Destructive external action '{destructive_action}' requires human confirmation"
+        # Critical/destructive actions (L4_CRITICAL) can NEVER be bypassed via auto_approve_tools
+        if destructive_action and require_for_dangerous:
+            needs_approval = True
+            approval_reason = f"Destructive external action '{destructive_action}' requires human confirmation"
+        elif name not in auto_approved and require_for_full and req_level == PermLevel.FULL:
+            needs_approval = True
 
-            if needs_approval:
-                approved, reason_appr = await self._approval_manager.request_approval(
-                    session_id=session_id or "default",
-                    brain=brain,
-                    tool_name=name,
-                    args=args or {},
-                    reason=approval_reason,
-                    channel="web",
-                    timeout_s=timeout_s,
-                )
-                if not approved:
-                    self.audit.record(
-                        AuditEntry(
-                            ts=time.time(),
-                            brain=brain,
-                            session_id=session_id,
-                            run_mode=run_mode,
-                            tool=name,
-                            source=tool.source,
-                            allowed=False,
-                            reason=f"Approval denied: {reason_appr}",
-                        )
+        if needs_approval:
+            if self._approval_manager is None:
+                deny_msg = f"ApprovalManager unavailable; '{name}' requires explicit approval (fail-closed)."
+                self.audit.record(
+                    AuditEntry(
+                        ts=time.time(),
+                        brain=brain,
+                        session_id=ctx.session_id,
+                        run_mode=ctx.run_mode,
+                        tool=name,
+                        source=tool.source,
+                        allowed=False,
+                        reason=deny_msg,
+                        operation_id=ctx.operation_id,
+                        actor_id=ctx.identity,
+                        security_level=eff_sec.name,
                     )
-                    return f"ERROR: Execution of '{name}' denied: {reason_appr}"
+                )
+                return f"ERROR: Execution of '{name}' denied: {deny_msg}"
+
+            approved, reason_appr = await self._approval_manager.request_approval(
+                session_id=ctx.session_id or "default",
+                brain=brain,
+                tool_name=name,
+                args=args or {},
+                reason=approval_reason,
+                channel=ctx.source if ctx.source in {"web", "telegram", "mobile"} else "web",
+                timeout_s=timeout_s,
+                actor_id=ctx.identity,
+                operation_id=ctx.operation_id,
+                account_id=str((ctx.account_context or {}).get("account_id") or ""),
+                risk_level="critical" if destructive_action else eff_sec.name.lower(),
+                audit_metadata={"source": ctx.source, "destructive_action": destructive_action},
+            )
+            if not approved:
+                self.audit.record(
+                    AuditEntry(
+                        ts=time.time(),
+                        brain=brain,
+                        session_id=ctx.session_id,
+                        run_mode=ctx.run_mode,
+                        tool=name,
+                        source=tool.source,
+                        allowed=False,
+                        reason=f"Approval denied: {reason_appr}",
+                        operation_id=ctx.operation_id,
+                        actor_id=ctx.identity,
+                        security_level=eff_sec.name,
+                    )
+                )
+                return f"ERROR: Execution of '{name}' denied: {reason_appr}"
 
         if self._hook_runner is not None:
             await self._hook_runner(
@@ -374,13 +423,16 @@ class MCPHubGateway:
             AuditEntry(
                 ts=time.time(),
                 brain=brain,
-                session_id=session_id,
-                run_mode=run_mode,
+                session_id=ctx.session_id,
+                run_mode=ctx.run_mode,
                 tool=name,
                 source=tool.source,
                 allowed=True,
                 reason=reason,
                 duration_ms=elapsed_ms,
+                operation_id=ctx.operation_id,
+                actor_id=ctx.identity,
+                security_level=eff_sec.name,
             )
         )
         if self._telemetry is not None:
@@ -404,7 +456,15 @@ class MCPHubGateway:
             return self.shaper.shape(brain=brain, tool_name=name, raw_text=safe_text).text
         return safe_text
 
-    def make_executor(self, *, brain: str, run_mode: str = "full", session_id: str = "") -> ToolExecutor:
+    def make_executor(
+        self,
+        *,
+        brain: str,
+        run_mode: str = "full",
+        session_id: str = "",
+        context: ExecutionContext | None = None,
+        source: str = "engine",
+    ) -> ToolExecutor:
         async def _exec(name: str, args: dict[str, Any]) -> str:
             return await self.call_tool(
                 name=name,
@@ -413,6 +473,8 @@ class MCPHubGateway:
                 run_mode=run_mode,
                 session_id=session_id,
                 for_model=True,
+                context=context,
+                source=source,
             )
 
         return _exec
@@ -424,8 +486,15 @@ class MCPHubGateway:
         brain: str,
         run_mode: str = "full",
         session_id: str = "",
+        context: ExecutionContext | None = None,
     ) -> dict[str, Any]:
         """Handle MCP JSON-RPC 2.0 calls arriving at POST /hub/mcp from CLI engines."""
+        ctx = context or ExecutionContext.from_params(
+            session_id=session_id or "default",
+            brain=brain,
+            source="mcp_jsonrpc",
+            run_mode=run_mode,
+        )
         req_id = body.get("id")
         method = str(body.get("method") or "")
         params = body.get("params") if isinstance(body.get("params"), dict) else {}
@@ -451,10 +520,11 @@ class MCPHubGateway:
             defs = await self.all_tool_definitions(brain)
             mcp_tools = []
             for t in defs.values():
-                allowed, _ = is_tool_allowed(
+                allowed, _, _ = evaluate_security_gate(
+                    tool_name=t.name,
                     required=t.required_perm,
                     connection_perm=t.connection_perm,
-                    run_mode=run_mode,
+                    context=ctx,
                 )
                 if allowed:
                     mcp_tools.append(t.to_mcp_tool())
@@ -470,6 +540,8 @@ class MCPHubGateway:
                 run_mode=run_mode,
                 session_id=session_id,
                 for_model=True,
+                context=context,
+                source="mcp_jsonrpc",
             )
             is_err = output.startswith("ERROR:")
             return {

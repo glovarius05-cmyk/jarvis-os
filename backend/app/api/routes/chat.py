@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import get_container
 from app.container import AppContainer
 from app.security.auth import extract_request_session_token
+from app.security.middleware import is_websocket_origin_allowed
 
 router = APIRouter(tags=["chat"])
 
@@ -161,6 +162,10 @@ def upload_chat_file_base64(
 @router.websocket("/ws/chat")
 async def ws_chat(websocket: WebSocket) -> None:
     container: AppContainer = websocket.app.state.container
+
+    if not is_websocket_origin_allowed(websocket):
+        await websocket.close(code=4403, reason="WebSocket origin rejected")
+        return
 
     if container.auth.login_required():
         token = extract_request_session_token(

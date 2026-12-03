@@ -454,6 +454,27 @@ class IntegrationService:
     def search_tools(self, query: str, category: str = "") -> dict[str, Any]:
         return self.discovery.search_tools(query, category=category)
 
+    async def execute_action_structured(
+        self,
+        action_id: str,
+        arguments: dict[str, Any],
+        *,
+        account_id: str | None = None,
+        session_id: str = "default",
+        brain: str = "Brain Default",
+        run_mode: str = "full",
+    ):
+        approval_cfg = self._settings.load().get("approval", {}) if self._settings else {}
+        return await self.executor.execute_structured(
+            action_id=action_id,
+            args=arguments,
+            account_id=account_id,
+            session_id=session_id,
+            brain=brain,
+            run_mode=run_mode,
+            approval_config=approval_cfg,
+        )
+
     async def execute_action(
         self,
         action_id: str,

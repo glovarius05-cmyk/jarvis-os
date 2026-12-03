@@ -1500,6 +1500,17 @@ async def list_pending_approvals(
     return {"ok": True, "pending": pending}
 
 
+@router.get("/api/hub/approvals/history")
+async def list_approval_history(
+    session_id: str | None = None,
+    limit: int = Query(default=50, ge=1, le=500),
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """List persistent approval history across all states for Approval Center."""
+    history = container.approvals.list_history(session_id=session_id, limit=limit)
+    return {"ok": True, "history": history}
+
+
 @router.post("/api/hub/approvals/{approval_id}/resolve")
 async def resolve_approval(
     approval_id: str,
@@ -1514,5 +1525,17 @@ async def resolve_approval(
     if resolved is None:
         raise HTTPException(status_code=404, detail="Approval request not found, expired, or already resolved")
     return {"ok": True, "approval": resolved}
+
+
+@router.post("/api/hub/approvals/{approval_id}/cancel")
+async def cancel_approval(
+    approval_id: str,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Cancel a pending approval request."""
+    cancelled = await container.approvals.cancel(approval_id)
+    if cancelled is None:
+        raise HTTPException(status_code=404, detail="Approval request not found or already resolved")
+    return {"ok": True, "approval": cancelled}
 
 

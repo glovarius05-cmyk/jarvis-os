@@ -190,7 +190,7 @@ class ChatRuntime:
             pinned_model=session.pinned_model,
             role="main",
         )
-        normalized_mode = run_mode if run_mode in {"suggest", "auto", "full", "consensus", "debate"} else "full"
+        normalized_mode = run_mode if run_mode in {"suggest", "auto", "full", "consensus", "debate"} else "suggest"
 
         # Auto-title brand new sessions from the first user prompt
         if session.message_count == 0 and session.title in {"New chat", "Новый чат"}:

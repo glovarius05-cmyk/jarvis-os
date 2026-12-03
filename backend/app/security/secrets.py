@@ -11,19 +11,34 @@ import os
 from pathlib import Path
 from typing import Any
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 ENC_PREFIX = "enc:"
 
 
 class SecretStore:
-    """Encrypts and decrypts individual secret strings using a local Fernet key."""
+    """Encrypts and decrypts individual secret strings using local Fernet keys with rotation support."""
 
     def __init__(self, state_dir: Path) -> None:
         self._key_path = state_dir / ".secret_key"
-        self._fernet: Fernet | None = None
+        self._prev_key_path = state_dir / ".secret_key.prev"
+        self._fernet: MultiFernet | None = None
 
-    def _get_fernet(self) -> Fernet:
+    def _write_key_file(self, path: Path, raw: bytes) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(raw)
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+    def _get_fernet(self) -> MultiFernet:
         if self._fernet is not None:
             return self._fernet
 
@@ -32,20 +47,39 @@ class SecretStore:
             raw = self._key_path.read_bytes().strip()
         else:
             raw = Fernet.generate_key()
-            tmp = self._key_path.with_suffix(".tmp")
-            tmp.write_bytes(raw)
-            try:
-                os.chmod(tmp, 0o600)
-            except OSError:
-                pass
-            os.replace(tmp, self._key_path)
-            try:
-                os.chmod(self._key_path, 0o600)
-            except OSError:
-                pass
+            self._write_key_file(self._key_path, raw)
 
-        self._fernet = Fernet(raw)
+        keys = [Fernet(raw)]
+        if self._prev_key_path.exists():
+            prev_raw = self._prev_key_path.read_bytes().strip()
+            if prev_raw and prev_raw != raw:
+                keys.append(Fernet(prev_raw))
+
+        self._fernet = MultiFernet(keys)
         return self._fernet
+
+    def rotate_key(self) -> None:
+        """Rotate primary Fernet key while preserving previous key for seamless decryption."""
+        self._key_path.parent.mkdir(parents=True, exist_ok=True)
+        if self._key_path.exists():
+            old_raw = self._key_path.read_bytes().strip()
+            if old_raw:
+                self._write_key_file(self._prev_key_path, old_raw)
+        new_raw = Fernet.generate_key()
+        self._write_key_file(self._key_path, new_raw)
+        self._fernet = None
+        self._get_fernet()
+
+    def reencrypt(self, value: str) -> str:
+        """Re-encrypt an existing encrypted value under the current primary key."""
+        if not value or not value.startswith(ENC_PREFIX):
+            return self.encrypt(value)
+        token = value[len(ENC_PREFIX) :].encode("ascii")
+        try:
+            rotated = self._get_fernet().rotate(token).decode("ascii")
+            return f"{ENC_PREFIX}{rotated}"
+        except InvalidToken as exc:
+            raise ValueError("Failed to rotate secret: key mismatch or corrupted ciphertext") from exc
 
     def encrypt(self, plaintext: str) -> str:
         """Encrypt a non-empty string and prefix with 'enc:'. Already encrypted values pass through."""

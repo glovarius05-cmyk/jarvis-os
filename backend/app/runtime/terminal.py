@@ -9,24 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\bsk-(?:or-|ant-|proj-)?[A-Za-z0-9_-]{16,}\b"),
-    re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"),
-    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
-    re.compile(r"\benc:[A-Za-z0-9_=+-]{24,}\b"),
-    re.compile(r"Bearer\s+[A-Za-z0-9._-]{20,}", re.IGNORECASE),
-)
+from app.security.redaction import redact_text
 
 
 def redact_secrets(text: str, extra_secrets: Iterable[str] = ()) -> str:
     """Mask known API key patterns and explicit runtime tokens from terminal output."""
-    out = text or ""
-    for secret in extra_secrets:
-        if secret and len(secret) >= 8 and secret in out:
-            out = out.replace(secret, "[REDACTED]")
-    for pat in _SECRET_PATTERNS:
-        out = pat.sub("[REDACTED]", out)
-    return out
+    return redact_text(text, extra_secrets)
 
 
 def build_docker_sandbox_argv(

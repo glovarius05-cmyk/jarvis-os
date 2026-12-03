@@ -16,7 +16,10 @@ import websockets
 
 from app.api.deps import get_container
 from app.container import AppContainer
+from app.hub.permissions import ExecutionContext
 from app.security.auth import extract_request_session_token
+from app.security.middleware import is_websocket_origin_allowed
+from app.security.redaction import redact_payload, redact_text
 
 logger = logging.getLogger("jarvis.voice_live")
 
@@ -458,6 +461,10 @@ def voice_live_status(container: AppContainer = Depends(get_container)) -> dict[
 async def ws_voice_live(websocket: WebSocket) -> None:
     container: AppContainer = websocket.app.state.container
 
+    if not is_websocket_origin_allowed(websocket):
+        await websocket.close(code=4403, reason="WebSocket origin rejected")
+        return
+
     if container.auth.login_required():
         token = extract_request_session_token(
             websocket.headers,
@@ -485,6 +492,21 @@ async def ws_voice_live(websocket: WebSocket) -> None:
         model = f"models/{model}"
 
     active_brain = container.settings.load_public().get("active_brain", "Brain Default")
+    raw_cfg = container.settings.load()
+    voice_cfg = raw_cfg.get("voice") if isinstance(raw_cfg.get("voice"), dict) else {}
+    requested_mode = str(
+        websocket.query_params.get("mode")
+        or voice_cfg.get("run_mode")
+        or raw_cfg.get("default_run_mode")
+        or "auto"
+    ).strip()
+    voice_ctx = ExecutionContext.from_params(
+        identity="owner",
+        session_id=session_id or "voice-live",
+        brain=active_brain,
+        source="voice_live",
+        run_mode=requested_mode,
+    )
     ws_url = f"{GEMINI_LIVE_WS_BASE}?key={quote(api_key, safe='')}"
 
     user_buf: list[str] = []
@@ -611,7 +633,11 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                                                     fc_args["arguments"] = parsed_aj
                                             except Exception:  # noqa: BLE001
                                                 fc_args["arguments"] = {}
-                                    logger.info("Gemini Live toolCall: %s args=%s", fc_name, fc_args)
+                                    logger.info(
+                                        "Gemini Live toolCall: %s args_keys=%s",
+                                        fc_name,
+                                        sorted(redact_payload(fc_args).keys()),
+                                    )
                                     if fc_name == "end_voice_conversation":
                                         _flush_transcripts()
                                         await websocket.send_json({"type": "end_conversation", "reason": "tool_call"})
@@ -622,12 +648,18 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                                             brain=active_brain,
                                             name=fc_name,
                                             args=fc_args,
-                                            run_mode="full",
-                                            session_id=session_id or "voice-live",
+                                            run_mode=voice_ctx.run_mode,
+                                            session_id=voice_ctx.session_id,
+                                            context=voice_ctx,
+                                            source="voice_live",
                                         )
                                     except Exception as exc:  # noqa: BLE001
                                         result = f"Tool error: {exc}"
-                                    logger.info("Gemini Live toolResult: %s -> %s", fc_name, str(result)[:200])
+                                    logger.info(
+                                        "Gemini Live toolResult: %s len=%d",
+                                        fc_name,
+                                        len(redact_text(str(result))),
+                                    )
                                     await websocket.send_json(
                                         {
                                             "type": "tool",
