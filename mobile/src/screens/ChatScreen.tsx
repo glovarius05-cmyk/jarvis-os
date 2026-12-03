@@ -513,7 +513,7 @@ export function ChatScreen({
           provider,
           model,
           meta: {},
-          created_at: Date.now() / 1000,
+          created_at: messages[messages.length - 1]?.created_at ?? 0,
         },
       ]
     : messages;
