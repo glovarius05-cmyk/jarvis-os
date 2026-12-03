@@ -73,7 +73,10 @@ export function TasksScreen({ client, activeBrain }: Props) {
   }, [activeBrain, client]);
 
   useEffect(() => {
-    loadWork();
+    const id = setTimeout(() => {
+      void loadWork();
+    }, 0);
+    return () => clearTimeout(id);
   }, [loadWork]);
 
   const handleCreateTask = async () => {

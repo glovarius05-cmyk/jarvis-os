@@ -104,9 +104,12 @@ export function ChatScreen({
   const baseHeightRef = useRef(0);
   const curHeightRef = useRef(0);
   const activeSessionRef = useRef(sessionId);
-  activeSessionRef.current = sessionId;
   const autoSpeakRef = useRef(autoSpeak);
-  autoSpeakRef.current = autoSpeak;
+
+  useEffect(() => {
+    activeSessionRef.current = sessionId;
+    autoSpeakRef.current = autoSpeak;
+  }, [sessionId, autoSpeak]);
 
   const { speakingId, speakText, stop: stopTts } = useVoicePlayer(client);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
@@ -154,7 +157,10 @@ export function ChatScreen({
   }, [activeBrain, client, loadSessionMessages, onActiveSessionChange]);
 
   useEffect(() => {
-    loadSessions();
+    const id = setTimeout(() => {
+      void loadSessions();
+    }, 0);
+    return () => clearTimeout(id);
   }, [loadSessions]);
 
   const handleWsEvent = useCallback(

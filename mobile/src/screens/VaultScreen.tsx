@@ -75,9 +75,12 @@ export function VaultScreen({
   }, [activeBrain, client]);
 
   useEffect(() => {
-    setSearchHits(null);
-    setQuery("");
-    loadGraph();
+    const id = setTimeout(() => {
+      setSearchHits(null);
+      setQuery("");
+      void loadGraph();
+    }, 0);
+    return () => clearTimeout(id);
   }, [loadGraph]);
 
   const handleSearch = async () => {

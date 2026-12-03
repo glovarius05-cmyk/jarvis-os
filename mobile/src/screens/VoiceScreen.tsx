@@ -54,7 +54,10 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
 
   const wsRef = useRef<WebSocket | null>(null);
   const mutedRef = useRef(false);
-  mutedRef.current = muted;
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
   const pcmBufferRef = useRef<{ chunks: string[]; rate: number }>({ chunks: [], rate: 24000 });
   const playbackChainRef = useRef<Promise<void>>(Promise.resolve());
   const isPlayingLiveRef = useRef(false);
