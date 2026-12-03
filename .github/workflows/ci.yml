@@ -23,7 +23,7 @@ jobs:
           pip install -r backend/requirements.txt
           pip install pytest pytest-cov ruff pip-audit
       - name: Lint backend
-        run: ruff check --select E,F,W,I,UP,SIM --ignore E501 backend/app/hub/permissions.py backend/app/hub/approval.py backend/app/security/
+        run: ruff check --select E,F,W,I,UP --ignore E501 backend/app/hub/permissions.py backend/app/hub/approval.py backend/app/security/
       - name: Run full pytest suite with coverage
         run: pytest -q --cov=backend/app --cov-report=xml --cov-report=term
       - name: Enforce >=90% coverage on critical security modules

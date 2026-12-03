@@ -7,6 +7,7 @@ STATE_DIR/.secret_key (0600) prevents accidental plaintext leaks in backups or l
 
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 from typing import Any
@@ -28,15 +29,11 @@ class SecretStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_bytes(raw)
-        try:
+        with contextlib.suppress(OSError):
             os.chmod(tmp, 0o600)
-        except OSError:
-            pass
         os.replace(tmp, path)
-        try:
+        with contextlib.suppress(OSError):
             os.chmod(path, 0o600)
-        except OSError:
-            pass
 
     def _get_fernet(self) -> MultiFernet:
         if self._fernet is not None:
