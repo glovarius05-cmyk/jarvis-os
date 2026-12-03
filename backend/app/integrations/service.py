@@ -24,6 +24,7 @@ from app.integrations.models import (
 from app.integrations.oauth import OAuthEngine
 from app.integrations.policy import IntegrationPolicy
 from app.integrations.providers.airtable import AirtableProvider
+from app.integrations.providers.bepaid import BePaidProvider
 from app.integrations.providers.clickup import ClickUpProvider
 from app.integrations.providers.discord import DiscordProvider
 from app.integrations.providers.enterprise_1c import Enterprise1CProvider
@@ -94,6 +95,7 @@ class IntegrationService:
         self.registry.register_provider(HubSpotProvider(http_transport=http_transport))
         self.registry.register_provider(AirtableProvider(http_transport=http_transport))
         self.registry.register_provider(StripeProvider(http_transport=http_transport))
+        self.registry.register_provider(BePaidProvider(state_dir, secrets, http_transport=http_transport))
         self.registry.register_provider(WhatsAppProvider(http_transport=http_transport))
         self.registry.register_provider(ViberProvider(http_transport=http_transport))
         self.registry.register_provider(SignalProvider(http_transport=http_transport))
@@ -301,6 +303,12 @@ class IntegrationService:
         if not provider:
             raise ValueError(f"Provider '{provider_id}' is not registered.")
 
+        if provider_id == "bepaid":
+            extra = {key: str((extra or {}).get(key) or "").strip()
+                     for key in ("shop_id", "public_key", "erip_service_no")}
+            if len(extra["public_key"]) > 8192:
+                raise ValueError("Публичный ключ bePaid слишком длинный.")
+
         token = api_key.strip()
         if not token and provider_id == "telegram":
             current_settings = self._settings.load() if self._settings else {}
@@ -353,10 +361,6 @@ class IntegrationService:
             if ea.account_identifier.lower() == account_identifier.lower():
                 target_account = ea
                 break
-
-        if oauth_cfg.client_id:
-            metadata = dict(metadata or {})
-            metadata["oauth_client_id"] = oauth_cfg.client_id
 
         final_id = target_account.id if target_account else temp_account_id
         final_acc = ConnectedAccount(

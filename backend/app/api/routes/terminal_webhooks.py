@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_container
 from app.container import AppContainer
+from app.integrations.providers.bepaid import BePaidProvider
 from app.runtime.terminal import run_fenced_command
 from app.security.middleware import is_production_profile
 
@@ -172,3 +173,25 @@ async def trigger_webhook(
         owner_chat=str(hook["owner_chat"]),
     )
     return {"ok": True, "action": "chat", "reply": res.get("reply", "")}
+
+
+@router.post("/hooks/bepaid/{account_id}")
+async def bepaid_notification(
+    account_id: str, request: Request, container: AppContainer = Depends(get_container),
+) -> dict[str, bool]:
+    account = container.integrations.storage.get_account(account_id)
+    provider = container.integrations.registry.get_provider("bepaid")
+    if account is None or account.provider_id != "bepaid" or not isinstance(provider, BePaidProvider):
+        raise HTTPException(status_code=404, detail="Unknown bePaid account.")
+    credentials = container.integrations.storage.get_credentials(account.id)
+    if not credentials or not credentials.get("access_token"):
+        raise HTTPException(status_code=401, detail="Invalid bePaid notification.")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 131072:
+            raise HTTPException(status_code=413, detail="Notification too large.")
+        body.extend(chunk)
+    if not provider.apply_webhook(credentials, bytes(body), request.headers.get("authorization", ""),
+                                  request.headers.get("content-signature", "")):
+        raise HTTPException(status_code=401, detail="Invalid bePaid notification.")
+    return {"ok": True}

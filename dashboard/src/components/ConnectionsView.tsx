@@ -244,6 +244,9 @@ export function ConnectionsView() {
   const [configIdInput, setConfigIdInput] = useState("");
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [phoneNumberIdInput, setPhoneNumberIdInput] = useState("");
+  const [bepaidShop, setBepaidShop] = useState("");
+  const [bepaidPublicKey, setBepaidPublicKey] = useState("");
+  const [bepaidErip, setBepaidErip] = useState("");
   const [apiKeyError, setApiKeyError] = useState<string | null>(null);
   const [savingKeys, setSavingKeys] = useState(false);
   const [keysSavedMsg, setKeysSavedMsg] = useState<string | null>(null);
@@ -513,6 +516,15 @@ export function ConnectionsView() {
       if (provider.id === "whatsapp" && phoneNumberIdInput.trim()) {
         extra.phone_number_id = phoneNumberIdInput.trim();
       }
+      if (provider.id === "bepaid") {
+        if (!bepaidShop.trim() || !bepaidPublicKey.trim()) {
+          setApiKeyError("Укажите Shop ID и публичный RSA-ключ bePaid.");
+          return;
+        }
+        extra.shop_id = bepaidShop.trim();
+        extra.public_key = bepaidPublicKey.trim();
+        if (bepaidErip.trim()) extra.erip_service_no = bepaidErip.trim();
+      }
       const res = await api.connectIntegrationApiKey({
         provider_id: provider.id,
         api_key: apiKeyInput.trim(),
@@ -524,6 +536,12 @@ export function ConnectionsView() {
         text: res.message || `Аккаунт ${provider.name} успешно подключен!`,
       });
       setConnectModalProvider(null);
+      setApiKeyInput("");
+      if (provider.id === "bepaid") {
+        setBepaidShop("");
+        setBepaidPublicKey("");
+        setBepaidErip("");
+      }
       await refreshEngine();
     } catch (err) {
       setApiKeyError(err instanceof Error ? err.message : "Не удалось подключить провайдер");
@@ -2394,6 +2412,26 @@ export function ConnectionsView() {
                       }
                       className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
                     />
+                    {connectModalProvider.id === "bepaid" && (
+                      <div className="space-y-2">
+                        <p className="text-xs text-amber-300">Только тестовые ссылки. В поле API Key укажите Secret Key магазина.</p>
+                        <label className="block text-xs text-zinc-300">
+                          Shop ID bePaid
+                          <input className="block w-full rounded bg-zinc-900 p-2" inputMode="numeric" value={bepaidShop}
+                            onChange={(e) => setBepaidShop(e.target.value)} />
+                        </label>
+                        <label className="block text-xs text-zinc-300">
+                          Публичный RSA-ключ bePaid
+                          <textarea className="block w-full rounded bg-zinc-900 p-2 font-mono" rows={4}
+                            value={bepaidPublicKey} onChange={(e) => setBepaidPublicKey(e.target.value)} />
+                        </label>
+                        <label className="block text-xs text-zinc-300">
+                          Код услуги ЕРИП (для оплаты через ЕРИП)
+                          <input className="block w-full rounded bg-zinc-900 p-2" inputMode="numeric" value={bepaidErip}
+                            onChange={(e) => setBepaidErip(e.target.value)} />
+                        </label>
+                      </div>
+                    )}
                     {connectModalProvider.id === "whatsapp" && (
                       <div className="pt-1">
                         <label className="block text-xs font-medium text-zinc-300 mb-1">
