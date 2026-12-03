@@ -3,23 +3,63 @@ services:
     build: .
     container_name: jarvis-os
     restart: unless-stopped
+    stop_grace_period: 30s
     ports:
-      - "${JARVIS_HOST_PORT:-7777}:7777"
+      - "127.0.0.1:${JARVIS_HOST_PORT:-7777}:7777"
     environment:
+      JARVIS_ENV: "${JARVIS_ENV:-production}"
       JARVIS_HOST: "0.0.0.0"
       JARVIS_PORT: "7777"
       JARVIS_STATE_DIR: "/data/state"
       JARVIS_BRAINS_DIR: "/brains"
       JARVIS_ALLOWED_HOSTS: "${JARVIS_ALLOWED_HOSTS:-localhost,127.0.0.1}"
+      JARVIS_TRUSTED_PROXIES: "${JARVIS_TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12}"
       JARVIS_ADMIN_USER: "${JARVIS_ADMIN_USER:-}"
       JARVIS_ADMIN_PASSWORD: "${JARVIS_ADMIN_PASSWORD:-}"
     volumes:
       - jarvis_state:/data/state
       - jarvis_brains:/brains
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: "${JARVIS_MEM_LIMIT:-2g}"
+    cpus: "${JARVIS_CPUS:-2.0}"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:7777/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     extra_hosts:
       # Lets the container reach local Llama (Ollama) running on the host machine
       - "host.docker.internal:host-gateway"
 
+  proxy:
+    image: caddy:2-alpine
+    container_name: jarvis-proxy
+    profiles: ["production"]
+    restart: unless-stopped
+    depends_on:
+      jarvis:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   jarvis_state:
   jarvis_brains:
+  caddy_data:
+  caddy_config:

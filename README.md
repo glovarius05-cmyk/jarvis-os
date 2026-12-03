@@ -74,18 +74,18 @@ flowchart TD
 ### Option A: Docker Compose (Recommended for Production)
 
 ```bash
-git clone https://github.com/your-username/jarvis-os.git
+git clone https://github.com/glovarius05-cmyk/jarvis-os.git
 cd jarvis-os
 cp .env.example .env
 docker compose up -d
 ```
 
-Open `http://localhost:7777` in your browser.
+Open `http://127.0.0.1:7777` in your browser. See [INSTALL.md](INSTALL.md) for production HTTPS setup with Caddy.
 
 ### Option B: Local Development (macOS / Linux)
 
 ```bash
-git clone https://github.com/your-username/jarvis-os.git
+git clone https://github.com/glovarius05-cmyk/jarvis-os.git
 cd jarvis-os
 ./run.sh
 ```
@@ -140,14 +140,35 @@ jarvis-os/
 
 ---
 
+## Editions & Scope (`v1.0.0-rc.1`)
+
+| Edition | Intended Use | Current Scope & Limitations |
+|---|---|---|
+| **Community / Personal** | Single-owner self-hosted OS | Full core runtime, Second Brain, L0–L5 Security Gateway, Persistent Approval Center, Backup/Restore, AI Budget Controller. |
+| **Professional** | Power users & solo operators | Extended automation workflows, multi-account integration routing, diagnostics & observability. |
+| **Business / Enterprise** | Team / multi-tenant deployments | **Roadmap:** Multi-user accounts, SSO, RBAC, and tenant isolation are **not** yet implemented in `v1.0.0-rc.1` and are not claimed as Enterprise-ready. |
+
+Security, audit logging, backups, and data export are never gated behind commercial tiers.
+
+---
+
+## Documentation
+
+- [Installation & Production Setup](INSTALL.md)
+- [Security Policy](SECURITY.md)
+- [Changelog](CHANGELOG.md)
+- [Troubleshooting](TROUBLESHOOTING.md)
+
+---
+
 ## Running the Test Suite
 
 ```bash
 source .venv/bin/activate
-pytest tests/ -v
+pytest -q
 ```
 
-All 160+ unit tests execute in ~25 seconds against isolated temporary directories.
+All 225 backend unit & integration tests execute in ~35 seconds against isolated temporary directories.
 
 ---
 

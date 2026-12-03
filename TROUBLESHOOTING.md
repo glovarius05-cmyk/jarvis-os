@@ -1,0 +1,19 @@
+# Troubleshooting Guide — Jarvis OS
+
+## 1. `/ready` returns HTTP `503` (`degraded`)
+- Check `checks` in the `/ready` response (`vault`, `database`, `approvals`, `event_bus`, `kanban`).
+- Verify that `JARVIS_STATE_DIR` and `JARVIS_BRAINS_DIR` exist and are writable by the `jarvis` user (UID `10001` in Docker).
+
+## 2. `401 Authentication required` or `4403 WebSocket origin rejected`
+- In `JARVIS_ENV=production`, authentication is mandatory. Sign in via `/api/auth/login` or set `JARVIS_ADMIN_USER` / `JARVIS_ADMIN_PASSWORD` before first boot.
+- Ensure `JARVIS_ALLOWED_HOSTS` includes the exact hostname/port used in your browser `Host` and `Origin` headers.
+
+## 3. Integration action returns `status: "denied"` or `reconciliation_required`
+- **`denied`:** Either `ApprovalManager` rejected/timed out the request, `run_mode` was insufficient, or multiple accounts are connected and `account_id` was not specified for a `WRITE`/`SENSITIVE` action.
+- **`reconciliation_required`:** A `WRITE`/`SENSITIVE` external call timed out or lost connection after dispatch. Jarvis OS intentionally blocks automatic blind retries; verify the external service state before re-running.
+
+## 4. `403 Unisolated local shell execution is disabled in production profile`
+- Local shell execution via `/api/terminal/exec` is disabled when `JARVIS_ENV=production` unless `sandbox.mode` is set to `"docker"`.
+
+## 5. `Budget limit exceeded`
+- Check `/api/system/diagnostics` or `UsageStore.get_spend()` / `get_extended_budget_limits()` and adjust daily, monthly, per-task, or per-agent USD limits in Settings.
