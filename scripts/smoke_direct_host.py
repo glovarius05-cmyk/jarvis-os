@@ -36,7 +36,7 @@ def run_direct_host_smoke() -> dict[str, object]:
                 if "oauth2.googleapis.com/token" in u:
                     return httpx.Response(
                         200,
-                        json={"access_token": "fresh_tok_123", "expires_in": 3600, "token_type": "Bearer"},
+                        json={"access_token": "test", "expires_in": 3600, "token_type": "Bearer"},  # gitleaks:allow
                     )
                 if "gmail.googleapis.com/gmail/v1/users/me/messages" in u:
                     return httpx.Response(200, json={"messages": [], "resultSizeEstimate": 0})
