@@ -1,18 +1,19 @@
-# Installation Guide — Jarvis OS (v1.0.0-rc.1)
+# Installation Guide — Jarvis OS (v1.0.0)
 
 ## Prerequisites
 
-- **Docker Compose (Recommended for Production):** Docker Engine 24+ and Docker Compose v2.
+- **Docker Compose (Recommended for Production):** Docker Engine 24+, Docker Compose v2, and Git.
 - **Local Development:** Python 3.12+, Node.js 22+, Git.
 
 ## Option A: Production Docker Compose
 
-1. Clone the repository:
+1. Clone the stable release tag. This installs `v1.0.0`, not the latest commit on `main`:
    ```bash
-   git clone https://github.com/glovarius05-cmyk/jarvis-os.git
+   git clone --branch v1.0.0 --single-branch https://github.com/glovarius05-cmyk/jarvis-os.git
    cd jarvis-os
    cp .env.example .env
    ```
+   Git checks out the tag in detached HEAD mode, which is expected for an installation. Use Option B if you plan to make source changes.
 2. Configure `.env` (at minimum set `JARVIS_ADMIN_USER`, `JARVIS_ADMIN_PASSWORD`, `JARVIS_ALLOWED_HOSTS`, and your AI provider keys).
 3. Start Jarvis OS (bound to `127.0.0.1:7777` by default):
    ```bash

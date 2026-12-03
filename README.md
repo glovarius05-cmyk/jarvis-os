@@ -69,18 +69,25 @@ flowchart TD
 
 ---
 
-## Quick Start in 1 Command
+## Quick Start
 
-### Option A: Docker Compose (Recommended for Production)
+### Option A: Docker Compose (Stable Release)
+
+Clone the stable release tag rather than the default branch:
 
 ```bash
-git clone https://github.com/glovarius05-cmyk/jarvis-os.git
+git clone --branch v1.0.0 --single-branch https://github.com/glovarius05-cmyk/jarvis-os.git
 cd jarvis-os
 cp .env.example .env
+```
+
+Set `JARVIS_ADMIN_USER` and `JARVIS_ADMIN_PASSWORD` in `.env` before starting:
+
+```bash
 docker compose up -d
 ```
 
-Open `http://127.0.0.1:7777` in your browser. See [INSTALL.md](INSTALL.md) for production HTTPS setup with Caddy.
+Open `http://127.0.0.1:7777` in your browser. See [INSTALL.md](INSTALL.md) for prerequisites, configuration, and HTTPS setup with Caddy.
 
 ### Option B: Local Development (macOS / Linux)
 
@@ -140,13 +147,13 @@ jarvis-os/
 
 ---
 
-## Editions & Scope (`v1.0.0-rc.1`)
+## Editions & Scope (`v1.0.0`)
 
 | Edition | Intended Use | Current Scope & Limitations |
 |---|---|---|
 | **Community / Personal** | Single-owner self-hosted OS | Full core runtime, Second Brain, L0–L5 Security Gateway, Persistent Approval Center, Backup/Restore, AI Budget Controller. |
 | **Professional** | Power users & solo operators | Extended automation workflows, multi-account integration routing, diagnostics & observability. |
-| **Business / Enterprise** | Team / multi-tenant deployments | **Roadmap:** Multi-user accounts, SSO, RBAC, and tenant isolation are **not** yet implemented in `v1.0.0-rc.1` and are not claimed as Enterprise-ready. |
+| **Business / Enterprise** | Team / multi-tenant deployments | **Roadmap:** Multi-user accounts, SSO, RBAC, and tenant isolation are **not** yet implemented in `v1.0.0` and are not claimed as Enterprise-ready. |
 
 Security, audit logging, backups, and data export are never gated behind commercial tiers.
 
