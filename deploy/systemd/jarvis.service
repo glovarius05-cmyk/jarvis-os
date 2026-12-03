@@ -1,0 +1,45 @@
+[Unit]
+Description=Jarvis OS Personal Agentic Operating System
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jarvis
+Group=jarvis
+WorkingDirectory=/opt/jarvis-os
+
+Environment="JARVIS_ENV=production"
+Environment="JARVIS_HOST=127.0.0.1"
+Environment="JARVIS_PORT=7777"
+Environment="JARVIS_STATE_DIR=/var/lib/jarvis/state"
+Environment="JARVIS_BRAINS_DIR=/var/lib/jarvis/brains"
+Environment="JARVIS_DISABLE_COMPOSIO=1"
+EnvironmentFile=-/etc/jarvis/jarvis.env
+
+ExecStart=/opt/jarvis-os/.venv/bin/uvicorn app.main:app \
+    --app-dir /opt/jarvis-os/backend \
+    --host 127.0.0.1 \
+    --port 7777 \
+    --workers 1 \
+    --timeout-graceful-shutdown 25
+
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+StateDirectory=jarvis
+StateDirectoryMode=0750
+ReadWritePaths=/var/lib/jarvis
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=jarvis
+
+[Install]
+WantedBy=multi-user.target

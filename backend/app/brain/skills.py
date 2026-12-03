@@ -152,8 +152,41 @@ class SkillStore:
     def read_skill_body(self, brain: str, slug: str) -> str | None:
         if not _SLUG_RE.match(slug or ""):
             return None
+        self.sync_system_skills(brain)
         root = self._vaults.brain_path(brain)
         target = safe_resolve(root, f"skills/{slug}/SKILL.md")
+        if not target.is_file():
+            return None
+        return target.read_text(encoding="utf-8", errors="replace")
+
+    def list_skill_references(self, brain: str, slug: str) -> list[str]:
+        if not _SLUG_RE.match(slug or ""):
+            return []
+        self.sync_system_skills(brain)
+        root = self._vaults.brain_path(brain)
+        refs_dir = safe_resolve(root, f"skills/{slug}/references")
+        if not refs_dir.is_dir():
+            return []
+        return sorted(
+            f"references/{p.relative_to(refs_dir).as_posix()}"
+            for p in refs_dir.rglob("*")
+            if p.is_file()
+        )
+
+    def read_skill_reference(self, brain: str, slug: str, reference: str = "") -> str | None:
+        if not _SLUG_RE.match(slug or ""):
+            return None
+        self.sync_system_skills(brain)
+        root = self._vaults.brain_path(brain)
+        skill_dir = safe_resolve(root, f"skills/{slug}")
+        if not skill_dir.is_dir():
+            return None
+        clean_ref = (reference or "").strip().lstrip("/")
+        if not clean_ref:
+            return self.read_skill_body(brain, slug)
+        if not clean_ref.startswith("references/") and clean_ref != "LICENSE":
+            clean_ref = f"references/{clean_ref}"
+        target = safe_resolve(skill_dir, clean_ref)
         if not target.is_file():
             return None
         return target.read_text(encoding="utf-8", errors="replace")

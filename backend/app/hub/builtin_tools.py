@@ -799,6 +799,59 @@ def build_builtin_tools(
         results = cm.profile_user(brain, facts)
         return "Dialectic user profiling updated:\n" + "\n".join(f"- {r}" for r in results)
 
+    async def use_skill(args: dict[str, Any], brain: str) -> str:
+        slug = str(args.get("slug") or "").strip()
+        reference = str(args.get("reference") or "").strip()
+        if not slug:
+            return "ERROR: slug is required."
+        sm = skills_getter() if skills_getter else None
+        if sm is None:
+            from app.brain.skills import SkillStore
+            sm = SkillStore(vaults.brains_dir.parent, vaults)
+        try:
+            content = sm.read_skill_reference(brain=brain, slug=slug, reference=reference)
+        except (ValueError, VaultPathError) as exc:
+            return f"ERROR: {exc}"
+        if content is None:
+            return f"ERROR: Skill '{slug}' or reference '{reference}' not found."
+        if not reference:
+            refs = sm.list_skill_references(brain=brain, slug=slug)
+            if refs:
+                return f"{content}\n\n---\nAvailable references (load via `use_skill(slug='{slug}', reference='...')`):\n" + "\n".join(f"- {r}" for r in refs)
+        return content
+
+    async def jarvis_save_article_to_project(args: dict[str, Any], brain: str) -> str:
+        from app.brain.article_ingest import import_article_to_project
+
+        url = str(args.get("url") or "").strip()
+        project_name = str(args.get("project_name") or args.get("project") or "").strip()
+        status = str(args.get("status") or "unread").strip()
+        confirm_update = bool(args.get("confirm_update", False))
+        expected_sha256 = str(args.get("expected_sha256") or "").strip() or None
+        expected_path = str(args.get("expected_path") or "").strip() or None
+        raw_mtime = args.get("expected_mtime")
+        expected_mtime = float(raw_mtime) if raw_mtime is not None else None
+        if not url or not project_name:
+            return json.dumps({"ok": False, "error": "url and project_name are required."}, ensure_ascii=False)
+        hi = hybrid_index_getter() if hybrid_index_getter else None
+        try:
+            res = await import_article_to_project(
+                vaults=vaults,
+                brain=brain,
+                url=url,
+                project_name=project_name,
+                status=status,
+                confirm_update=confirm_update,
+                expected_sha256=expected_sha256,
+                expected_mtime=expected_mtime,
+                expected_path=expected_path,
+                http_transport=http_transport,
+                hybrid_index=hi,
+            )
+            return json.dumps(res, ensure_ascii=False, indent=2)
+        except Exception as exc:  # noqa: BLE001
+            return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
     return [
         ToolDefinition(
             name="vault_read",
@@ -937,6 +990,46 @@ def build_builtin_tools(
             source="builtin:web",
             handler=jarvis_browse_url,
             shape_output=True,
+        ),
+        ToolDefinition(
+            name="jarvis_save_article_to_project",
+            description=(
+                "Fetch an article URL and save/update a linked Obsidian Markdown note in the existing Second Brain "
+                "project (with [[Project]] wikilink, source_url, imported_at, status, preview-before-update, and conflict detection)."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "Public HTTP/HTTPS article URL"},
+                    "project_name": {"type": "string", "description": "Name of an existing project note in the vault"},
+                    "status": {"type": "string", "default": "unread", "description": "Article reading status (e.g. unread, reading, done)"},
+                    "confirm_update": {"type": "boolean", "default": False, "description": "Set true only after reviewing preview_update"},
+                    "expected_sha256": {"type": "string", "description": "SHA-256 hash from preview_update to prevent overwriting Obsidian edits"},
+                    "expected_mtime": {"type": "number", "description": "Optional mtime from preview_update"},
+                    "expected_path": {"type": "string", "description": "Original note path from preview_update to detect renames/deletes"},
+                },
+                "required": ["url", "project_name"],
+            },
+            required_perm=PermLevel.SAFE,
+            source="builtin:vault",
+            handler=jarvis_save_article_to_project,
+            shape_output=False,
+        ),
+        ToolDefinition(
+            name="use_skill",
+            description="Load full instructions (SKILL.md) or a specific reference file for a Second Brain skill on demand.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "slug": {"type": "string", "description": "Skill slug (e.g. 'obsidian-markdown', 'obsidian-bases')"},
+                    "reference": {"type": "string", "description": "Optional reference file path (e.g. 'references/PROPERTIES.md')"},
+                },
+                "required": ["slug"],
+            },
+            required_perm=PermLevel.READONLY,
+            source="builtin:skills",
+            handler=use_skill,
+            shape_output=False,
         ),
         ToolDefinition(
             name="jarvis_query",

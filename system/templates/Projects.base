@@ -1,0 +1,49 @@
+# Obsidian Base: Project Articles Overview
+# Reads Markdown frontmatter properties directly from vault notes (no SQLite sync, no Kanban changes).
+
+filters:
+  and:
+    - 'type == "article"'
+    - '!project.isEmpty()'
+    - 'status != "archived"'
+
+properties:
+  note.project:
+    displayName: "Проект"
+  note.status:
+    displayName: "Статус"
+  note.source_url:
+    displayName: "Источник"
+  note.imported_at:
+    displayName: "Дата импорта"
+
+views:
+  - type: table
+    name: "Статьи по проектам"
+    groupBy:
+      property: project
+      direction: ASC
+    sort:
+      - property: imported_at
+        direction: DESC
+    order:
+      - file.name
+      - project
+      - status
+      - imported_at
+      - source_url
+
+  - type: table
+    name: "Jarvis OS — к прочтению"
+    filters:
+      and:
+        - 'file.hasLink("Jarvis OS")'
+        - 'status == "unread"'
+    sort:
+      - property: imported_at
+        direction: DESC
+    order:
+      - file.name
+      - status
+      - imported_at
+      - source_url

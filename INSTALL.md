@@ -1,45 +1,74 @@
-# Installation Guide — Jarvis OS (v1.0.0)
+# Installation Guide — Jarvis OS (Direct Host Production)
+
+Direct host execution on a dedicated Linux server (via `systemd`, without Docker Compose) is the **only supported production path**.
 
 ## Prerequisites
 
-- **Docker Compose (Recommended for Production):** Docker Engine 24+, Docker Compose v2, and Git.
-- **Local Development:** Python 3.12+, Node.js 22+, Git.
+- **Linux host (Ubuntu 24.04+ / Debian 12+):** Python 3.12+, Node.js 22+ (with `npm`), Git, `systemd`, and a reverse proxy (Caddy or Nginx) for HTTPS.
+- **Dedicated unprivileged user:** `jarvis` (no root runtime privileges).
 
-## Option A: Production Docker Compose
+## Production Installation (Dedicated Linux Host)
 
-1. Clone the stable release tag. This installs `v1.0.0`, not the latest commit on `main`:
+1. Create the unprivileged system user and persistent data directories:
    ```bash
-   git clone --branch v1.0.0 --single-branch https://github.com/glovarius05-cmyk/jarvis-os.git
-   cd jarvis-os
-   cp .env.example .env
+   sudo useradd --system --home /opt/jarvis-os --shell /usr/sbin/nologin jarvis
+   sudo mkdir -p /opt/jarvis-os /var/lib/jarvis/state /var/lib/jarvis/brains /etc/jarvis
+   sudo chown -R jarvis:jarvis /opt/jarvis-os /var/lib/jarvis
+   sudo chmod 750 /var/lib/jarvis /var/lib/jarvis/state /var/lib/jarvis/brains
    ```
-   Git checks out the tag in detached HEAD mode, which is expected for an installation. Use Option B if you plan to make source changes.
-2. Configure `.env` (at minimum set `JARVIS_ADMIN_USER`, `JARVIS_ADMIN_PASSWORD`, `JARVIS_ALLOWED_HOSTS`, and your AI provider keys).
-3. Start Jarvis OS (bound to `127.0.0.1:7777` by default):
+
+2. Clone the repository into `/opt/jarvis-os` and run installation (separated from launch):
    ```bash
-   docker compose up -d
+   sudo -u jarvis git clone --branch v1.0.0 --single-branch https://github.com/glovarius05-cmyk/jarvis-os.git /opt/jarvis-os
+   cd /opt/jarvis-os
+   sudo -u jarvis ./scripts/install.sh
    ```
-4. For public HTTPS deployment with Caddy reverse proxy:
+   `scripts/install.sh` creates `.venv`, installs `backend/requirements.txt`, and builds `dashboard/dist` using `npm ci` (lockfile). Any failure aborts immediately without leaving `.venv/.installed`.
+
+3. Configure production environment `/etc/jarvis/jarvis.env` (`chmod 0600`):
+   - `JARVIS_ENV=production` (enforces mandatory login and keeps unisolated agent terminal execution disabled)
+   - `JARVIS_HOST=127.0.0.1` and `JARVIS_PORT=7777` (localhost-only; never expose port 7777 directly to the internet)
+   - `JARVIS_ADMIN_USER`, `JARVIS_ADMIN_PASSWORD`, `JARVIS_ALLOWED_HOSTS`, and AI provider / Integration Engine OAuth credentials.
+
+4. Install and start the `systemd` service (`journald` logging, graceful shutdown, no dependency reinstall on restart):
    ```bash
-   JARVIS_DOMAIN=your-domain.example JARVIS_ACME_EMAIL=you@example.com \
-     docker compose --profile production up -d
+   sudo cp deploy/systemd/jarvis.service /etc/systemd/system/jarvis.service
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now jarvis.service
+   sudo journalctl -u jarvis.service -n 50 --no-pager
    ```
-5. Verify health and readiness:
+
+5. Terminate HTTPS in front of `127.0.0.1:7777` using Caddy (`deploy/Caddyfile`) or Nginx, then verify health and readiness:
    ```bash
    curl -fsS http://127.0.0.1:7777/health
    curl -fsS http://127.0.0.1:7777/ready
    ```
 
-## Option B: Local Development (macOS / Linux)
+## Local Development / Single-Host Launch
 
 ```bash
-git clone https://github.com/glovarius05-cmyk/jarvis-os.git
-cd jarvis-os
-./run.sh
+./run.sh --install-only   # install dependencies & build dashboard once
+./run.sh --no-install     # start server without reinstalling or rebuilding
 ```
 
-## Backup & Restore
+## Encrypted Backups & Off-Host Replication
 
-- Create an encrypted backup via API (`POST /api/system/backup`) or `BackupManager.create_backup(passphrase=...)`.
-- Validate before restoring (`POST /api/system/restore` with `dry_run: true`).
-- Target RPO: <= 24 hours (scheduled daily backups). Target RTO: <= 60 minutes on documented hardware.
+1. Configure `/etc/jarvis/backup.env` (`chmod 0600`, never commit to Git) based on `deploy/systemd/jarvis-backup.env.example`:
+   - Set `JARVIS_BACKUP_PASSPHRASE` (e.g. `openssl rand -base64 32`).
+   - Set `JARVIS_BACKUP_OFFHOST_CMD` (e.g. `rclone copy "$JARVIS_BACKUP_FILE" remote:jarvis-backups/` or `rsync` over SSH).
+2. Enable the daily `systemd` timer:
+   ```bash
+   sudo cp deploy/systemd/jarvis-backup.service /etc/systemd/system/
+   sudo cp deploy/systemd/jarvis-backup.timer /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now jarvis-backup.timer
+   ```
+   Scheduled backups run with `--require-encryption` and exit non-zero on missing passphrase or off-host copy failure.
+3. Always validate before restoring: `BackupManager.restore_backup(..., dry_run=True)` before `dry_run=False`.
+
+## Rollback Procedure
+
+1. Stop the service: `sudo systemctl stop jarvis.service`.
+2. Check out the previous known-good release tag in `/opt/jarvis-os` and re-run `sudo -u jarvis ./scripts/install.sh` if dependencies changed.
+3. If state rollback is needed, restore from the latest verified encrypted `.tar.gz.enc` backup into a clean staging directory first (`dry_run=True`), then apply.
+4. Start the service: `sudo systemctl start jarvis.service` and verify `/health` and `/ready`.

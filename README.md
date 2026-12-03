@@ -52,7 +52,7 @@ flowchart TD
     subgraph External["Models & External APIs"]
         LocalLLM["Local Ollama (Llama 3.2, Qwen)"]
         CloudLLM["OpenRouter / Gemini / Perplexity"]
-        Composio["Composio 250+ SaaS & Social Tools"]
+        Integrations["Jarvis Integration Engine (Direct OAuth 2.0 / API Keys)"]
     end
 
     Clients --> API
@@ -61,7 +61,7 @@ flowchart TD
     API --> Runtime
     Router --> LocalLLM
     Router --> CloudLLM
-    Hub --> Composio
+    Hub --> Integrations
     Hub --> Memory
     Runtime --> Memory
     Watcher --> Index
@@ -69,33 +69,27 @@ flowchart TD
 
 ---
 
-## Quick Start
+## Quick Start (Direct Host Production Path)
 
-### Option A: Docker Compose (Stable Release)
+Jarvis OS runs directly on a dedicated Linux host (no Docker Compose).
 
-Clone the stable release tag rather than the default branch:
+1. Clone the repository and run the installation script (creates `.venv`, installs backend dependencies, builds `dashboard/dist` from `package-lock.json`):
 
 ```bash
 git clone --branch v1.0.0 --single-branch https://github.com/glovarius05-cmyk/jarvis-os.git
 cd jarvis-os
 cp .env.example .env
+./scripts/install.sh
 ```
 
-Set `JARVIS_ADMIN_USER` and `JARVIS_ADMIN_PASSWORD` in `.env` before starting:
+2. Configure `.env` (set `JARVIS_ENV=production`, `JARVIS_ADMIN_USER`, `JARVIS_ADMIN_PASSWORD`, `JARVIS_ALLOWED_HOSTS`, and your AI provider keys).
+3. Start directly on `127.0.0.1:7777` (or install `deploy/systemd/jarvis.service` for 24/7 operation behind HTTPS Nginx/Caddy):
 
 ```bash
-docker compose up -d
+./run.sh --no-install
 ```
 
-Open `http://127.0.0.1:7777` in your browser. See [INSTALL.md](INSTALL.md) for prerequisites, configuration, and HTTPS setup with Caddy.
-
-### Option B: Local Development (macOS / Linux)
-
-```bash
-git clone https://github.com/glovarius05-cmyk/jarvis-os.git
-cd jarvis-os
-./run.sh
-```
+Open `http://127.0.0.1:7777` in your browser (or your HTTPS domain via Caddy/Nginx). See [INSTALL.md](INSTALL.md) for the full `systemd`, HTTPS, and encrypted backup setup.
 
 The script will automatically set up the Python virtual environment, install dependencies, build the React dashboard, and start the server on port `7777`.
 

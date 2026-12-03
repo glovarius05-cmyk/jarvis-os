@@ -180,6 +180,10 @@ class VaultManager:
 
         root = self.brain_path(brain_name)
         target = safe_resolve(root, rel_path)
+        if (expected_mtime is not None or expected_sha256 is not None) and not target.exists():
+            raise VaultConflictError(
+                f"Conflict detected for '{rel_path}': file was deleted or moved externally."
+            )
         if target.exists():
             if expected_mtime is not None:
                 actual_mtime = target.stat().st_mtime

@@ -1,42 +1,40 @@
 #!/usr/bin/env bash
-# Jarvis OS - One-command local startup script
-set -e
+# Jarvis OS - Direct host launcher (separated from installation).
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-echo "============================================================"
-echo " Starting Jarvis OS (Personal Agentic Operating System)"
-echo "============================================================"
+MODE="run"
+for arg in "$@"; do
+    case "$arg" in
+        --install-only)
+            MODE="install_only"
+            ;;
+        --no-install)
+            MODE="no_install"
+            ;;
+        *)
+            echo "Unknown option: $arg (supported: --install-only, --no-install)" >&2
+            exit 2
+            ;;
+    esac
+done
 
-# 1. Virtual Environment Setup
-if [ ! -d ".venv" ]; then
-    echo "[-] Creating virtual environment (.venv)..."
-    python3 -m venv .venv
+if [ "$MODE" = "install_only" ]; then
+    exec bash "$SCRIPT_DIR/scripts/install.sh"
+fi
+
+if [ "$MODE" != "no_install" ] && [ ! -f "$SCRIPT_DIR/.venv/.installed" ]; then
+    bash "$SCRIPT_DIR/scripts/install.sh"
 fi
 
 VENV_PYTHON="$SCRIPT_DIR/.venv/bin/python3"
-
-# 2. Dependency Check & Installation
-if [ ! -f ".venv/.installed" ]; then
-    echo "[-] Checking backend Python dependencies..."
-    "$VENV_PYTHON" -m pip install --quiet --upgrade pip 2>/dev/null || true
-    "$VENV_PYTHON" -m pip install --quiet -r backend/requirements.txt 2>/dev/null || true
-    touch ".venv/.installed"
+if [ ! -x "$VENV_PYTHON" ]; then
+    echo "[!] ERROR: .venv is missing or incomplete. Run ./scripts/install.sh first." >&2
+    exit 1
 fi
 
-# 3. Frontend Dashboard Build Check
-if [ ! -d "dashboard/dist" ]; then
-    echo "[-] Dashboard dist not found. Building web frontend..."
-    export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-    if command -v npm >/dev/null 2>&1; then
-        (cd dashboard && npm install --silent && npm run build)
-    else
-        echo "[!] Warning: npm not found in PATH. Pre-built dashboard might be missing."
-    fi
-fi
-
-# 4. Environment Check & Loading
 if [ ! -f ".env" ] && [ -f ".env.example" ]; then
     echo "[-] Creating .env from .env.example..."
     cp .env.example .env
@@ -49,19 +47,20 @@ if [ -f ".env" ]; then
     set +a
 fi
 
-# 5. Launch Server
 PORT="${JARVIS_PORT:-7777}"
 HOST="${JARVIS_HOST:-127.0.0.1}"
+ENV_PROFILE="${JARVIS_ENV:-production}"
 export JARVIS_HOST="$HOST"
 export JARVIS_PORT="$PORT"
+export JARVIS_ENV="$ENV_PROFILE"
 
-echo ""
-echo "Jarvis OS is ready!"
-echo "Dashboard Web UI:   http://${HOST}:${PORT}"
-echo "Cursor / IDE MCP:   http://${HOST}:${PORT}/hub/mcp"
-echo "Healthcheck API:    http://${HOST}:${PORT}/api/health"
-echo "Press CTRL+C to stop the server."
 echo "============================================================"
-echo ""
+echo " Starting Jarvis OS ($JARVIS_ENV) on http://${HOST}:${PORT}"
+echo "============================================================"
 
-exec "$VENV_PYTHON" -m uvicorn app.main:app --app-dir backend --host "$HOST" --port "$PORT"
+exec "$VENV_PYTHON" -m uvicorn app.main:app \
+    --app-dir backend \
+    --host "$HOST" \
+    --port "$PORT" \
+    --workers 1 \
+    --timeout-graceful-shutdown 25

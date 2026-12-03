@@ -133,3 +133,22 @@ jobs:
         with:
           name: sbom-${{ github.sha }}
           path: jarvis-os-${{ github.sha }}.spdx.json
+
+  direct-host-smoke:
+    runs-on: ubuntu-latest
+    needs: [backend-tests, dashboard-build]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: dashboard/package-lock.json
+      - name: Clean install (backend venv + dashboard lockfile build)
+        run: ./scripts/install.sh
+      - name: Verify direct-host production smoke, auth, integration, and backup restore
+        run: PYTHONPATH=backend .venv/bin/python scripts/smoke_direct_host.py

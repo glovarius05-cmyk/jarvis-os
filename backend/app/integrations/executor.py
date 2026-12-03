@@ -8,6 +8,8 @@ import time
 import uuid
 from typing import Any
 
+import httpx
+
 from app.hub.permissions import ExecutionContext
 from app.integrations.models import (
     AccountStatus,
@@ -191,6 +193,7 @@ class IntegrationExecutor:
                 duration_ms=duration_ms,
                 error_message=f"Approval denied: {reason_appr}",
                 args=args,
+                operation_id=op_id,
             )
             return IntegrationExecutionResult(
                 status="denied",
@@ -203,12 +206,16 @@ class IntegrationExecutor:
             )
 
         # 4. Execute through provider with timeout, safe READ retries, and ambiguous-outcome reconciliation
+        exec_args = dict(args)
+        if getattr(provider, "supports_idempotency", False) and not exec_args.get("idempotency_key"):
+            exec_args["idempotency_key"] = op_id
+
         max_attempts = 2 if effective_risk == RiskLevel.READ else 1
         last_exc: Exception | None = None
         for attempt in range(max_attempts):
             try:
                 result = await asyncio.wait_for(
-                    provider.execute_action(action_id, args, account, credentials),
+                    provider.execute_action(action_id, exec_args, account, credentials),
                     timeout=max(0.1, float(timeout_s)),
                 )
                 duration_ms = (time.perf_counter() - t0) * 1000.0
@@ -219,7 +226,8 @@ class IntegrationExecutor:
                     status="success",
                     duration_ms=duration_ms,
                     error_message="",
-                    args=args,
+                    args=exec_args,
+                    operation_id=op_id,
                 )
                 return IntegrationExecutionResult(
                     status="success",
@@ -230,7 +238,7 @@ class IntegrationExecutor:
                     result=result,
                     duration_ms=duration_ms,
                 )
-            except (TimeoutError, asyncio.TimeoutError, ConnectionError) as exc:
+            except (TimeoutError, asyncio.TimeoutError, ConnectionError, httpx.TimeoutException, httpx.NetworkError) as exc:
                 last_exc = exc
                 if effective_risk == RiskLevel.READ and attempt + 1 < max_attempts:
                     await asyncio.sleep(0.05)
@@ -245,7 +253,8 @@ class IntegrationExecutor:
                         status="reconciliation_required",
                         duration_ms=duration_ms,
                         error_message=err_msg,
-                        args=args,
+                        args=exec_args,
+                        operation_id=op_id,
                     )
                     return IntegrationExecutionResult(
                         status="reconciliation_required",
@@ -263,7 +272,8 @@ class IntegrationExecutor:
                     status="error",
                     duration_ms=duration_ms,
                     error_message=str(exc),
-                    args=args,
+                    args=exec_args,
+                    operation_id=op_id,
                 )
                 return IntegrationExecutionResult(
                     status="failed",
@@ -283,7 +293,8 @@ class IntegrationExecutor:
                     status="error",
                     duration_ms=duration_ms,
                     error_message=str(exc),
-                    args=args,
+                    args=exec_args,
+                    operation_id=op_id,
                 )
                 return IntegrationExecutionResult(
                     status="failed",
@@ -402,11 +413,12 @@ class IntegrationExecutor:
         duration_ms: float,
         error_message: str,
         args: dict[str, Any],
+        operation_id: str = "",
     ) -> None:
         try:
             safe_args = redact_payload(args)
             rec = ExecutionRecord(
-                id=f"exec_{uuid.uuid4().hex[:12]}",
+                id=operation_id or f"exec_{uuid.uuid4().hex[:12]}",
                 action_id=action.id,
                 provider_id=action.provider_id,
                 account_id=account.id,
