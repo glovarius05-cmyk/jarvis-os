@@ -106,6 +106,7 @@ class IntegrationService:
             storage=self.storage,
             oauth=self.oauth,
             policy=self.policy,
+            settings=self._settings,
         )
         self.discovery = IntegrationDiscovery(
             registry=self.registry,
@@ -252,6 +253,10 @@ class IntegrationService:
                 target_account = ea
                 break
 
+        if oauth_cfg.client_id:
+            metadata = dict(metadata or {})
+            metadata["oauth_client_id"] = oauth_cfg.client_id
+
         final_id = target_account.id if target_account else temp_account_id
         final_acc = ConnectedAccount(
             id=final_id,
@@ -348,6 +353,10 @@ class IntegrationService:
             if ea.account_identifier.lower() == account_identifier.lower():
                 target_account = ea
                 break
+
+        if oauth_cfg.client_id:
+            metadata = dict(metadata or {})
+            metadata["oauth_client_id"] = oauth_cfg.client_id
 
         final_id = target_account.id if target_account else temp_account_id
         final_acc = ConnectedAccount(

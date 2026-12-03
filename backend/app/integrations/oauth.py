@@ -18,6 +18,15 @@ from app.integrations.storage import IntegrationStorage
 OAUTH_SESSION_TTL_SECONDS = 900  # 15 minutes
 
 
+class OAuthRefreshError(RuntimeError):
+    """Classified OAuth token refresh error without exposing secrets or raw payloads."""
+
+    def __init__(self, kind: str, message: str) -> None:
+        super().__init__(message)
+        self.kind = kind  # "invalid_grant" | "invalid_client" | "temporary"
+        self.message = message
+
+
 def generate_pkce_pair() -> tuple[str, str]:
     """Generate RFC 7636 PKCE (code_verifier, code_challenge)."""
     verifier = secrets.token_urlsafe(64)[:96]
@@ -146,15 +155,14 @@ class OAuthEngine:
             "Content-Type": "application/x-www-form-urlencoded",
         }
 
-        use_basic_auth = config.provider_id in ("notion", "twitter") and bool(config.client_secret)
+        use_basic_auth = config.provider_id in ("notion", "twitter", "zoom") and bool(config.client_secret)
         auth_tuple = (config.client_id, config.client_secret) if use_basic_auth else None
 
         async with httpx.AsyncClient(timeout=15.0, transport=self._http_transport) as client:
             resp = await client.post(config.token_url, data=data, headers=headers, auth=auth_tuple)
             if resp.status_code >= 400:
-                err_text = resp.text[:400]
                 raise RuntimeError(
-                    f"OAuth token exchange failed with HTTP {resp.status_code} from {config.token_url}: {err_text}"
+                    f"OAuth token exchange failed with HTTP {resp.status_code} from {config.token_url}."
                 )
             token_data = resp.json()
 
@@ -167,7 +175,12 @@ class OAuthEngine:
     ) -> dict[str, Any]:
         """Exchange refresh_token for a fresh access_token."""
         if not refresh_token:
-            raise ValueError("Cannot refresh credentials without a valid refresh_token.")
+            raise OAuthRefreshError("invalid_grant", "Отсутствует refresh token. Переподключите аккаунт в Integration Hub.")
+        if not config.client_id:
+            raise OAuthRefreshError(
+                "invalid_client",
+                f"OAuth Client ID не настроен для провайдера '{config.provider_id}'. Проверьте настройки OAuth-клиента.",
+            )
 
         data: dict[str, str] = {
             "grant_type": "refresh_token",
@@ -182,16 +195,51 @@ class OAuthEngine:
             "Content-Type": "application/x-www-form-urlencoded",
         }
 
-        use_basic_auth = config.provider_id in ("notion", "twitter") and bool(config.client_secret)
+        use_basic_auth = config.provider_id in ("notion", "twitter", "zoom") and bool(config.client_secret)
         auth_tuple = (config.client_id, config.client_secret) if use_basic_auth else None
 
-        async with httpx.AsyncClient(timeout=15.0, transport=self._http_transport) as client:
-            resp = await client.post(config.token_url, data=data, headers=headers, auth=auth_tuple)
-            if resp.status_code >= 400:
-                raise RuntimeError(
-                    f"OAuth refresh failed with HTTP {resp.status_code}: {resp.text[:300]}"
+        try:
+            async with httpx.AsyncClient(timeout=15.0, transport=self._http_transport) as client:
+                resp = await client.post(config.token_url, data=data, headers=headers, auth=auth_tuple)
+        except (httpx.TimeoutException, httpx.NetworkError, TimeoutError, ConnectionError) as exc:
+            raise OAuthRefreshError(
+                "temporary",
+                f"Временный сбой сети при обновлении OAuth-токена ({type(exc).__name__}). Повторите запрос позже.",
+            ) from exc
+
+        if resp.status_code >= 400:
+            try:
+                payload = resp.json()
+                if not isinstance(payload, dict):
+                    payload = {}
+            except Exception:  # noqa: BLE001
+                payload = {}
+            err_code = str(payload.get("error") or payload.get("reason") or "").strip().lower()
+            err_desc = str(payload.get("error_description") or "").strip().lower()
+
+            if "invalid_grant" in err_code or "expired_token" in err_code:
+                raise OAuthRefreshError(
+                    "invalid_grant",
+                    "Срок действия refresh token истёк или доступ отозван (invalid_grant). Переподключите аккаунт в Integration Hub.",
                 )
-            return resp.json()
+            if "invalid_client" in err_code or "unauthorized_client" in err_code or (
+                resp.status_code == 401 and "client" in err_desc
+            ):
+                raise OAuthRefreshError(
+                    "invalid_client",
+                    "Ошибка OAuth-клиента (invalid_client). Проверьте Client ID / Client Secret в настройках или переподключите аккаунт.",
+                )
+            if resp.status_code in (429, 500, 502, 503, 504):
+                raise OAuthRefreshError(
+                    "temporary",
+                    f"Временный сбой провайдера при обновлении токена (HTTP {resp.status_code}). Повторите запрос позже.",
+                )
+            raise OAuthRefreshError(
+                "invalid_grant" if resp.status_code in (400, 401) else "temporary",
+                f"Ошибка обновления OAuth-токена (HTTP {resp.status_code}). Переподключите аккаунт в Integration Hub.",
+            )
+
+        return resp.json()
 
     async def revoke_token(
         self,

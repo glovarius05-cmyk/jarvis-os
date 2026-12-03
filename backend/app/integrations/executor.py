@@ -19,12 +19,12 @@ from app.integrations.models import (
     IntegrationExecutionResult,
     RiskLevel,
 )
-from app.integrations.oauth import OAuthEngine
+from app.integrations.oauth import OAuthEngine, OAuthRefreshError
 from app.integrations.policy import IntegrationPolicy
 from app.integrations.providers.base import BaseProvider
 from app.integrations.registry import IntegrationRegistry
 from app.integrations.storage import IntegrationStorage
-from app.security.redaction import redact_payload
+from app.security.redaction import redact_payload, redact_text
 
 DEFAULT_PROVIDER_TIMEOUT_S = 30.0
 
@@ -38,11 +38,13 @@ class IntegrationExecutor:
         storage: IntegrationStorage,
         oauth: OAuthEngine,
         policy: IntegrationPolicy,
+        settings: Any = None,
     ) -> None:
         self._registry = registry
         self._storage = storage
         self._oauth = oauth
         self._policy = policy
+        self._settings = settings
         self._refresh_locks: dict[str, asyncio.Lock] = {}
 
     def _get_refresh_lock(self, account_id: str) -> asyncio.Lock:
@@ -365,6 +367,14 @@ class IntegrationExecutor:
         refresh_token = str(credentials.get("refresh_token") or "")
         now = time.time()
 
+        if expires_at > 0 and now >= (expires_at - 60.0) and not refresh_token:
+            if now >= expires_at:
+                account.status = AccountStatus.REAUTH_REQUIRED
+                account.error_message = "Срок действия access token истёк, refresh token отсутствует. Переподключите аккаунт."
+                self._storage.save_account(account)
+                raise RuntimeError(account.error_message)
+            return credentials
+
         if not (refresh_token and expires_at > 0 and now >= (expires_at - 60.0)):
             return credentials
 
@@ -377,31 +387,67 @@ class IntegrationExecutor:
             if latest_exp > 0 and now < (latest_exp - 60.0):
                 return latest
 
+            current_settings = self._settings.load() if self._settings is not None else {}
+            oauth_cfg = provider.get_oauth_config(current_settings)
+
             try:
-                oauth_cfg = provider.get_oauth_config({})
                 refreshed = await self._oauth.refresh_access_token(oauth_cfg, latest_ref)
                 new_access = str(refreshed.get("access_token") or "")
-                new_refresh = str(refreshed.get("refresh_token") or latest_ref)
+                new_refresh = str(refreshed.get("refresh_token") or "").strip() or latest_ref
                 new_expires_in = float(refreshed.get("expires_in") or 3600.0)
 
-                if new_access:
-                    self._storage.save_credentials(
-                        account.id,
-                        access_token=new_access,
-                        refresh_token=new_refresh,
-                        token_type=refreshed.get("token_type", "Bearer"),
-                        expires_at=now + new_expires_in,
-                        raw_data=refreshed,
+                if not new_access:
+                    raise OAuthRefreshError(
+                        "temporary",
+                        "Провайдер не вернул новый access token при обновлении. Повторите запрос позже.",
                     )
-                    latest["access_token"] = new_access
-                    latest["refresh_token"] = new_refresh
-                    latest["expires_at"] = now + new_expires_in
-            except Exception as exc:
-                account.status = AccountStatus.EXPIRED
-                account.error_message = f"Token refresh failed: {exc}"
-                self._storage.save_account(account)
 
-            return latest
+                self._storage.save_credentials(
+                    account.id,
+                    access_token=new_access,
+                    refresh_token=new_refresh,
+                    token_type=refreshed.get("token_type", "Bearer"),
+                    expires_at=now + new_expires_in,
+                    raw_data=refreshed,
+                )
+                latest["access_token"] = new_access
+                latest["refresh_token"] = new_refresh
+                latest["expires_at"] = now + new_expires_in
+
+                account.status = AccountStatus.CONNECTED
+                account.error_message = ""
+                account.last_verified_at = now
+                account.updated_at = now
+                if oauth_cfg.client_id:
+                    account.metadata = dict(account.metadata or {})
+                    account.metadata["oauth_client_id"] = oauth_cfg.client_id
+                self._storage.save_account(account)
+                return latest
+            except OAuthRefreshError as exc:
+                msg = exc.message
+                if exc.kind == "invalid_client":
+                    prev_client_id = str((account.metadata or {}).get("oauth_client_id") or "")
+                    if prev_client_id and oauth_cfg.client_id and prev_client_id != oauth_cfg.client_id:
+                        msg = (
+                            "OAuth-клиент изменился (токен был выдан другому Client ID). "
+                            "Переподключите аккаунт в Integration Hub."
+                        )
+                if exc.kind in ("invalid_grant", "invalid_client"):
+                    account.status = AccountStatus.REAUTH_REQUIRED
+                    account.error_message = redact_text(msg)
+                    account.updated_at = time.time()
+                    self._storage.save_account(account)
+                # Temporary errors must NOT reset account status or erase tokens,
+                # and expired tokens must NEVER be sent to provider APIs.
+                raise RuntimeError(redact_text(msg)) from exc
+            except Exception as exc:  # noqa: BLE001
+                logging.getLogger(__name__).warning(
+                    "Unexpected OAuth refresh failure for %s (%s): %s",
+                    account.provider_id,
+                    account.id,
+                    redact_text(str(exc)),
+                )
+                raise RuntimeError("Временный сбой при обновлении OAuth-токена. Повторите запрос позже.") from exc
 
     def _record_audit(
         self,

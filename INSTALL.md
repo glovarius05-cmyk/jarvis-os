@@ -51,6 +51,13 @@ Direct host execution on a dedicated Linux server (via `systemd`, without Docker
 ./run.sh --no-install     # start server without reinstalling or rebuilding
 ```
 
+## OAuth Integrations (Google & Zoom)
+
+- OAuth Client ID and Client Secret can be configured in the Jarvis UI (`SettingsStore`) or via environment variables (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `ZOOM_CLIENT_ID` / `ZOOM_CLIENT_SECRET`). Jarvis uses the same configuration source for initial connection and automatic token refresh.
+- **Google Cloud 7-day Testing limit:** When a Google Cloud OAuth app is in **External → Testing** mode, Google itself expires refresh tokens after 7 days (this is enforced by Google, not Jarvis).
+- For a single owner account, **Personal** mode is appropriate; for multiple users, publish as **External → In production** while complying with Google's OAuth scope and verification requirements.
+- Refresh tokens are never guaranteed to be perpetual and can be revoked or expired by the provider at any time. After changing the OAuth publishing mode or OAuth client credentials (`Client ID` / `Client Secret`), you must re-authorize (reconnect) the affected account in **MCP Hub**.
+
 ## Encrypted Backups & Off-Host Replication
 
 1. Configure `/etc/jarvis/backup.env` (`chmod 0600`, never commit to Git) based on `deploy/systemd/jarvis-backup.env.example`:
