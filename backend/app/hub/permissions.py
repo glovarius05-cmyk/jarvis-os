@@ -28,7 +28,7 @@ class SecurityLevel(IntEnum):
     L5_ADMINISTRATOR = 5
 
     @classmethod
-    def parse(cls, value: str | None, default: "SecurityLevel" = None) -> "SecurityLevel":  # type: ignore[assignment]
+    def parse(cls, value: str | None, default: SecurityLevel | None = None) -> SecurityLevel:
         fallback = cls.L0_OBSERVE if default is None else default
         v = (value or "").strip().lower()
         mapping = {
@@ -56,7 +56,7 @@ class SecurityLevel(IntEnum):
         }
         return mapping.get(v, fallback)
 
-    def to_perm_level(self) -> "PermLevel":
+    def to_perm_level(self) -> PermLevel:
         if self <= SecurityLevel.L0_OBSERVE:
             return PermLevel.READONLY
         if self <= SecurityLevel.L2_INTERNAL_WRITE:
@@ -67,7 +67,7 @@ class SecurityLevel(IntEnum):
         return self >= SecurityLevel.L4_CRITICAL
 
     @classmethod
-    def from_perm_level(cls, perm: "PermLevel") -> "SecurityLevel":
+    def from_perm_level(cls, perm: PermLevel) -> SecurityLevel:
         if perm <= PermLevel.READONLY:
             return cls.L0_OBSERVE
         if perm == PermLevel.SAFE:
@@ -81,7 +81,7 @@ class PermLevel(IntEnum):
     FULL = 2
 
     @classmethod
-    def parse(cls, value: str | None, default: "PermLevel" = None) -> "PermLevel":  # type: ignore[assignment]
+    def parse(cls, value: str | None, default: PermLevel | None = None) -> PermLevel:
         fallback = cls.READONLY if default is None else default
         v = (value or "").strip().lower()
         mapping = {
@@ -136,7 +136,7 @@ class ExecutionContext:
         tool_permissions: dict[str, Any] | None = None,
         account_context: dict[str, Any] | None = None,
         operation_id: str | None = None,
-    ) -> "ExecutionContext":
+    ) -> ExecutionContext:
         sec_lvl = SecurityLevel.parse(run_mode, default=SecurityLevel.L0_OBSERVE)
         raw_mode = (run_mode or "").strip().lower()
         # Normalize unknown modes safely to read-only ('suggest')
@@ -201,9 +201,11 @@ def evaluate_security_gate(
 
     return (
         False,
-        f"Permission denied by MCP Hub: tool requires '{req_perm.label()}' ({req_sec.name}), "
-        f"but effective level is '{eff_sec.to_perm_level().label()}' ({eff_sec.name}) "
-        f"(tool={tool_name}, source={context.source}, run_mode={context.run_mode}, conn_perm={connection_perm}).",
+        (
+            f"Permission denied by MCP Hub: tool requires '{req_perm.label()}' ({req_sec.name}), "
+            f"but effective level is '{eff_sec.to_perm_level().label()}' ({eff_sec.name}) "
+            f"(tool={tool_name}, source={context.source}, run_mode={context.run_mode}, conn_perm={connection_perm})."
+        ),
         eff_sec,
     )
 
@@ -227,8 +229,10 @@ def is_tool_allowed(
         return True, f"allowed ({req.label()} <= {eff.label()})"
     return (
         False,
-        f"Permission denied by MCP Hub: tool requires '{req.label()}', "
-        f"but effective level is '{eff.label()}' (run_mode={run_mode}, conn_perm={connection_perm}).",
+        (
+            f"Permission denied by MCP Hub: tool requires '{req.label()}', "
+            f"but effective level is '{eff.label()}' (run_mode={run_mode}, conn_perm={connection_perm})."
+        ),
     )
 
 

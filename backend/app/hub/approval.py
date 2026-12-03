@@ -15,9 +15,10 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 ApprovalNotifier = Callable[[dict[str, Any]], Awaitable[None] | None]
 

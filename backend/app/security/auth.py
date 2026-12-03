@@ -14,9 +14,9 @@ import os
 import secrets
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping
 
 from app.security.totp import generate_totp_secret, provisioning_uri, verify_totp
 
@@ -87,7 +87,7 @@ def _verify_password(password: str, encoded: str) -> bool:
             dklen=32,
         )
         return hmac.compare_digest(actual, expected)
-    except Exception:
+    except (ValueError, TypeError, OSError):
         return False
 
 
@@ -222,10 +222,9 @@ class AuthManager:
             if not (hmac.compare_digest(username.strip(), stored_user) and _verify_password(password, stored_hash)):
                 self._record_failure(client_key)
                 raise PermissionError("Invalid username or password")
-            if data.get("totp_enabled") and data.get("totp_secret"):
-                if not verify_totp(str(data["totp_secret"]), totp_code_val):
-                    self._record_failure(client_key)
-                    raise PermissionError("Invalid or missing 2FA TOTP code")
+            if data.get("totp_enabled") and data.get("totp_secret") and not verify_totp(str(data["totp_secret"]), totp_code_val):
+                self._record_failure(client_key)
+                raise PermissionError("Invalid or missing 2FA TOTP code")
             self._failed_attempts.pop(client_key, None)
             return self._create_session_locked(stored_user)
 

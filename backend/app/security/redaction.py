@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 _SECRET_TEXT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bsk-(?:or-|ant-|proj-)?[A-Za-z0-9_-]{16,}\b"),

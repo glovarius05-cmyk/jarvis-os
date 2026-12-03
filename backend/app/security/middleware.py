@@ -11,7 +11,6 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.runtime.telemetry import set_correlation_context
-
 from app.security.auth import (
     AuthManager,
     extract_bearer_token,
@@ -101,28 +100,27 @@ class SecurityMiddleware(BaseHTTPMiddleware):
             request.method in STATE_CHANGING_METHODS
             and not bearer_ok
             and not path.startswith(("/hooks/", "/hub/mcp", "/v1/"))
+            and "*" not in self._allowed_hosts
         ):
-            if "*" not in self._allowed_hosts:
-                origin = request.headers.get("origin")
-                referer = request.headers.get("referer")
-                source = _extract_host(origin or referer or "")
-                if source:
-                    source_no_port = source.split(":")[0] if ":" in source and not source.startswith("[") else source
-                    if source not in self._allowed_hosts and source_no_port not in self._allowed_hosts:
-                        return JSONResponse({"detail": "Cross-origin request rejected"}, status_code=403)
+            origin = request.headers.get("origin")
+            referer = request.headers.get("referer")
+            source = _extract_host(origin or referer or "")
+            if source:
+                source_no_port = source.split(":")[0] if ":" in source and not source.startswith("[") else source
+                if source not in self._allowed_hosts and source_no_port not in self._allowed_hosts:
+                    return JSONResponse({"detail": "Cross-origin request rejected"}, status_code=403)
 
         # 3. Authentication gate for /api/* routes (except health/auth endpoints)
-        if path.startswith("/api/") and not path.startswith(AUTH_EXEMPT_PREFIXES):
-            if self._auth.login_required():
-                token = extract_request_session_token(request.headers, request.cookies)
-                if not self._auth.validate_session(token):
-                    return JSONResponse(
-                        {
-                            "detail": "Authentication required",
-                            "has_admin": self._auth.has_admin(),
-                        },
-                        status_code=401,
-                    )
+        if path.startswith("/api/") and not path.startswith(AUTH_EXEMPT_PREFIXES) and self._auth.login_required():
+            token = extract_request_session_token(request.headers, request.cookies)
+            if not self._auth.validate_session(token):
+                return JSONResponse(
+                    {
+                        "detail": "Authentication required",
+                        "has_admin": self._auth.has_admin(),
+                    },
+                    status_code=401,
+                )
 
         response = await call_next(request)
         response.headers.setdefault("X-Request-ID", req_id)
