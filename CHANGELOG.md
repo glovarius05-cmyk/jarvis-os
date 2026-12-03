@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.0.0] - 2026-12-03
+
+### Release Readiness & Verification
+- Promoted `v1.0.0-rc.1` to `v1.0.0` after all GitHub Actions CI release gates (`backend-tests`, `dashboard-build`, `mobile-checks`, `secret-scan`, `docker-smoke-and-scan`) passed on `main` (run `47073593164`).
+- Verified `npx expo lint` (0 errors), `npx tsc --noEmit` (0 errors), Android APK build, and end-to-end server smoke check (`scripts/smoke_rc.py`).
+- Upgraded base Debian packages in `Dockerfile` and added edge-case security unit tests to maintain >=90% coverage on `redaction.py` and `secrets.py`.
+
 ## [1.0.0-rc.1] - 2026-12-02
 
 ### Security (PR-02, PR-03, PR-04, PR-14)

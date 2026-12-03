@@ -1,10 +1,15 @@
 # Jarvis OS — Production Progress Log
 
 ## Текущий этап
-- **Stage:** PR-16 (`v1.0.0-rc.1` Release Candidate) подготовлен
-- **Baseline Commit:** `77ccb71` (`main`)
+- **Stage:** `v1.0.0` (Production Ready — все release gates пройдены)
+- **Baseline Commit:** `d005562` (`main`)
 
 ## Журнал выполненных работ
+
+### 2026-12-03 — `v1.0.0` GA
+- Все 5 CI-джоб GitHub Actions (`backend-tests`, `dashboard-build`, `mobile-checks`, `secret-scan`, `docker-smoke-and-scan`) пройдены на `main` (run `47073593164`).
+- Подтверждены на сервере `npx expo lint --quiet`, `npx tsc --noEmit`, `scripts/smoke_rc.py` (`smoke_passed: True`) и сборка Android APK (`Build Android APK #15`).
+- Версия `APP_VERSION` обновлена до `"1.0.0"`, обновлены `CHANGELOG.md` и `docs/production/RELEASE_CHECKLIST.md`.
 
 ### 2026-12-02 — PR-16 (Release Candidate `v1.0.0-rc.1`)
 - Обновлена версия `APP_VERSION = "1.0.0-rc.1"` в `backend/app/__init__.py`.
