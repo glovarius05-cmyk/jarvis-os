@@ -50,6 +50,10 @@ class VaultPathError(ValueError):
     """Raised when a requested path attempts to escape the vault root."""
 
 
+class VaultConflictError(ValueError):
+    """Raised when a note was modified externally since it was last read."""
+
+
 @dataclass(frozen=True)
 class BrainInfo:
     name: str
@@ -160,6 +164,39 @@ class VaultManager:
         target = safe_resolve(root, rel_path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
+        return target
+
+    def write_text_safe(
+        self,
+        brain_name: str,
+        rel_path: str,
+        content: str,
+        *,
+        expected_mtime: float | None = None,
+        expected_sha256: str | None = None,
+    ) -> Path:
+        """Conflict-safe write that rejects overwriting external Obsidian edits when expected metadata mismatches."""
+        import hashlib
+
+        root = self.brain_path(brain_name)
+        target = safe_resolve(root, rel_path)
+        if target.exists():
+            if expected_mtime is not None:
+                actual_mtime = target.stat().st_mtime
+                if abs(actual_mtime - float(expected_mtime)) > 1e-3:
+                    raise VaultConflictError(
+                        f"Conflict detected for '{rel_path}': file modified externally (mtime {actual_mtime:.3f} != {expected_mtime:.3f})."
+                    )
+            if expected_sha256 is not None:
+                actual_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+                if actual_sha != expected_sha256:
+                    raise VaultConflictError(
+                        f"Conflict detected for '{rel_path}': file content changed externally."
+                    )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(target.suffix + ".tmp")
+        tmp.write_text(content, encoding="utf-8")
+        tmp.replace(target)
         return target
 
     def write_bytes(self, brain_name: str, rel_path: str, data: bytes) -> Path:

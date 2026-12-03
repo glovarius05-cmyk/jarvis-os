@@ -29,7 +29,9 @@ from app.hub.approval import ApprovalManager
 from app.hub.gateway import MCPHubGateway
 from app.hub.plugins import PluginHost
 from app.integrations.service import IntegrationService
+from app.runtime.backup import BackupManager
 from app.runtime.chat_runtime import ChatRuntime
+from app.runtime.event_bus import EventBus
 from app.runtime.experience import ExperienceStore
 from app.runtime.inbox import InboxStore
 from app.runtime.kanban import KanbanRuntime
@@ -42,6 +44,7 @@ from app.runtime.usage import UsageStore
 from app.runtime.webhooks import WebhookStore
 from app.runtime.workflows import WorkflowRunner
 from app.security.auth import AuthManager
+from app.security.middleware import is_production_profile
 from app.security.secrets import SecretStore
 from app.voice.voice_brain import VoiceBrain
 
@@ -84,6 +87,8 @@ class AppContainer:
     webhooks: WebhookStore
     watcher: VaultWatcherService
     integrations: IntegrationService
+    event_bus: EventBus
+    backup: BackupManager
 
     @classmethod
     def build(
@@ -111,7 +116,7 @@ class AppContainer:
         bind_port = port or int(os.getenv("JARVIS_PORT", "7777"))
         if force_login is None:
             env_req = (os.getenv("JARVIS_REQUIRE_LOGIN") or "").strip().lower()
-            if env_req in {"1", "true", "yes"}:
+            if env_req in {"1", "true", "yes"} or is_production_profile():
                 require_login = True
             elif env_req in {"0", "false", "no"}:
                 require_login = False
@@ -183,13 +188,15 @@ class AppContainer:
         hub.set_experience_store(experience)
         inbox = InboxStore(paths.state_dir, session_store)
         usage = UsageStore(paths.state_dir)
+        engine_router.set_usage(usage)
         telemetry = TraceStore(paths.state_dir)
         hub.set_telemetry(telemetry)
         engine_router.set_telemetry(telemetry)
 
         approval_cfg = settings_store.load().get("approval", {})
         approvals = ApprovalManager(
-            default_timeout_s=float(approval_cfg.get("timeout_s", 120.0))
+            default_timeout_s=float(approval_cfg.get("timeout_s", 120.0)),
+            state_dir=paths.state_dir,
         )
         hub.set_approval_manager(approvals, settings_store)
         plugin_services["approvals"] = approvals
@@ -257,6 +264,20 @@ class AppContainer:
         )
         inbox.set_ws_publisher(chat_runtime.publish)
         approvals.add_notifier(chat_runtime.publish)
+        event_bus = EventBus(paths.state_dir)
+        plugin_services["event_bus"] = event_bus
+
+        def _audit_approval_event(payload: dict[str, Any]) -> None:
+            ev_type = str(payload.get("type") or "approval.event")
+            aid = str(payload.get("approval_id") or "")
+            event_bus.enqueue_outbox(
+                f"approval.{ev_type}",
+                {"approval_id": aid, "status": payload.get("status", ""), "session_id": payload.get("session_id", "")},
+                source="approval_manager",
+                dedup_key=f"{ev_type}:{aid}:{payload.get('status', '')}" if aid else "",
+            )
+
+        approvals.add_notifier(_audit_approval_event)
 
         turn_shell = TurnShell(
             settings=settings_store,
@@ -294,6 +315,7 @@ class AppContainer:
         integrations.register_with_hub(hub)
         plugin_services["integrations"] = integrations
         prompt_builder.set_integrations(integrations)
+        backup = BackupManager(state_dir=paths.state_dir, brains_dir=paths.brains_dir)
 
         return cls(
             paths=paths,
@@ -332,4 +354,6 @@ class AppContainer:
             webhooks=webhooks,
             watcher=watcher,
             integrations=integrations,
+            event_bus=event_bus,
+            backup=backup,
         )

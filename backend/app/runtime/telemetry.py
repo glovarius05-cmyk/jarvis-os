@@ -26,6 +26,52 @@ except ImportError:  # pragma: no cover
 
 _ACTIVE_TRACE_ID: contextvars.ContextVar[str] = contextvars.ContextVar("jarvis_active_trace_id", default="")
 _ACTIVE_SPAN_ID: contextvars.ContextVar[str] = contextvars.ContextVar("jarvis_active_span_id", default="")
+_REQUEST_ID: contextvars.ContextVar[str] = contextvars.ContextVar("jarvis_request_id", default="")
+_OPERATION_ID: contextvars.ContextVar[str] = contextvars.ContextVar("jarvis_operation_id", default="")
+_TASK_ID: contextvars.ContextVar[str] = contextvars.ContextVar("jarvis_task_id", default="")
+_CORRELATION_ID: contextvars.ContextVar[str] = contextvars.ContextVar("jarvis_correlation_id", default="")
+
+
+def set_correlation_context(
+    *,
+    request_id: str | None = None,
+    operation_id: str | None = None,
+    task_id: str | None = None,
+    correlation_id: str | None = None,
+) -> None:
+    if request_id is not None:
+        _REQUEST_ID.set(request_id)
+    if operation_id is not None:
+        _OPERATION_ID.set(operation_id)
+    if task_id is not None:
+        _TASK_ID.set(task_id)
+    if correlation_id is not None:
+        _CORRELATION_ID.set(correlation_id)
+
+
+def get_correlation_context() -> dict[str, str]:
+    return {
+        "request_id": _REQUEST_ID.get(),
+        "operation_id": _OPERATION_ID.get(),
+        "task_id": _TASK_ID.get(),
+        "correlation_id": _CORRELATION_ID.get(),
+        "trace_id": _ACTIVE_TRACE_ID.get(),
+        "span_id": _ACTIVE_SPAN_ID.get(),
+    }
+
+
+def log_structured(logger: Any, level: str, event: str, **fields: Any) -> None:
+    """Emit a redacted JSON structured log line with active correlation IDs."""
+    from app.security.redaction import redact_payload
+
+    payload = {
+        "ts": round(time.time(), 3),
+        "event": event,
+        **{k: v for k, v in get_correlation_context().items() if v},
+        **redact_payload(fields),
+    }
+    fn = getattr(logger, level, logger.info)
+    fn(json.dumps(payload, ensure_ascii=False, default=str))
 
 
 def current_trace_id() -> str:
@@ -419,4 +465,45 @@ class TraceStore:
             "duration_ms": float(row["duration_ms"] or 0.0),
             "attributes": attrs if isinstance(attrs, dict) else {},
             "error": row["error"],
+        }
+
+    def get_observability_metrics(self, *, window_s: float = 86400.0) -> dict[str, Any]:
+        """Aggregate provider error counts and model latency over the recent window."""
+        cutoff = time.time() - max(60.0, float(window_s))
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS total_traces,
+                       COALESCE(AVG(duration_ms), 0.0) AS avg_latency_ms,
+                       SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS error_count
+                FROM traces
+                WHERE started_at >= ?
+                """,
+                (cutoff,),
+            ).fetchone()
+            by_prov = [
+                {
+                    "provider": r["provider"],
+                    "calls": int(r["calls"]),
+                    "errors": int(r["errors"] or 0),
+                    "avg_latency_ms": round(float(r["avg_latency_ms"] or 0.0), 2),
+                }
+                for r in conn.execute(
+                    """
+                    SELECT provider,
+                           COUNT(*) AS calls,
+                           SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS errors,
+                           COALESCE(AVG(duration_ms), 0.0) AS avg_latency_ms
+                    FROM traces
+                    WHERE started_at >= ? AND provider != ''
+                    GROUP BY provider
+                    """,
+                    (cutoff,),
+                ).fetchall()
+            ]
+        return {
+            "total_traces": int(row["total_traces"]) if row else 0,
+            "avg_model_latency_ms": round(float(row["avg_latency_ms"] or 0.0), 2) if row else 0.0,
+            "provider_errors": int(row["error_count"] or 0) if row else 0,
+            "by_provider": by_prov,
         }

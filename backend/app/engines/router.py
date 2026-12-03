@@ -6,17 +6,18 @@ available local Llama models from Ollama / OpenAI-compatible localhost servers.
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, AsyncIterator
 
 import httpx
 
 from app.brain.vault import VaultManager
 from app.config import SettingsStore
 from app.engines.api_engine import GeminiApiEngine, OpenAICompatEngine
-from app.engines.base import EngineProtocol
+from app.engines.base import EngineEvent, EngineProtocol, EngineRequest
 from app.engines.cli_adapters import AntigravityCliEngine, CodexCliEngine, find_cli_binary
 
 if TYPE_CHECKING:
@@ -187,6 +188,81 @@ PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
 PROVIDER_MAP: dict[str, ProviderSpec] = {p.id: p for p in PROVIDER_SPECS}
 
 
+class BudgetEnforcedEngine:
+    """Wraps any EngineProtocol with mandatory pre-call budget reservation and reconciliation."""
+
+    def __init__(self, inner: EngineProtocol, usage: Any) -> None:
+        self._inner = inner
+        self._usage = usage
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    async def stream(self, request: EngineRequest) -> AsyncIterator[EngineEvent]:
+        from app.runtime.usage import estimate_cost_usd
+
+        limits = self._usage.get_extended_budget_limits()
+        max_iters = limits.get("max_tool_iterations")
+        if max_iters is not None and int(max_iters) > 0:
+            request.max_tool_rounds = min(request.max_tool_rounds, int(max_iters))
+
+        pricing = self._usage.get_pricing(request.provider, request.model)
+        est_cost = estimate_cost_usd(
+            request.provider,
+            request.model,
+            1000,
+            500,
+            pricing_override=pricing,
+        )
+        ok, reason, res_id = self._usage.reserve_budget(
+            estimated_cost_usd=est_cost,
+            brain=request.brain,
+            provider=request.provider,
+            model=request.model,
+            task_id=request.session_id,
+            agent_id=request.brain,
+        )
+        if not ok:
+            yield EngineEvent(type="error", content=f"Budget limit exceeded: {reason}")
+            return
+
+        in_tok = 0
+        out_tok = 0
+        actual_cost: float | None = None
+        saw_usage = False
+        has_error = False
+        max_dur = limits.get("max_task_duration_s")
+        deadline = (asyncio.get_running_loop().time() + float(max_dur)) if max_dur and float(max_dur) > 0 else None
+
+        try:
+            async for ev in self._inner.stream(request):
+                if deadline is not None and asyncio.get_running_loop().time() > deadline:
+                    has_error = True
+                    yield EngineEvent(type="error", content=f"Task exceeded max_task_duration_s ({max_dur}s)")
+                    break
+                if ev.usage:
+                    saw_usage = True
+                    in_tok = int(ev.usage.get("input_tokens") or in_tok)
+                    out_tok = int(ev.usage.get("output_tokens") or out_tok)
+                    if "cost_usd" in ev.usage and ev.usage["cost_usd"] is not None:
+                        actual_cost = float(ev.usage["cost_usd"])
+                if ev.type == "error":
+                    has_error = True
+                yield ev
+        finally:
+            if has_error and not saw_usage:
+                self._usage.release_reservation(res_id)
+            else:
+                is_est = actual_cost is None
+                self._usage.reconcile_reservation(
+                    res_id,
+                    input_tokens=in_tok if saw_usage else 0,
+                    output_tokens=out_tok if saw_usage else 0,
+                    actual_cost_usd=actual_cost if actual_cost is not None else (0.0 if not saw_usage else None),
+                    is_estimated=is_est,
+                )
+
+
 class EngineRouter:
     """Selects and instantiates the right engine for a chat session or background task."""
 
@@ -200,9 +276,13 @@ class EngineRouter:
         self._vaults = vaults
         self._hub = hub
         self._telemetry: Any = None
+        self._usage: Any = None
 
     def set_telemetry(self, telemetry: Any) -> None:
         self._telemetry = telemetry
+
+    def set_usage(self, usage: Any) -> None:
+        self._usage = usage
 
     def resolve_target(
         self,
@@ -342,9 +422,35 @@ class EngineRouter:
         run_mode: str = "full",
         model: str = "",
         allow_fallback: bool = True,
+        _wrap_budget: bool = True,
     ) -> EngineProtocol:
         if getattr(self, "_engine_override", None) is not None:
-            return self._engine_override
+            eng = self._engine_override
+            if _wrap_budget and self._usage is not None and not isinstance(eng, BudgetEnforcedEngine):
+                return BudgetEnforcedEngine(eng, self._usage)
+            return eng
+        eng = self._build_engine_inner(
+            provider,
+            brain=brain,
+            run_mode=run_mode,
+            model=model,
+            allow_fallback=allow_fallback,
+        )
+        from app.engines.fallback import FallbackEngine
+
+        if _wrap_budget and self._usage is not None and not isinstance(eng, (BudgetEnforcedEngine, FallbackEngine)):
+            return BudgetEnforcedEngine(eng, self._usage)
+        return eng
+
+    def _build_engine_inner(
+        self,
+        provider: str,
+        *,
+        brain: str = "",
+        run_mode: str = "full",
+        model: str = "",
+        allow_fallback: bool = True,
+    ) -> EngineProtocol:
         cfg = self._settings.load()
 
         if allow_fallback and run_mode not in {"consensus", "debate"}:
@@ -359,6 +465,7 @@ class EngineRouter:
                     run_mode=run_mode,
                     model=prim_m,
                     allow_fallback=False,
+                    _wrap_budget=True,
                 )
                 return FallbackEngine(
                     primary_engine=primary_engine,

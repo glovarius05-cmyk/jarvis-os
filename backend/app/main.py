@@ -6,6 +6,7 @@ Nothing inside app/ imports app.main: all routes pull services from request.app.
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -37,8 +38,10 @@ from app.api.routes import (
 )
 from app.container import AppContainer
 from app.security.middleware import SecurityMiddleware
+from app.security.redaction import redact_text
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 
 SCHEDULER_INTERVAL_S = 20.0
 
@@ -57,8 +60,12 @@ async def _scheduler_loop(ctr: AppContainer) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
-            if "429" in str(exc) or "rate" in str(exc).lower() or "quota" in str(exc).lower():
+            safe_err = redact_text(str(exc))
+            if "429" in safe_err or "rate" in safe_err.lower() or "quota" in safe_err.lower():
+                logger.warning("Scheduler rate-limited; backing off 45s: %s", safe_err)
                 await asyncio.sleep(45.0)
+            else:
+                logger.exception("Scheduler tick failed: %s", safe_err)
             continue
 
 
@@ -74,6 +81,7 @@ def create_app(container: AppContainer | None = None, *, enable_scheduler: bool 
             ctr.telegram.start()
         if enable_scheduler:
             ctr.integrations.triggers.start()
+            ctr.event_bus.start()
         try:
             yield
         finally:
@@ -84,6 +92,7 @@ def create_app(container: AppContainer | None = None, *, enable_scheduler: bool 
                 await asyncio.gather(sched_task, return_exceptions=True)
             if enable_scheduler:
                 ctr.integrations.triggers.stop()
+                await ctr.event_bus.stop()
             await ctr.telegram.stop()
             await ctr.chat_runtime.shutdown()
 

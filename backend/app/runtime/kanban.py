@@ -9,6 +9,7 @@ Lifecycle:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -52,6 +53,9 @@ class KanbanTask:
     attempts: int
     created_at: float
     updated_at: float
+    lease_owner: str = ""
+    fencing_token: int = 0
+    next_run_at: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -68,6 +72,9 @@ class KanbanTask:
             "block_reason": self.block_reason,
             "qa_log": list(self.qa_log),
             "attempts": self.attempts,
+            "lease_owner": self.lease_owner,
+            "fencing_token": self.fencing_token,
+            "next_run_at": self.next_run_at,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
@@ -148,11 +155,33 @@ class KanbanRuntime:
                 "ALTER TABLE tasks ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3",
                 "ALTER TABLE tasks ADD COLUMN heartbeat_at REAL NOT NULL DEFAULT 0",
                 "ALTER TABLE tasks ADD COLUMN checkpoint_json TEXT NOT NULL DEFAULT '{}'",
+                "ALTER TABLE tasks ADD COLUMN lease_owner TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE tasks ADD COLUMN fencing_token INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE tasks ADD COLUMN next_run_at REAL NOT NULL DEFAULT 0",
             ):
                 try:
                     conn.execute(col_ddl)
                 except sqlite3.OperationalError:
                     pass
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS execution_ledger (
+                    operation_id TEXT PRIMARY KEY,
+                    idempotency_key TEXT UNIQUE NOT NULL,
+                    task_id TEXT NOT NULL DEFAULT '',
+                    action_name TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    result_json TEXT NOT NULL DEFAULT '',
+                    error TEXT NOT NULL DEFAULT '',
+                    fencing_token INTEGER NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_ledger_task ON execution_ledger(task_id, created_at DESC)"
+            )
 
     def _load_auto_cfg(self) -> dict[str, bool]:
         if not self._cfg_path.exists():
@@ -219,7 +248,7 @@ class KanbanRuntime:
             else:
                 rows = conn.execute(
                     "SELECT * FROM tasks ORDER BY updated_at DESC LIMIT ?",
-                    (max(1, min(limit, 200))),
+                    (max(1, min(limit, 200)),),
                 ).fetchall()
             return [self._row_to_task(r) for r in rows]
 
@@ -266,9 +295,16 @@ class KanbanRuntime:
             )
         return self.get_task(task_id)  # type: ignore[return-value]
 
-    def claim_next(self, brain: str) -> KanbanTask | None:
-        """Atomically claim one ready task (or expired running lease) for a brain."""
+    def claim_next(
+        self,
+        brain: str,
+        *,
+        worker_id: str = "worker-local",
+        lease_seconds: float = LEASE_SECONDS,
+    ) -> KanbanTask | None:
+        """Atomically claim one ready task (or expired running lease) with lease owner & fencing token."""
         now = time.time()
+        lease_dur = max(0.05, float(lease_seconds))
         with self._lock, self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             # Move expired running tasks that exceeded max_attempts to blocked (dead-letter)
@@ -278,6 +314,7 @@ class KanbanRuntime:
                 SET status = 'blocked',
                     block_reason = 'Max attempts exceeded (dead-letter)',
                     lease_until = 0,
+                    lease_owner = '',
                     updated_at = ?
                 WHERE brain = ?
                   AND status = 'running'
@@ -292,13 +329,13 @@ class KanbanRuntime:
                 SELECT id FROM tasks
                 WHERE brain = ?
                   AND (
-                    status = 'ready'
+                    (status = 'ready' AND next_run_at <= ?)
                     OR (status = 'running' AND lease_until > 0 AND lease_until < ? AND attempts < max_attempts)
                   )
                 ORDER BY priority DESC, created_at ASC
                 LIMIT 1
                 """,
-                (brain, now),
+                (brain, now, now),
             ).fetchone()
             if row is None:
                 conn.commit()
@@ -307,27 +344,100 @@ class KanbanRuntime:
             conn.execute(
                 """
                 UPDATE tasks
-                SET status = 'running', lease_until = ?, heartbeat_at = ?, attempts = attempts + 1, updated_at = ?
+                SET status = 'running',
+                    lease_until = ?,
+                    lease_owner = ?,
+                    fencing_token = fencing_token + 1,
+                    heartbeat_at = ?,
+                    attempts = attempts + 1,
+                    updated_at = ?
                 WHERE id = ?
                 """,
-                (now + LEASE_SECONDS, now, now, tid),
+                (now + lease_dur, worker_id, now, now, tid),
             )
             conn.commit()
         return self.get_task(tid)
 
-    def heartbeat(self, task_id: str, extend_seconds: float = LEASE_SECONDS) -> bool:
-        """Extend lease and update heartbeat timestamp for an active running task."""
+    def heartbeat(
+        self,
+        task_id: str,
+        extend_seconds: float = LEASE_SECONDS,
+        *,
+        fencing_token: int | None = None,
+    ) -> bool:
+        """Extend lease and update heartbeat timestamp if task is still running under this fencing token."""
+        now = time.time()
+        ext = max(0.05, float(extend_seconds))
+        with self._lock, self._connect() as conn:
+            if fencing_token is not None:
+                cur = conn.execute(
+                    """
+                    UPDATE tasks
+                    SET lease_until = ?, heartbeat_at = ?, updated_at = ?
+                    WHERE id = ? AND status = 'running' AND fencing_token = ?
+                    """,
+                    (now + ext, now, now, task_id, int(fencing_token)),
+                )
+            else:
+                cur = conn.execute(
+                    """
+                    UPDATE tasks
+                    SET lease_until = ?, heartbeat_at = ?, updated_at = ?
+                    WHERE id = ? AND status = 'running'
+                    """,
+                    (now + ext, now, now, task_id),
+                )
+            return cur.rowcount > 0
+
+    def schedule_retry(
+        self,
+        task_id: str,
+        *,
+        reason: str = "",
+        base_backoff_s: float = 2.0,
+        fencing_token: int | None = None,
+    ) -> KanbanTask | None:
+        """Retry a task with exponential backoff, or move to dead-letter ('blocked') when max_attempts reached."""
+        task = self.get_task(task_id)
+        if task is None:
+            raise KeyError(f"Task '{task_id}' not found")
+        if fencing_token is not None and task.fencing_token != fencing_token:
+            return None
+
         now = time.time()
         with self._lock, self._connect() as conn:
-            cur = conn.execute(
-                """
-                UPDATE tasks
-                SET lease_until = ?, heartbeat_at = ?, updated_at = ?
-                WHERE id = ? AND status = 'running'
-                """,
-                (now + max(5.0, float(extend_seconds)), now, now, task_id),
-            )
-            return cur.rowcount > 0
+            row = conn.execute("SELECT attempts, max_attempts FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            attempts = int(row["attempts"]) if row else task.attempts
+            max_attempts = int(row["max_attempts"]) if row else 3
+            if attempts >= max_attempts:
+                conn.execute(
+                    """
+                    UPDATE tasks
+                    SET status = 'blocked',
+                        block_reason = ?,
+                        lease_until = 0,
+                        lease_owner = '',
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (f"Max attempts exceeded (dead-letter): {reason}".strip(), now, task_id),
+                )
+            else:
+                delay = min(300.0, max(0.05, float(base_backoff_s)) * (2 ** max(0, attempts - 1)))
+                conn.execute(
+                    """
+                    UPDATE tasks
+                    SET status = 'ready',
+                        block_reason = ?,
+                        lease_until = 0,
+                        lease_owner = '',
+                        next_run_at = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (reason.strip(), now + delay, now, task_id),
+                )
+        return self.get_task(task_id)
 
     def pause_task(self, task_id: str) -> KanbanTask:
         """Pause a ready or running task so it is not claimed until resumed."""
@@ -357,14 +467,21 @@ class KanbanRuntime:
         self._emit_ws_update(task_id, "ready")
         return task
 
-    def save_checkpoint(self, task_id: str, checkpoint: dict[str, Any]) -> None:
+    def save_checkpoint(self, task_id: str, checkpoint: dict[str, Any], *, fencing_token: int | None = None) -> bool:
         """Persist intermediate execution checkpoint for crash/restart recovery."""
         now = time.time()
         with self._lock, self._connect() as conn:
-            conn.execute(
+            if fencing_token is not None:
+                cur = conn.execute(
+                    "UPDATE tasks SET checkpoint_json = ?, updated_at = ? WHERE id = ? AND fencing_token = ?",
+                    (json.dumps(checkpoint, ensure_ascii=False), now, task_id, int(fencing_token)),
+                )
+                return cur.rowcount > 0
+            cur = conn.execute(
                 "UPDATE tasks SET checkpoint_json = ?, updated_at = ? WHERE id = ?",
                 (json.dumps(checkpoint, ensure_ascii=False), now, task_id),
             )
+            return cur.rowcount > 0
 
     def get_checkpoint(self, task_id: str) -> dict[str, Any]:
         """Load persisted execution checkpoint for a task."""
@@ -377,6 +494,144 @@ class KanbanRuntime:
             return data if isinstance(data, dict) else {}
         except Exception:
             return {}
+
+    # ---- Execution Ledger (idempotency & reconciliation) ----
+
+    def get_operation(self, idempotency_key: str) -> dict[str, Any] | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM execution_ledger WHERE idempotency_key = ?", (idempotency_key,)
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "operation_id": row["operation_id"],
+            "idempotency_key": row["idempotency_key"],
+            "task_id": row["task_id"],
+            "action_name": row["action_name"],
+            "status": row["status"],
+            "result": json.loads(row["result_json"]) if row["result_json"] else None,
+            "error": row["error"],
+            "fencing_token": int(row["fencing_token"]),
+            "created_at": float(row["created_at"]),
+            "updated_at": float(row["updated_at"]),
+        }
+
+    def begin_operation(
+        self,
+        *,
+        idempotency_key: str,
+        action_name: str,
+        operation_id: str = "",
+        task_id: str = "",
+        fencing_token: int = 0,
+    ) -> tuple[bool, dict[str, Any]]:
+        """Register an external operation idempotently. Returns (should_execute, ledger_record)."""
+        now = time.time()
+        op_id = operation_id or f"op_{uuid.uuid4().hex[:12]}"
+        with self._lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            existing = conn.execute(
+                "SELECT * FROM execution_ledger WHERE idempotency_key = ?", (idempotency_key,)
+            ).fetchone()
+            if existing is not None:
+                status = str(existing["status"])
+                conn.commit()
+                rec = {
+                    "operation_id": existing["operation_id"],
+                    "idempotency_key": existing["idempotency_key"],
+                    "task_id": existing["task_id"],
+                    "action_name": existing["action_name"],
+                    "status": status,
+                    "result": json.loads(existing["result_json"]) if existing["result_json"] else None,
+                    "error": existing["error"],
+                    "fencing_token": int(existing["fencing_token"]),
+                }
+                if status in {"succeeded", "reconciliation_required"}:
+                    return False, rec
+                # Previous attempt failed deterministically or crashed before completion -> allow retry under new token
+                conn.execute(
+                    "UPDATE execution_ledger SET status = 'pending', fencing_token = ?, error = '', updated_at = ? WHERE idempotency_key = ?",
+                    (int(fencing_token), now, idempotency_key),
+                )
+                conn.commit()
+                rec["status"] = "pending"
+                return True, rec
+
+            conn.execute(
+                """
+                INSERT INTO execution_ledger(
+                    operation_id, idempotency_key, task_id, action_name, status, fencing_token, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
+                """,
+                (op_id, idempotency_key, task_id, action_name, int(fencing_token), now, now),
+            )
+            conn.commit()
+        return True, {
+            "operation_id": op_id,
+            "idempotency_key": idempotency_key,
+            "task_id": task_id,
+            "action_name": action_name,
+            "status": "pending",
+            "result": None,
+            "error": "",
+            "fencing_token": int(fencing_token),
+        }
+
+    def complete_operation(self, idempotency_key: str, result: Any) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE execution_ledger SET status = 'succeeded', result_json = ?, error = '', updated_at = ? WHERE idempotency_key = ?",
+                (json.dumps(result, ensure_ascii=False, default=str), time.time(), idempotency_key),
+            )
+
+    def mark_operation_reconciliation_required(self, idempotency_key: str, error: str) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE execution_ledger SET status = 'reconciliation_required', error = ?, updated_at = ? WHERE idempotency_key = ?",
+                (error[:1000], time.time(), idempotency_key),
+            )
+
+    def fail_operation(self, idempotency_key: str, error: str) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE execution_ledger SET status = 'failed', error = ?, updated_at = ? WHERE idempotency_key = ?",
+                (error[:1000], time.time(), idempotency_key),
+            )
+
+    async def execute_with_ledger(
+        self,
+        *,
+        idempotency_key: str,
+        action_name: str,
+        fn: Any,
+        operation_id: str = "",
+        task_id: str = "",
+        fencing_token: int = 0,
+        ambiguous_exceptions: tuple[type[BaseException], ...] = (TimeoutError, asyncio.TimeoutError, ConnectionError),
+    ) -> dict[str, Any]:
+        """Execute an external operation once per idempotency_key, entering reconciliation_required on ambiguous outcomes."""
+        should_exec, rec = self.begin_operation(
+            idempotency_key=idempotency_key,
+            action_name=action_name,
+            operation_id=operation_id,
+            task_id=task_id,
+            fencing_token=fencing_token,
+        )
+        if not should_exec:
+            return rec
+        try:
+            res = fn()
+            if asyncio.iscoroutine(res):
+                res = await res
+            self.complete_operation(idempotency_key, res)
+            return {**rec, "status": "succeeded", "result": res}
+        except ambiguous_exceptions as exc:
+            self.mark_operation_reconciliation_required(idempotency_key, str(exc))
+            return {**rec, "status": "reconciliation_required", "error": str(exc)}
+        except Exception as exc:  # noqa: BLE001
+            self.fail_operation(idempotency_key, str(exc))
+            raise
 
     def _emit_ws_update(self, task_id: str, status: str) -> None:
         pub = getattr(self._inbox, "_ws_publisher", None)
@@ -439,23 +694,64 @@ class KanbanRuntime:
                 return await _invoke_role("main")
             raise
 
-    async def execute_task(self, task_id: str) -> KanbanTask:
-        """Run a task through Specifier -> Worker (or Workflow) -> Acceptance -> Inbox delivery."""
+    async def execute_task(
+        self,
+        task_id: str,
+        *,
+        worker_id: str = "worker-local",
+        heartbeat_interval_s: float = 15.0,
+    ) -> KanbanTask:
+        """Run a task through Specifier -> Worker (or Workflow) -> Acceptance -> Inbox delivery with heartbeat & checkpoints."""
         task = self.get_task(task_id)
         if task is None:
             raise KeyError(f"Task '{task_id}' not found")
 
         now = time.time()
         with self._lock, self._connect() as conn:
-            conn.execute(
-                "UPDATE tasks SET status='running', lease_until=?, updated_at=? WHERE id=?",
-                (now + LEASE_SECONDS, now, task_id),
-            )
+            if task.status == "running" and task.fencing_token > 0:
+                token = task.fencing_token
+                conn.execute(
+                    "UPDATE tasks SET lease_until=?, heartbeat_at=?, updated_at=? WHERE id=? AND fencing_token=?",
+                    (now + LEASE_SECONDS, now, now, task_id, token),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE tasks
+                    SET status='running',
+                        lease_until=?,
+                        lease_owner=?,
+                        fencing_token = fencing_token + 1,
+                        heartbeat_at=?,
+                        updated_at=?
+                    WHERE id=?
+                    """,
+                    (now + LEASE_SECONDS, worker_id, now, now, task_id),
+                )
         task = self.get_task(task_id)
         assert task is not None
+        token = task.fencing_token
         self._emit_ws_update(task_id, "running")
 
+        lease_lost = False
+        stop_hb = asyncio.Event()
+
+        async def _heartbeat_loop() -> None:
+            nonlocal lease_lost
+            interval = max(0.05, float(heartbeat_interval_s))
+            while not stop_hb.is_set():
+                try:
+                    await asyncio.wait_for(stop_hb.wait(), timeout=interval)
+                    break
+                except asyncio.TimeoutError:
+                    if not self.heartbeat(task_id, extend_seconds=LEASE_SECONDS, fencing_token=token):
+                        lease_lost = True
+                        break
+
+        hb_task = asyncio.create_task(_heartbeat_loop())
         try:
+            ckpt = self.get_checkpoint(task_id)
+
             # 1. Specifier stage (read-only) if no spec yet
             spec = task.spec
             if not spec:
@@ -467,15 +763,24 @@ class KanbanRuntime:
                     session_id=f"kanban:spec:{task.id}",
                 )
                 with self._lock, self._connect() as conn:
-                    conn.execute("UPDATE tasks SET spec=?, updated_at=? WHERE id=?", (spec, time.time(), task.id))
+                    conn.execute(
+                        "UPDATE tasks SET spec=?, updated_at=? WHERE id=? AND fencing_token=?",
+                        (spec, time.time(), task.id, token),
+                    )
+                self.save_checkpoint(task.id, {"stage": "worker", "spec_done": True}, fencing_token=token)
 
-            # 2. Worker stage (either workflow route or aux worker)
+            if lease_lost:
+                raise RuntimeError("Task lease lost or cancelled during specifier stage")
+
+            # 2. Worker stage (skip if already checkpointed for acceptance)
             qa_context = ""
             if task.qa_log:
                 qa_lines = [f"Q: {x['question']}\nA: {x['answer']}" for x in task.qa_log]
                 qa_context = "\n\nOwner clarifications:\n" + "\n".join(qa_lines)
 
-            if task.route.startswith("wf:"):
+            if ckpt.get("stage") == "acceptance" and isinstance(ckpt.get("worker_out"), str):
+                worker_out = str(ckpt["worker_out"])
+            elif task.route.startswith("wf:"):
                 wf_slug = task.route[3:].strip()
                 wf_run = await self._workflows.run(
                     brain=task.brain,
@@ -499,22 +804,33 @@ class KanbanRuntime:
                     session_id=f"kanban:work:{task.id}",
                 )
 
-            # 3. Check for [[NEEDS_INPUT]]
+            if lease_lost:
+                raise RuntimeError("Task lease lost or cancelled during worker stage")
+
+            # 3. Check for [[NEEDS_INPUT]] before checkpointing worker_out for acceptance
             question = extract_needs_input(worker_out)
             if question is not None:
+                self.save_checkpoint(task.id, {"stage": "worker", "spec_done": True}, fencing_token=token)
                 with self._lock, self._connect() as conn:
-                    conn.execute(
-                        "UPDATE tasks SET status='blocked', block_reason=?, result=?, lease_until=0, updated_at=? WHERE id=?",
-                        (question, worker_out, time.time(), task.id),
+                    cur = conn.execute(
+                        "UPDATE tasks SET status='blocked', block_reason=?, result=?, lease_until=0, lease_owner='', updated_at=? WHERE id=? AND fencing_token=?",
+                        (question, worker_out, time.time(), task.id, token),
                     )
-                await self._inbox.deliver(
-                    brain=task.brain,
-                    source="kanban",
-                    title=f"Needs input: {task.title}",
-                    body=f"Task `{task.id}` paused and needs your answer:\n\n{question}",
-                    owner_chat=task.owner_chat,
-                )
+                if cur.rowcount > 0:
+                    await self._inbox.deliver(
+                        brain=task.brain,
+                        source="kanban",
+                        title=f"Needs input: {task.title}",
+                        body=f"Task `{task.id}` paused and needs your answer:\n\n{question}",
+                        owner_chat=task.owner_chat,
+                    )
                 return self.get_task(task.id)  # type: ignore[return-value]
+
+            self.save_checkpoint(
+                task.id,
+                {"stage": "acceptance", "spec_done": True, "worker_out": worker_out},
+                fencing_token=token,
+            )
 
             # 4. Read-only acceptance check
             verdict_raw = await self._run_aux(
@@ -529,10 +845,15 @@ class KanbanRuntime:
             block_reason = "" if passed else (reason or "Acceptance check failed")
 
             with self._lock, self._connect() as conn:
-                conn.execute(
-                    "UPDATE tasks SET status=?, result=?, block_reason=?, lease_until=0, updated_at=? WHERE id=?",
-                    (final_status, worker_out, block_reason, time.time(), task.id),
+                cur = conn.execute(
+                    "UPDATE tasks SET status=?, result=?, block_reason=?, lease_until=0, lease_owner='', updated_at=? WHERE id=? AND fencing_token=? AND status='running'",
+                    (final_status, worker_out, block_reason, time.time(), task.id, token),
                 )
+            if cur.rowcount == 0:
+                # Fencing token mismatch or task was cancelled/paused externally; do not overwrite!
+                return self.get_task(task.id)  # type: ignore[return-value]
+
+            self.save_checkpoint(task.id, {"stage": "completed", "final_status": final_status}, fencing_token=token)
 
             saved_rel_path = ""
             if passed and worker_out.strip():
@@ -552,20 +873,35 @@ class KanbanRuntime:
             )
             self._emit_ws_update(task.id, final_status)
             return self.get_task(task.id)  # type: ignore[return-value]
-        except Exception as exc:  # noqa: BLE001
+        except asyncio.CancelledError:
             with self._lock, self._connect() as conn:
                 conn.execute(
-                    "UPDATE tasks SET status='blocked', block_reason=?, lease_until=0, updated_at=? WHERE id=?",
-                    (str(exc), time.time(), task.id),
+                    "UPDATE tasks SET status='cancelled', block_reason='Cancelled', lease_until=0, lease_owner='', updated_at=? WHERE id=? AND fencing_token=?",
+                    (time.time(), task.id, token),
                 )
-            await self._inbox.deliver(
-                brain=task.brain,
-                source="kanban",
-                title=f"Failed: {task.title}",
-                body=f"Task `{task.id}` encountered an error: {exc}",
-                owner_chat=task.owner_chat,
-            )
+            raise
+        except Exception as exc:  # noqa: BLE001
+            with self._lock, self._connect() as conn:
+                cur = conn.execute(
+                    "UPDATE tasks SET status='blocked', block_reason=?, lease_until=0, lease_owner='', updated_at=? WHERE id=? AND fencing_token=? AND status='running'",
+                    (str(exc), time.time(), task.id, token),
+                )
+            if cur.rowcount > 0:
+                await self._inbox.deliver(
+                    brain=task.brain,
+                    source="kanban",
+                    title=f"Failed: {task.title}",
+                    body=f"Task `{task.id}` encountered an error: {exc}",
+                    owner_chat=task.owner_chat,
+                )
             return self.get_task(task.id)  # type: ignore[return-value]
+        finally:
+            stop_hb.set()
+            hb_task.cancel()
+            try:
+                await hb_task
+            except BaseException:
+                pass
 
     async def tick(self, brains: list[str]) -> list[str]:
         """Claim and execute at most one ready task per auto-enabled brain."""
@@ -664,6 +1000,9 @@ class KanbanRuntime:
             block_reason=row["block_reason"],
             qa_log=qa if isinstance(qa, list) else [],
             attempts=int(row["attempts"]),
+            lease_owner=str(row["lease_owner"] if "lease_owner" in row.keys() else ""),
+            fencing_token=int(row["fencing_token"] if "fencing_token" in row.keys() else 0),
+            next_run_at=float(row["next_run_at"] if "next_run_at" in row.keys() else 0.0),
             created_at=float(row["created_at"]),
             updated_at=float(row["updated_at"]),
         )
