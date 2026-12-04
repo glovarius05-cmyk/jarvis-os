@@ -19,6 +19,7 @@ from urllib.parse import quote_plus, urlparse
 import httpx
 
 from app.brain.vault import VaultManager, VaultPathError, safe_resolve
+from app.hub.marketplaces import MARKETPLACES, Marketplace, search_marketplace
 from app.hub.permissions import PermLevel
 from app.hub.shaper import ToolResultStore, query_stored_result
 
@@ -117,6 +118,31 @@ def build_builtin_tools(
     skills_getter: Callable[[], Any] | None = None,
 ) -> list[ToolDefinition]:
     """Build the core Vault, Web, Query, and Connections tools."""
+
+    def marketplace_tool(key: str, market: Marketplace) -> ToolDefinition:
+        async def handler(args: dict[str, Any], _brain: str) -> str:
+            return await search_marketplace(market, args, transport=http_transport)
+
+        return ToolDefinition(
+            name=f"{key}_search",
+            description=(
+                f"Find public pages on {market.name} via the web index, without signing in. "
+                "Returns indexed titles and links, not verified live prices or availability."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "minLength": 1, "maxLength": 160},
+                    "max_results": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
+                },
+                "required": ["query"],
+                "additionalProperties": False,
+            },
+            required_perm=PermLevel.READONLY,
+            connection_perm=PermLevel.READONLY,
+            source="builtin:marketplaces",
+            handler=handler,
+        )
 
     async def vault_read(args: dict[str, Any], brain: str) -> str:
         path = str(args.get("path") or "")
@@ -930,6 +956,7 @@ def build_builtin_tools(
             handler=vault_edit,
             shape_output=False,
         ),
+        *(marketplace_tool(key, market) for key, market in MARKETPLACES.items()),
         ToolDefinition(
             name="web_search",
             description="Search the public web and return matching page titles and URLs.",
