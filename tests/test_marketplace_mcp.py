@@ -18,6 +18,7 @@ from app.security.secrets import SecretStore
         ("onliner", "catalog.onliner.by", "/product-example"),
         ("kufar", "www.kufar.by", "/item/123"),
         ("avito", "www.avito.ru", "/moskva/telefony/example_123"),
+        ("allegro", "allegro.pl", "/oferta/example-123"),
     ],
 )
 async def test_marketplace_tool_is_readonly_through_hub(tmp_path, project_root, key, host, path):
@@ -46,7 +47,7 @@ async def test_marketplace_tool_is_readonly_through_hub(tmp_path, project_root, 
         http_transport=httpx.MockTransport(handle),
     )
     tools = await hub.discover_schemas(brain="Brain Default", run_mode="suggest")
-    assert {tool["name"] for tool in tools} >= {"onliner_search", "kufar_search", "avito_search"}
+    assert {tool["name"] for tool in tools} >= {"onliner_search", "kufar_search", "avito_search", "allegro_search"}
     output = json.loads(await hub.call_tool(
         name=f"{key}_search", args={"query": "iPhone 15"}, brain="Brain Default", run_mode="suggest",
     ))

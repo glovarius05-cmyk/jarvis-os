@@ -1,7 +1,7 @@
 # Marketplace search in the MCP Hub
 
-Jarvis exposes `onliner_search` (Onlíner Catalog), `kufar_search`, and
-`avito_search` as **native read-only tools**. They are available through the
+Jarvis exposes `onliner_search` (Onlíner Catalog), `kufar_search`,
+`avito_search`, and `allegro_search` as **native read-only tools**. They are available through the
 existing Hub (`tools/list`, `tools/call`) and in Suggest mode. They do not
 appear as separate external MCP connections. No API keys, accounts, new
 processes, Composio, or Docker Compose are required.

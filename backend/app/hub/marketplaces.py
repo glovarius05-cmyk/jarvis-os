@@ -29,6 +29,9 @@ class Marketplace:
 
 
 MARKETPLACES = {
+    "allegro": Marketplace(
+        "Allegro", "allegro.pl", frozenset({"allegro.pl", "www.allegro.pl"}), "https://allegro.pl/"
+    ),
     "onliner": Marketplace(
         "Onlíner", "catalog.onliner.by", frozenset({"catalog.onliner.by"}), "https://catalog.onliner.by/"
     ),
