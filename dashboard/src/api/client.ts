@@ -104,6 +104,15 @@ export interface HubToolInfo {
   reason: string;
 }
 
+export interface MarketplaceConnection {
+  id: string;
+  name: string;
+  site_url: string;
+  tool: string;
+}
+
+export type MarketplaceCheckStatus = "ok" | "no_indexed_matches" | "search_unavailable";
+
 export interface MCPConnectionInfo {
   id: string;
   name: string;
@@ -606,6 +615,10 @@ export const api = {
         api_key_placeholder?: string;
       }>;
     }>("/api/hub/catalog"),
+  listMarketplaceConnections: () =>
+    requestJson<{ marketplaces: MarketplaceConnection[] }>("/api/hub/marketplaces"),
+  checkMarketplaceConnection: (id: string) =>
+    requestJson<{ status: MarketplaceCheckStatus }>(`/api/hub/marketplaces/${encodeURIComponent(id)}/check`, { method: "POST" }),
   listConnections: () => requestJson<{ connections: MCPConnectionInfo[] }>("/api/hub/connections"),
   upsertConnection: (payload: Record<string, unknown>) =>
     requestJson<MCPConnectionInfo>("/api/hub/connections", {

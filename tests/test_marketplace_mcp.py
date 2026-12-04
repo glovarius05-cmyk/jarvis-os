@@ -93,3 +93,40 @@ async def test_invalid_arguments_do_not_hit_network():
     for args in ({"query": ""}, {"query": ":!?"}, {"query": 123}, {"query": "MacBook", "max_results": 11}):
         result = await search_marketplace(MARKETPLACES["avito"], args, transport=httpx.MockTransport(unexpected))
         assert result.startswith("ERROR:")
+
+
+
+def test_dashboard_native_marketplace_connections(tmp_path, project_root, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.container import AppContainer
+    from app.main import create_app
+
+    container = AppContainer.build(
+        code_dir=project_root,
+        state_dir=tmp_path / "state",
+        brains_dir=tmp_path / "brains",
+        force_login=False,
+    )
+    calls = []
+
+    async def fake_call(**kwargs):
+        calls.append(kwargs)
+        return json.dumps({"status": "search_unavailable"})
+
+    monkeypatch.setattr(container.hub, "call_tool", fake_call)
+    with TestClient(create_app(container)) as client:
+        items = client.get("/api/hub/marketplaces").json()["marketplaces"]
+        assert {item["tool"] for item in items} == {
+            "onliner_search", "kufar_search", "avito_search", "allegro_search",
+        }
+        assert not calls
+        assert client.post("/api/hub/marketplaces/unknown/check").status_code == 404
+        assert not calls
+        checked = client.post("/api/hub/marketplaces/allegro/check")
+        assert checked.status_code == 200
+        assert checked.json() == {"status": "search_unavailable"}
+        assert len(calls) == 1
+        assert calls[0]["name"] == "allegro_search"
+        assert calls[0]["args"] == {"query": "iPhone 15", "max_results": 1}
+        assert calls[0]["run_mode"] == "suggest"

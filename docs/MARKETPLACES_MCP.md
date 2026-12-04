@@ -21,3 +21,9 @@ to bypass the block are made.
 Statuses: `ok`, `no_indexed_matches` (not proof of no listings), and
 `search_unavailable`. Use the marketplace pages to verify current price,
 availability, and terms.
+
+## Dashboard
+
+Open **Подключения → Маркетплейсы · MCP Hub** to see the built-in tools.
+**Проверить поиск** runs a fixed read-only search from this server. No external
+MCP server or marketplace account is added automatically.

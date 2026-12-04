@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_container
 from app.container import AppContainer
+from app.hub.marketplaces import MARKETPLACES
 from app.hub.mcp_client import MCPConnection
 
 router = APIRouter(tags=["hub"])
@@ -80,6 +81,41 @@ async def list_hub_tools(
     target_brain = brain or container.settings.load_public()["active_brain"]
     tools = await container.hub.list_tools_info(brain=target_brain, run_mode=mode)
     return {"brain": target_brain, "mode": mode, "tools": tools}
+
+
+@router.get("/api/hub/marketplaces")
+def list_marketplace_connections() -> dict[str, Any]:
+    """List native read-only marketplace tools separately from external MCP servers."""
+    return {
+        "marketplaces": [
+            {"id": key, "name": market.name, "site_url": market.homepage, "tool": f"{key}_search"}
+            for key, market in MARKETPLACES.items()
+        ]
+    }
+
+
+@router.post("/api/hub/marketplaces/{market_id}/check")
+async def check_marketplace_connection(
+    market_id: str, container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Run one fixed sample through the same read-only gateway used by the assistant."""
+    if market_id not in MARKETPLACES:
+        raise HTTPException(status_code=404, detail="Unknown marketplace")
+    result = await container.hub.call_tool(
+        name=f"{market_id}_search",
+        args={"query": "iPhone 15", "max_results": 1},
+        brain=container.settings.load_public()["active_brain"],
+        run_mode="suggest",
+        for_model=False,
+        source="marketplace_check",
+    )
+    try:
+        status = json.loads(result)["status"]
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(status_code=502, detail="Marketplace tool check failed") from None
+    if status not in ("ok", "no_indexed_matches", "search_unavailable"):
+        raise HTTPException(status_code=502, detail="Marketplace tool check failed")
+    return {"status": status}
 
 
 @router.get("/api/hub/catalog")

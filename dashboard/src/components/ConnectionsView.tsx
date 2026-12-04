@@ -46,6 +46,7 @@ import {
   type IntegrationToolDef,
   type IntegrationExecutionRecord,
 } from "../api/client";
+import { MarketplaceConnections } from "./MarketplaceConnections";
 
 const SOCIAL_PLATFORMS: Array<{ id: string; name: string; desc: string; cat: "google" | "dev" | "comms" | "social" }> = [
   { id: "gmail", name: "Gmail", desc: "Read, search, draft, and send emails via Composio", cat: "google" },
@@ -921,6 +922,8 @@ export function ConnectionsView() {
           </span>
         </button>
       </div>
+
+      {activeTab !== "composio" && <MarketplaceConnections />}
 
       {/* TAB 1: JARVIS INTEGRATION ENGINE (SELF-HOSTED) */}
       {activeTab === "engine" && (
