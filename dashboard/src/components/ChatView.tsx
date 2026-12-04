@@ -811,7 +811,7 @@ export function ChatView({
         setSelectedId(sid);
         await loadSessions();
       }
-      await geminiLive.startLive(sid, selectedVoiceRef.current);
+      await geminiLive.startLive(sid, selectedVoiceRef.current, runMode);
       return;
     }
     qaModeRef.current = true;

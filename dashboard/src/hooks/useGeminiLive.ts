@@ -170,7 +170,7 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
   }, []);
 
   const startLive = useCallback(
-    async (sessionId?: string, voice?: string) => {
+    async (sessionId?: string, voice?: string, mode?: string) => {
       stopLive();
       setLiveError("");
       setLiveState("connecting");
@@ -198,6 +198,7 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
         if (sessionId) params.set("session_id", sessionId);
         const chosenVoice = (voice || getSavedVoice()).trim();
         if (chosenVoice) params.set("voice", chosenVoice);
+        if (mode) params.set("mode", mode);
         const qs = params.toString() ? `?${params.toString()}` : "";
         const ws = new WebSocket(`${proto}//${window.location.host}/ws/voice/live${qs}`);
         wsRef.current = ws;
