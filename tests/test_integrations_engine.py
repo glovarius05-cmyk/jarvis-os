@@ -411,8 +411,13 @@ async def test_multi_account_resolution(temp_env):
 
 
 @pytest.mark.asyncio
-async def test_token_auto_refresh_on_expiration(temp_env):
+async def test_token_auto_refresh_on_expiration(temp_env, monkeypatch):
+    from urllib.parse import parse_qs
+
     state_dir, secrets = temp_env
+    # MockTransport never leaves the process; no real OAuth config is needed.
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "jarvis-test-client.apps.googleusercontent.com")
+    monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
 
     refreshed = False
 
@@ -420,9 +425,16 @@ async def test_token_auto_refresh_on_expiration(temp_env):
         nonlocal refreshed
         url = str(request.url)
         if "oauth2.googleapis.com/token" in url:
+            assert request.method == "POST"
+            assert parse_qs(request.content.decode()) == {
+                "grant_type": ["refresh_token"],
+                "refresh_token": ["valid_refresh_token"],
+                "client_id": ["jarvis-test-client.apps.googleusercontent.com"],
+            }
             refreshed = True
             return httpx.Response(200, json={"access_token": "new_fresh_token", "expires_in": 3600})
         if "/messages" in url:
+            assert request.headers["Authorization"] == "Bearer new_fresh_token"
             return httpx.Response(200, json={"messages": []})
         return httpx.Response(200, json={})
 
@@ -449,6 +461,7 @@ async def test_token_auto_refresh_on_expiration(temp_env):
     # Storage must now hold the new fresh token
     updated_creds = service.storage.get_credentials("acc_exp")
     assert updated_creds["access_token"] == "new_fresh_token"
+    assert updated_creds["refresh_token"] == "valid_refresh_token"
 
 
 def test_fastapi_integrations_routes(tmp_path: Path):
