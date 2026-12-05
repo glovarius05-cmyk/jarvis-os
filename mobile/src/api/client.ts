@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import type {
   AuthCredentialsPayload,
   AuthLoginResponse,
@@ -17,14 +18,14 @@ import type {
 } from "../types/api";
 
 export function isLocalHostUrl(url: string): boolean {
-  const clean = url.trim().toLowerCase();
-  return (
-    clean.startsWith("http://localhost") ||
-    clean.startsWith("http://127.0.0.1") ||
-    clean.startsWith("http://10.0.2.2") ||
-    clean.startsWith("https://localhost") ||
-    clean.startsWith("https://127.0.0.1")
-  );
+  try {
+    const parsed = new URL(url);
+    return ["http:", "https:"].includes(parsed.protocol) &&
+      !parsed.username && !parsed.password &&
+      ["localhost", "127.0.0.1", "10.0.2.2"].includes(parsed.hostname);
+  } catch {
+    return false;
+  }
 }
 
 export function isCleartextRemoteUrl(url: string): boolean {
@@ -81,10 +82,19 @@ export class JarvisApiClient {
 
   buildWsUrl(path: string, params?: Record<string, string>): string {
     const wsBase = this.baseUrl.replace(/^http:\/\//i, "ws://").replace(/^https:\/\//i, "wss://");
-    const qsEntries = Object.entries(params ?? {}).filter(([, v]) => Boolean(v));
-    if (this.token) qsEntries.push(["token", this.token]);
+    const qsEntries = Object.entries(params ?? {}).filter(([k, v]) => k.toLowerCase() !== "token" && Boolean(v));
     const qs = qsEntries.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&");
     return `${wsBase}${path}${qs ? `?${qs}` : ""}`;
+  }
+
+  openSocket(path: string, params?: Record<string, string>): WebSocket {
+    const url = this.buildWsUrl(path, params);
+    // Browsers use the server's session cookie; React Native accepts handshake headers.
+    if (Platform.OS === "web") return new WebSocket(url);
+    const NativeWebSocket = WebSocket as unknown as new (
+      uri: string, protocols: string[], options: { headers: Record<string, string> },
+    ) => WebSocket;
+    return new NativeWebSocket(url, [], { headers: this.authHeaders() });
   }
 
   resolveAssetUrl(relativePath: string): string {
@@ -308,6 +318,21 @@ export class JarvisApiClient {
 
   // ---- Voice ----
   getVoiceLiveStatus = () => this.requestJson<VoiceLiveStatus>("/api/voice/live/status");
+
+  requestSpotifySearch = (query: string) =>
+    this.requestJson<unknown>("/api/integrations/media/spotify/search", {
+      method: "POST",
+      body: JSON.stringify({ query }),
+    });
+
+  requestYoutubeSearch = (payload: {
+    arguments: { query: string; max_results: number };
+    brain?: string;
+    session_id?: string;
+  }) => this.requestJson<unknown>("/api/integrations/tools/execute", {
+    method: "POST",
+    body: JSON.stringify({ ...payload, action_id: "youtube_search_videos" }),
+  });
 
   voiceTurn = (payload: { transcript: string; brain?: string; session_id?: string }) =>
     this.requestJson<{ transcript: string; reply: string; provider: string; model: string }>("/api/voice/turn", {

@@ -7,12 +7,17 @@ import {
   useAudioStream,
 } from "expo-audio";
 import * as Haptics from "expo-haptics";
+import { requireOptionalNativeModule } from "expo";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Alert,
   FlatList,
+  Image,
+  Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,11 +26,29 @@ import {
   View,
 } from "react-native";
 import type { JarvisApiClient } from "../api/client";
+import { PhoneActionSheet } from "../components/PhoneActionSheet";
 import { COLORS } from "../constants/theme";
 import { VOICE_CATALOG } from "../constants/voices";
 import { useVoicePlayer } from "../hooks/useVoicePlayer";
 import type { VoiceLiveWsEvent } from "../types/api";
+import { waitForVoiceForeground } from "../utils/voiceStartup";
+import type { PhoneCommandResult } from "../utils/androidPhoneCommand";
+import { createLiveUserTurn } from "../utils/liveUserTurn";
+import { classifyLocalVoiceCommand, MEDIA_HOME, type LocalVoiceCommand, type MediaService } from "../utils/localVoiceCommand";
+import { searchSpotify, spotifySearchUrl, spotifyTrackUrl } from "../utils/spotifySearch";
+import { searchYoutube, youtubeSearchUrl, youtubeWatchUrl } from "../utils/youtubeSearch";
 import { base64ToBytes, bytesToBase64, pcm16ChunksToWavBase64, resampleInt16To16k } from "../utils/pcmWav";
+
+type LivePcm = {
+  enqueue(data: string, sampleRate: number): boolean;
+  finish(): void;
+  cancel(): void;
+  status(): number;
+};
+const livePcm = requireOptionalNativeModule<LivePcm>("JarvisLivePcm");
+const MAX_FALLBACK_BASE64 = 6 * 1024 * 1024;
+
+type MediaCard = { id: string; title: string; subtitle: string };
 
 interface Props {
   client: JarvisApiClient;
@@ -44,23 +67,50 @@ interface TranscriptLine {
 export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onSelectVoice }: Props) {
   const [mode, setMode] = useState<"live" | "turn">("live");
   const [liveConfigured, setLiveConfigured] = useState<boolean | null>(null);
+  const [liveLaunchMessage, setLiveLaunchMessage] = useState<string | null>(null);
+  const [liveOpeningLabel, setLiveOpeningLabel] = useState("Подготовка микрофона…");
   const [liveStatus, setLiveStatus] = useState<"idle" | "connecting" | "connected">("idle");
   const [muted, setMuted] = useState(false);
+  const [liveSpeaking, setLiveSpeaking] = useState(false);
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
+  const [phoneDraft, setPhoneDraft] = useState<PhoneCommandResult>(null);
+  const [mediaSheet, setMediaSheet] = useState<
+    { state: "open"; query: ""; service: MediaService } |
+    { state: "loading"; query: string; service: MediaService } |
+    { state: "ready"; query: string; service: MediaService; items: MediaCard[] } |
+    { state: "error"; query: string; service: MediaService; message: string } | null
+  >(null);
+  const mediaGeneration = useRef(0);
+  const activeMediaQuery = useRef<string | null>(null);
   const [lines, setLines] = useState<TranscriptLine[]>([]);
   const [textInput, setTextInput] = useState("");
   const [turnBusy, setTurnBusy] = useState(false);
   const [turnRecording, setTurnRecording] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const userTurn = useRef(createLiveUserTurn());
+  const localActionOpen = useRef(false);
+
+  useEffect(() => {
+    localActionOpen.current = phoneDraft !== null || mediaSheet !== null || voicePickerOpen;
+  }, [phoneDraft, mediaSheet, voicePickerOpen]);
+
   const mutedRef = useRef(false);
 
   useEffect(() => {
     mutedRef.current = muted;
   }, [muted]);
-  const pcmBufferRef = useRef<{ chunks: string[]; rate: number }>({ chunks: [], rate: 24000 });
+  const pcmBufferRef = useRef<{ chunks: string[]; rate: number; encodedBytes: number }>({ chunks: [], rate: 24000, encodedBytes: 0 });
   const playbackChainRef = useRef<Promise<void>>(Promise.resolve());
   const isPlayingLiveRef = useRef(false);
+  const playbackGeneration = useRef(0);
+  const connectingRef = useRef(false);
+  const permissionInFlight = useRef(false);
+  const connectAttempt = useRef(0);
+  const skipCurrentReply = useRef(false);
+  const lastTurnComplete = useRef(false);
+  const connectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const audioWatch = useRef<ReturnType<typeof setInterval> | null>(null);
   const echoGuardUntilRef = useRef(0);
 
   const { speakingId, speakText, playAudioBytes, stop: stopPlayback } = useVoicePlayer(client);
@@ -80,24 +130,42 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
     });
   }, []);
 
+  const cancelLiveAudio = useCallback(() => {
+    playbackGeneration.current += 1;
+    pcmBufferRef.current = { chunks: [], rate: 24000, encodedBytes: 0 };
+    playbackChainRef.current = Promise.resolve();
+    isPlayingLiveRef.current = false;
+    setLiveSpeaking(false);
+    echoGuardUntilRef.current = 0;
+    livePcm?.cancel();
+    stopPlayback();
+  }, [stopPlayback]);
+
   const flushLiveAudio = useCallback(() => {
+    if (livePcm) {
+      livePcm.finish();
+      return;
+    }
     const { chunks, rate } = pcmBufferRef.current;
     if (chunks.length === 0) return;
-    const batch = [...chunks];
-    pcmBufferRef.current.chunks = [];
+    pcmBufferRef.current = { chunks: [], rate: 24000, encodedBytes: 0 };
+    const generation = playbackGeneration.current;
     playbackChainRef.current = playbackChainRef.current.then(async () => {
+      if (playbackGeneration.current !== generation) return;
       isPlayingLiveRef.current = true;
       try {
-        const wavB64 = pcm16ChunksToWavBase64(batch, rate);
-        const wavBytes = base64ToBytes(wavB64);
+        const wavBytes = base64ToBytes(pcm16ChunksToWavBase64(chunks, rate));
         await playAudioBytes(wavBytes, `live_${Date.now()}.wav`, "gemini-live", { keepAudioMode: true });
       } catch {
+        if (playbackGeneration.current === generation) appendLine("system", "Не удалось воспроизвести ответ Gemini Live.");
       } finally {
-        isPlayingLiveRef.current = false;
-        echoGuardUntilRef.current = Date.now() + 350;
+        if (playbackGeneration.current === generation) {
+          isPlayingLiveRef.current = false;
+          echoGuardUntilRef.current = Date.now() + 350;
+        }
       }
     });
-  }, [playAudioBytes]);
+  }, [appendLine, playAudioBytes]);
 
   const { stream: micStream } = useAudioStream({
     sampleRate: 16000,
@@ -109,6 +177,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
         !ws ||
         ws.readyState !== WebSocket.OPEN ||
         mutedRef.current ||
+        localActionOpen.current ||
         isPlayingLiveRef.current ||
         Date.now() < echoGuardUntilRef.current
       ) {
@@ -122,64 +191,134 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
   });
 
   useEffect(() => {
-    client
-      .getVoiceLiveStatus()
-      .then((s) => {
-        setLiveConfigured(Boolean(s.configured));
-        if (!s.configured) setMode("turn");
-      })
-      .catch(() => setLiveConfigured(false));
+    let active = true;
+    client.getVoiceLiveStatus()
+      .then((status) => { if (active) setLiveConfigured(Boolean(status.configured)); })
+      .catch(() => { if (active) setLiveConfigured(null); });
+    return () => { active = false; };
   }, [client]);
 
   const disconnectLive = useCallback(() => {
-    try {
-      micStream.stop();
-    } catch {}
-    try {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: "stop" }));
-      }
-      wsRef.current?.close();
-    } catch {}
+    connectingRef.current = false;
+    permissionInFlight.current = false;
+    connectAttempt.current += 1;
+    skipCurrentReply.current = false;
+    if (connectTimer.current) clearTimeout(connectTimer.current);
+    if (audioWatch.current) clearInterval(audioWatch.current);
+    connectTimer.current = null;
+    audioWatch.current = null;
+    const ws = wsRef.current;
     wsRef.current = null;
-    pcmBufferRef.current.chunks = [];
-    stopPlayback();
+    userTurn.current.reset();
+    try { micStream.stop(); } catch {}
+    try {
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "stop" }));
+      ws?.close();
+    } catch {}
+    cancelLiveAudio();
     setLiveStatus("idle");
-  }, [micStream, stopPlayback]);
+  }, [micStream, cancelLiveAudio]);
 
-  useEffect(() => disconnectLive, [disconnectLive]);
+  useEffect(() => {
+    const appState = AppState.addEventListener("change", (state) => {
+      // Android can briefly report background while showing its microphone permission Activity.
+      if (state === "background" && !permissionInFlight.current) disconnectLive();
+    });
+    return () => {
+      appState.remove();
+      disconnectLive();
+    };
+  }, [disconnectLive]);
+
+  const reportLiveStartFailure = (message: string) => {
+    setLiveLaunchMessage(message);
+    appendLine("system", message);
+    disconnectLive();
+  };
 
   const startLive = async () => {
-    if (liveStatus !== "idle") {
+    if (liveStatus !== "idle" || connectingRef.current) {
       disconnectLive();
       return;
     }
-    const perm = await requestRecordingPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert("Микрофон", "Разрешите доступ к микрофону для голосового диалога.");
+    connectingRef.current = true;
+    const attempt = ++connectAttempt.current;
+    setLiveLaunchMessage(null);
+    setLiveOpeningLabel("Подготовка микрофона…");
+    setLiveStatus("connecting");
+    let ws: WebSocket;
+    try {
+      permissionInFlight.current = true;
+      const perm = await requestRecordingPermissionsAsync();
+      if (connectAttempt.current !== attempt) return;
+      if (!perm.granted) {
+        reportLiveStartFailure("Gemini Live нужен доступ к микрофону. Разрешите его в настройках Android.");
+        return;
+      }
+      const foreground = await waitForVoiceForeground(AppState, 1600);
+      if (connectAttempt.current !== attempt) return;
+      permissionInFlight.current = false;
+      if (!foreground) {
+        reportLiveStartFailure("Откройте Jarvis на экране и повторите запуск Gemini Live.");
+        return;
+      }
+      setLiveOpeningLabel("Настраиваю звук…");
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      if (connectAttempt.current !== attempt) return;
+      setLiveOpeningLabel("Подключаюсь к Gemini Live…");
+      void Promise.resolve().then(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)).catch(() => {});
+      ws = client.openSocket("/ws/voice/live", {
+        voice: selectedVoice,
+        session_id: sessionId,
+        ...(livePcm ? { audio_delivery: "stream" } : {}),
+      });
+      wsRef.current = ws;
+    } catch {
+      if (connectAttempt.current !== attempt) return;
+      reportLiveStartFailure("Не удалось запустить звук или соединение Gemini Live. Повторите попытку.");
       return;
     }
-    await setAudioModeAsync({
-      allowsRecording: true,
-      playsInSilentMode: true,
-    });
-
-    setLiveStatus("connecting");
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    const url = client.buildWsUrl("/ws/voice/live", {
-      voice: selectedVoice,
-      session_id: sessionId,
-    });
-    const ws = new WebSocket(url);
-    wsRef.current = ws;
+    connectTimer.current = setTimeout(() => {
+      if (wsRef.current !== ws) return;
+      reportLiveStartFailure("Gemini Live не ответил вовремя. Повторите попытку или выберите STT + TTS.");
+    }, 15000);
+    if (livePcm) audioWatch.current = setInterval(() => {
+      const state = livePcm.status();
+      if (state < 0) {
+        appendLine("system", "Android не смог воспроизвести звук Gemini Live. Повторите или выберите STT + TTS.");
+        disconnectLive();
+      } else if (state === 0 && isPlayingLiveRef.current) {
+        isPlayingLiveRef.current = false;
+        setLiveSpeaking(false);
+        echoGuardUntilRef.current = Date.now() + 350;
+      }
+    }, 70);
 
     ws.onmessage = async (evt) => {
+      if (wsRef.current !== ws) return;
       try {
         const msg = JSON.parse(String(evt.data || "{}")) as VoiceLiveWsEvent;
+        // Do not accept mic fragments while a local action is being confirmed.
+        if (localActionOpen.current) userTurn.current.reset();
+        const finalUserInput = userTurn.current.accept(msg);
         if (msg.type === "ready") {
+          if (!connectingRef.current) return;
+          setLiveOpeningLabel("Запускаю микрофон…");
+          try {
+            await micStream.start();
+          } catch {
+            if (wsRef.current === ws) reportLiveStartFailure("Соединение открыто, но Android не запустил микрофон.");
+            return;
+          }
+          if (wsRef.current !== ws) {
+            if (!wsRef.current) { try { micStream.stop(); } catch {} }
+            return;
+          }
+          if (connectTimer.current) clearTimeout(connectTimer.current);
+          connectTimer.current = null;
+          connectingRef.current = false;
           setLiveStatus("connected");
           appendLine("system", "Gemini Live подключён. Говорите...");
-          await micStream.start();
         } else if (msg.type === "transcript" && msg.text) {
           appendLine(msg.role === "user" ? "user" : "assistant", msg.text);
         } else if (msg.type === "tool" && msg.name) {
@@ -187,63 +326,166 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
             appendLine("tool", `Инструмент: ${msg.name}...`);
           }
         } else if (msg.type === "audio" && msg.data) {
-          pcmBufferRef.current.rate = msg.rate || 24000;
-          pcmBufferRef.current.chunks.push(msg.data);
-          if (pcmBufferRef.current.chunks.length >= 64) {
-            flushLiveAudio();
+          if (skipCurrentReply.current) return;
+          lastTurnComplete.current = false;
+          const rate = msg.rate || 24000;
+          if (livePcm) {
+            livePcm.enqueue(msg.data, rate);
+            if (!isPlayingLiveRef.current) setLiveSpeaking(true);
+            isPlayingLiveRef.current = true;
+          } else {
+            const pending = pcmBufferRef.current;
+            if (pending.encodedBytes + msg.data.length > MAX_FALLBACK_BASE64 ||
+                (pending.chunks.length > 0 && rate !== pending.rate)) {
+              throw new Error("Invalid PCM stream");
+            }
+            pending.rate = rate;
+            pending.encodedBytes += msg.data.length;
+            pending.chunks.push(msg.data);
           }
         } else if (msg.type === "turn_complete") {
-          flushLiveAudio();
+          lastTurnComplete.current = true;
+          skipCurrentReply.current = false;
+          const local = !localActionOpen.current && Platform.OS === "android" && finalUserInput &&
+            classifyLocalVoiceCommand(finalUserInput, true);
+          if (local && finalUserInput) {
+            localActionOpen.current = true;
+            cancelLiveAudio();
+            void applyLocalVoiceCommand(local, finalUserInput, "live").catch(() => {
+              if (wsRef.current !== ws) return;
+              localActionOpen.current = false;
+              appendLine("system", "Не удалось открыть действие. Повтори команду.");
+            });
+          } else {
+            flushLiveAudio();
+          }
         } else if (msg.type === "interrupted") {
-          pcmBufferRef.current.chunks = [];
-          isPlayingLiveRef.current = false;
-          stopPlayback();
+          skipCurrentReply.current = false;
+          cancelLiveAudio();
         } else if (msg.type === "end_conversation") {
           flushLiveAudio();
-          await Promise.race([
-            playbackChainRef.current,
-            new Promise<void>((r) => setTimeout(r, 4000)),
-          ]);
-          disconnectLive();
+          if (livePcm) {
+            const deadline = Date.now() + 4000;
+            while (wsRef.current === ws && livePcm.status() === 1 && Date.now() < deadline) {
+              await new Promise<void>((r) => setTimeout(r, 75));
+            }
+          } else {
+            await Promise.race([playbackChainRef.current, new Promise<void>((r) => setTimeout(r, 4000))]);
+          }
+          if (wsRef.current === ws) disconnectLive();
         } else if (msg.type === "error") {
-          appendLine("system", `Ошибка: ${msg.message || "Gemini Live error"}`);
-          disconnectLive();
+          reportLiveStartFailure("Gemini Live вернул ошибку сервера. Повторите попытку или выберите STT + TTS.");
         }
-      } catch {}
+      } catch {
+        if (wsRef.current !== ws) return;
+        appendLine("system", "Ошибка звука Gemini Live. Повторите или выберите STT + TTS.");
+        disconnectLive();
+      }
     };
 
     ws.onerror = () => {
-      appendLine("system", "Ошибка соединения с Gemini Live");
-      disconnectLive();
+      if (wsRef.current !== ws) return;
+      reportLiveStartFailure("Не удалось открыть соединение Gemini Live. Проверьте сеть и повторите попытку.");
     };
 
     ws.onclose = () => {
-      try {
-        micStream.stop();
-      } catch {}
-      setLiveStatus("idle");
+      if (wsRef.current !== ws) return;
+      reportLiveStartFailure("Соединение с Gemini Live закрыто. Нажмите «Начать разговор», чтобы подключиться снова.");
     };
   };
 
-  const handleSendTextToLive = () => {
+  const closeMediaSearch = useCallback(() => {
+    mediaGeneration.current += 1;
+    activeMediaQuery.current = null;
+    setMediaSheet(null);
+  }, []);
+
+  useEffect(() => {
+    closeMediaSearch();
+    setPhoneDraft(null);
+    return () => { mediaGeneration.current += 1; activeMediaQuery.current = null; };
+  }, [client, sessionId, activeBrain, mode, closeMediaSearch]);
+
+  const runMediaSearch = async (service: MediaService, query: string, userText?: string) => {
+    const requestKey = service + ":" + query;
+    if (activeMediaQuery.current === requestKey) return;
+    const generation = ++mediaGeneration.current;
+    activeMediaQuery.current = requestKey;
+    if (userText) appendLine("user", userText);
+    setMediaSheet({ state: "loading", query, service });
+    try {
+      const items = service === "Spotify"
+        ? (await searchSpotify(client, query)).map(({ id, title, artist }) => ({ id, title, subtitle: artist }))
+        : (await searchYoutube(client, query, activeBrain, sessionId)).map(({ id, title, channel }) => ({ id, title, subtitle: channel }));
+      if (mediaGeneration.current === generation) setMediaSheet({ state: "ready", query, service, items });
+    } catch (error) {
+      if (mediaGeneration.current === generation) {
+        setMediaSheet({
+          state: "error", query, service,
+          message: error instanceof Error ? error.message : "Поиск не удался.",
+        });
+      }
+    } finally {
+      if (mediaGeneration.current === generation) activeMediaQuery.current = null;
+    }
+  };
+
+  const mediaSearchLink = mediaSheet ? (mediaSheet.service === "Spotify"
+    ? spotifySearchUrl(mediaSheet.query) : youtubeSearchUrl(mediaSheet.query)) : null;
+
+  const openMediaUrl = async (url: string | null, service: MediaService) => {
+    if (!url) return;
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert(service, "Не удалось открыть ссылку. Проверь, что на телефоне есть браузер.");
+    }
+  };
+
+  const applyLocalVoiceCommand = async (command: LocalVoiceCommand, text: string, source: "local" | "live") => {
+    if (command.kind === "phone") {
+      closeMediaSearch();
+      appendLine("system", "Распознана команда телефона. Действие откроется после выбора.");
+      setPhoneDraft(command.command);
+    } else if (command.kind === "open") {
+      if (source === "live") {
+        setMediaSheet({ state: "open", query: "", service: command.service });
+      } else {
+        appendLine("user", text);
+        await openMediaUrl(MEDIA_HOME[command.service], command.service);
+      }
+    } else {
+      await runMediaSearch(command.service, command.query, source === "local" ? text : undefined);
+    }
+  };
+
+  const dispatchLocalVoiceInput = async (text: string): Promise<boolean> => {
+    const command = classifyLocalVoiceCommand(text, Platform.OS === "android");
+    if (!command) return false;
+    await applyLocalVoiceCommand(command, text, "local");
+    return true;
+  };
+
+  const handleSendTextToLive = async () => {
     const clean = textInput.trim();
-    if (!clean) return;
-    if (mode === "live" && wsRef.current?.readyState === WebSocket.OPEN) {
+    if (!clean || turnBusy) return;
+    if (mode === "turn") {
+      setTextInput("");
+      await runVoiceTurnText(clean);
+    } else if (await dispatchLocalVoiceInput(clean)) {
+      setTextInput("");
+    } else if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "text", text: clean }));
       appendLine("user", clean);
       setTextInput("");
-      return;
-    }
-    if (mode === "turn") {
-      setTextInput("");
-      runVoiceTurnText(clean);
     }
   };
 
   const runVoiceTurnText = async (transcript: string) => {
     setTurnBusy(true);
-    appendLine("user", transcript);
     try {
+      if (await dispatchLocalVoiceInput(transcript)) return;
+      appendLine("user", transcript);
       const res = await client.voiceTurn({
         transcript,
         brain: activeBrain,
@@ -344,12 +586,20 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
         </View>
       )}
 
+      {mode === "live" && liveLaunchMessage && (
+        <View style={styles.warnBox}>
+          <Text accessibilityLiveRegion="polite" style={styles.warnText}>{liveLaunchMessage}</Text>
+        </View>
+      )}
+
       {/* Orb Control */}
       <View style={styles.orbSection}>
         {mode === "live" ? (
           <>
             <Pressable
-              onPress={startLive}
+              onPress={() => { void startLive(); }}
+              accessibilityRole="button"
+              accessibilityLabel={liveStatus === "idle" ? "Начать Gemini Live" : "Остановить Gemini Live"}
               style={[
                 styles.orbButton,
                 liveStatus === "connected" && styles.orbLiveActive,
@@ -366,17 +616,30 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
                 />
               )}
             </Pressable>
-            <Text style={styles.orbLabel}>
+            <Pressable accessibilityRole="button" onPress={() => { void startLive(); }} style={styles.liveAction}>
+              <Text style={styles.liveActionText}>{liveStatus === "idle" ? "Начать разговор" : "Остановить"}</Text>
+            </Pressable>
+            <Text accessibilityLiveRegion="polite" style={styles.orbLabel}>
               {liveStatus === "idle"
-                ? "Нажмите для живого диалога Gemini Live"
+                ? "Голосовой режим Gemini Live"
                 : liveStatus === "connecting"
-                ? "Подключение к Gemini Live..."
-                : speakingId === "gemini-live"
+                ? liveOpeningLabel
+                : liveSpeaking || speakingId === "gemini-live"
                 ? "Jarvis отвечает..."
                 : muted
                 ? "Микрофон на паузе"
                 : "Слушаю вас в реальном времени..."}
             </Text>
+            {liveStatus === "connected" && (liveSpeaking || speakingId === "gemini-live") && (
+              <Pressable onPress={() => {
+                // Once a turn is already complete, no further PCM from it can arrive.
+                if (!lastTurnComplete.current) skipCurrentReply.current = true;
+                cancelLiveAudio();
+              }} style={styles.muteBtn}>
+                <Ionicons name="pause" size={16} color={COLORS.text} />
+                <Text style={styles.muteText}>Перебить ответ</Text>
+              </Pressable>
+            )}
             {liveStatus === "connected" && (
               <Pressable onPress={() => setMuted((m) => !m)} style={styles.muteBtn}>
                 <Ionicons name={muted ? "mic-off" : "mic"} size={16} color={COLORS.text} />
@@ -411,7 +674,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
                 ? "Распознаю и готовлю ответ..."
                 : speakingId
                 ? "Озвучиваю ответ... (нажмите микрофон чтобы задать новый)"
-                : "Нажмите микрофон -> продиктуйте вопрос -> прослушайте ответ"}
+                : "Скажи «Позвони Александру» или «Открой YouTube»"}
             </Text>
           </>
         )}
@@ -471,6 +734,65 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
           <Ionicons name="send" size={18} color="#09090b" />
         </Pressable>
       </View>
+
+      {phoneDraft && <PhoneActionSheet command={phoneDraft} onClose={() => setPhoneDraft(null)} />}
+
+      <Modal visible={mediaSheet !== null} transparent animationType="slide" onRequestClose={closeMediaSearch}>
+        <View style={styles.modalOverlay} accessibilityViewIsModal>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHead}>
+              {mediaSheet?.service === "Spotify"
+                ? <Image source={require("../../assets/spotify-wordmark.png")} style={{ width: 104, height: 38, marginVertical: 5 }}
+                    resizeMode="contain" accessibilityLabel="Spotify" />
+                : <Text accessibilityRole="header" style={styles.modalTitle}>YouTube</Text>}
+              <Pressable accessibilityRole="button" accessibilityLabel="Закрыть результаты" onPress={closeMediaSearch}>
+                <Ionicons name="close" size={22} color={COLORS.text} />
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={styles.voiceList}>
+              {mediaSheet?.state === "open" && (
+                <Pressable accessibilityRole="button"
+                  onPress={() => { const service = mediaSheet.service; closeMediaSearch(); void openMediaUrl(MEDIA_HOME[service], service); }}
+                  style={styles.voiceRow}>
+                  <Text style={styles.voiceName}>Открыть {mediaSheet.service}</Text>
+                </Pressable>
+              )}
+              {mediaSheet?.state === "loading" && <Text style={styles.voiceHint}>Ищу…</Text>}
+              {mediaSheet?.state === "error" && <Text style={styles.voiceHint}>{mediaSheet.message}</Text>}
+              {mediaSheet?.state === "ready" && (
+                <>
+                  <Text style={styles.voiceHint}>Запрос: {mediaSheet.query}</Text>
+                  {mediaSheet.items.length === 0 && <Text style={styles.voiceHint}>Ничего не найдено.</Text>}
+                  {mediaSheet.items.map((item) => (
+                    <Pressable key={item.id} accessibilityRole="button"
+                      accessibilityLabel={"Открыть в " + mediaSheet.service + ": " + item.title}
+                      onPress={() => {
+                        const url = mediaSheet.service === "Spotify" ? spotifyTrackUrl(item.id) : youtubeWatchUrl(item.id);
+                        void openMediaUrl(url, mediaSheet.service);
+                      }}
+                      style={styles.voiceRow}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.voiceName}>{item.title}</Text>
+                        {!!item.subtitle && <Text style={styles.voiceHint}>{item.subtitle}</Text>}
+                        <Text style={styles.voiceHint}>Открыть в {mediaSheet.service}</Text>
+                      </View>
+                      <Ionicons name="open-outline" size={18} color={COLORS.text} />
+                    </Pressable>
+                  ))}
+                </>
+              )}
+              {mediaSheet && mediaSheet.state !== "loading" && mediaSearchLink && (
+                <Pressable accessibilityRole="button"
+                  onPress={() => { void openMediaUrl(mediaSearchLink, mediaSheet.service); }}
+                  style={styles.voiceRow}>
+                  <Text style={styles.voiceName}>Открыть поиск в {mediaSheet.service}</Text>
+                </Pressable>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       {/* 12 Voices Picker Modal */}
       <Modal
@@ -579,6 +901,8 @@ const styles = StyleSheet.create({
     borderColor: "#fef3c7",
   },
   orbConnecting: { opacity: 0.7 },
+  liveAction: { minHeight: 44, paddingHorizontal: 22, justifyContent: "center", borderRadius: 10, backgroundColor: COLORS.amberSoft, borderWidth: 1, borderColor: COLORS.amber },
+  liveActionText: { color: COLORS.amber, fontSize: 15, fontWeight: "700" },
   orbLabel: {
     color: COLORS.textSecondary,
     fontSize: 13,
