@@ -26,8 +26,7 @@ export function useChatSocket(
 
     const connect = () => {
       if (closedByUser) return;
-      const wsUrl = client.buildWsUrl("/ws/chat");
-      const ws = new WebSocket(wsUrl);
+      const ws = client.openSocket("/ws/chat");
       wsRef.current = ws;
 
       ws.onopen = () => {

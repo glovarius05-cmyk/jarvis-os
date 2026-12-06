@@ -1,0 +1,67 @@
+export interface AndroidContactNumber {
+  contactId: string;
+  name: string;
+  phone: string;
+  label: string;
+}
+
+const PHONE = /^\+?\d{7,15}$/;
+const MAX_RESULTS = 30;
+
+export function contactNameTokens(input: string): string[] {
+  return input.normalize("NFC").toLowerCase().replace(/ё/g, "е").match(/\p{L}+/gu) || [];
+}
+
+/** Keep one conservative prefix for Android's local indexed name lookup. */
+function nameStem(token: string): string {
+  return /^[а-я]{4,}$/u.test(token) ? token.replace(/(?:ого|ему|ому|ой|ую|[аеёиуыюяйь])$/u, "") : token;
+}
+
+export function contactLookupFilters(name: string): string[] {
+  const first = contactNameTokens(name)[0];
+  if (!first || first.length < 2) return [];
+  return [...new Set([first, nameStem(first)])].filter((part) => part.length >= 2).slice(0, 2);
+}
+
+function label(value: unknown, max: number): string {
+  return typeof value === "string" ? value.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "").trim().slice(0, max) : "";
+}
+
+export function rankContactNumbers(name: string, raw: unknown): AndroidContactNumber[] {
+  const query = contactNameTokens(name);
+  if (query.length === 0 || !Array.isArray(raw)) return [];
+  const matches: Array<{ score: number; entry: AndroidContactNumber }> = [];
+  const seen = new Set<string>();
+  for (const row of raw.slice(0, 240)) {
+    if (!row || typeof row !== "object") continue;
+    const phone = typeof row.phone === "string" ? row.phone : "";
+    const contactId = typeof row.contactId === "string" ? row.contactId : "";
+    const displayName = label(row.name, 100);
+    if (!PHONE.test(phone) || !/^\d{1,20}$/.test(contactId) || !displayName) continue;
+    const key = contactId + ":" + phone;
+    if (seen.has(key)) continue;
+    const tokens = contactNameTokens(displayName);
+    const scores = query.map((q) => Math.max(0, ...tokens.map((token) =>
+      token === q ? 4 :
+        nameStem(q).length >= 3 && nameStem(q) === nameStem(token) ? 3 :
+        q.length >= 3 && token.startsWith(q) ? 1 : 0,
+    )));
+    if (scores.some((score) => score === 0)) continue;
+    seen.add(key);
+    matches.push({ score: scores.reduce((sum, score) => sum + score, 0),
+      entry: { contactId, name: displayName, phone, label: label(row.label, 64) } });
+  }
+  return matches.sort((a, b) => b.score - a.score || a.entry.name.localeCompare(b.entry.name, "ru"))
+    .slice(0, MAX_RESULTS).map(({ entry }) => entry);
+}
+
+export type ContactLookup =
+  | { kind: "dial"; name: string }
+  | { kind: "sms"; name: string; message: string };
+
+export function actionForContact(lookup: ContactLookup, selected: AndroidContactNumber) {
+  if (!PHONE.test(selected.phone)) return null;
+  return lookup.kind === "dial"
+    ? { kind: "dial" as const, phone: selected.phone }
+    : { kind: "sms" as const, phone: selected.phone, message: lookup.message };
+}

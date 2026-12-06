@@ -1,0 +1,17 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'com.jarvisos.phoneactions'
+version = '1.0.0'
+android {
+  namespace 'com.jarvisos.phoneactions'
+  defaultConfig { versionCode 1; versionName '1.0.0' }
+}
+
+def rnPackage = rootProject.file('../node_modules/react-native/package.json')
+def rnVersion = new groovy.json.JsonSlurper().parse(rnPackage).version
+dependencies {
+  // The host app provides React Native; keep runtime packaging unchanged.
+  compileOnly("com.facebook.react:react-android:${rnVersion}")
+}
