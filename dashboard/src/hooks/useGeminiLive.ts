@@ -62,6 +62,7 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
   const [lastToolAction, setLastToolAction] = useState<string>("");
 
   const wsRef = useRef<WebSocket | null>(null);
+  const attemptRef = useRef(0);
   const captureCtxRef = useRef<AudioContext | null>(null);
   const playCtxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -99,6 +100,7 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
   }, []);
 
   const stopLive = useCallback(() => {
+    attemptRef.current += 1;
     clearAudioQueue();
     if (procRef.current) {
       try {
@@ -170,12 +172,24 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
   }, []);
 
   const startLive = useCallback(
-    async (sessionId?: string, voice?: string, mode?: string) => {
+    async (sessionId?: string | Promise<string>, voice?: string, mode?: string, language?: "ru" | "en" | "pl") => {
+      // Observe early session failures even if microphone permission is still pending.
+      if (sessionId instanceof Promise) void sessionId.catch(() => {});
       stopLive();
+      const attempt = attemptRef.current;
       setLiveError("");
       setLiveState("connecting");
 
       try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const captureCtx = new AudioCtx();
+        captureCtxRef.current = captureCtx;
+        const playCtx = new AudioCtx();
+        playCtxRef.current = playCtx;
+        // Request audio activation while the Start button's gesture is still active.
+        // Avoid waiting for network/mic permissions before resuming Safari audio.
+        void captureCtx.resume().catch(() => {});
+        void playCtx.resume().catch(() => {});
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: true,
@@ -184,18 +198,19 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
             channelCount: 1,
           },
         });
+        if (attempt !== attemptRef.current) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         streamRef.current = stream;
-
-        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        const captureCtx = new AudioCtx();
-        const playCtx = new AudioCtx();
-        captureCtxRef.current = captureCtx;
-        playCtxRef.current = playCtx;
+        const sid = await sessionId;
+        if (attempt !== attemptRef.current) return;
         nextPlayTimeRef.current = playCtx.currentTime;
 
         const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
         const params = new URLSearchParams();
-        if (sessionId) params.set("session_id", sessionId);
+        if (sid) params.set("session_id", sid);
+        if (language) params.set("language", language);
         const chosenVoice = (voice || getSavedVoice()).trim();
         if (chosenVoice) params.set("voice", chosenVoice);
         if (mode) params.set("mode", mode);
@@ -204,6 +219,7 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
         wsRef.current = ws;
 
         ws.onmessage = (ev) => {
+          if (wsRef.current !== ws) return;
           try {
             const msg = JSON.parse(ev.data as string);
             if (msg.type === "ready") {
@@ -251,6 +267,7 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
         };
 
         ws.onerror = () => {
+          if (wsRef.current !== ws) return;
           setLiveError("Ошибка WebSocket-соединения с Gemini Live.");
           stopLive();
         };
@@ -261,6 +278,7 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
           }
         };
       } catch (err) {
+        if (attempt !== attemptRef.current) return;
         setLiveError(err instanceof Error ? err.message : "Нет доступа к микрофону");
         stopLive();
       }
@@ -272,6 +290,7 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
     configured,
     liveState,
     liveError,
+    clearLiveError: () => setLiveError(""),
     toolsEnabled,
     lastToolAction,
     startLive,

@@ -1,3 +1,4 @@
+import { useUiLabels } from "../i18n/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -42,6 +43,7 @@ import {
 import type { LiveTurnState } from "../hooks/useChatSocket";
 import { useGeminiLive } from "../hooks/useGeminiLive";
 import { getSavedVoice, isFemaleVoice, VOICE_CATALOG } from "../voiceCatalog";
+import { speechLocale, type UiLang } from "../i18n";
 import { MarkdownText } from "./MarkdownText";
 
 export interface AttachedFileItem {
@@ -123,6 +125,7 @@ const QUICK_START_PROMPTS = [
 ];
 
 interface ChatViewProps {
+  lang: UiLang;
   activeBrain: string;
   providers: ProviderStatus[];
   defaultProvider: string;
@@ -130,7 +133,7 @@ interface ChatViewProps {
   wsConnected: boolean;
   liveTurns: Record<string, LiveTurnState>;
   errors: Record<string, string>;
-  onSend: (sessionId: string, content: string, provider: string, model: string, mode: string) => boolean;
+  onSend: (sessionId: string, content: string, provider: string, model: string, mode: string, language?: UiLang) => boolean;
   onStop: (sessionId: string) => void;
   onNavigate?: (page: string) => void;
   pendingApprovals?: ApprovalItem[];
@@ -140,6 +143,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({
+  lang,
   activeBrain,
   providers,
   defaultProvider,
@@ -155,6 +159,7 @@ export function ChatView({
   refreshTrigger,
   t,
 }: ChatViewProps) {
+  const ui = useUiLabels();
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
   const [mobileSessionsOpen, setMobileSessionsOpen] = useState(false);
@@ -167,6 +172,9 @@ export function ChatView({
   const [qaMode, setQaMode] = useState(false);
   const [qaStatus, setQaStatus] = useState<"idle" | "listening" | "thinking" | "speaking">("idle");
   const qaModeRef = useRef(false);
+  const qaAttemptRef = useRef(0);
+  const qaAudioRef = useRef<AudioContext | null>(null);
+  const submitVoiceRef = useRef<(transcript: string, language: UiLang) => Promise<boolean>>(async () => false);
   const qaStatusRef = useRef<"idle" | "listening" | "thinking" | "speaking">("idle");
   const startQaListeningRef = useRef<() => void>(() => {});
   const [wakeMode, setWakeMode] = useState<boolean>(() => {
@@ -385,12 +393,12 @@ export function ChatView({
       window.speechSynthesis.cancel();
       setPlayingMessageId(messageId);
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = /[а-яА-ЯёЁ]/.test(text) ? "ru-RU" : "en-US";
+      utter.lang = speechLocale(lang);
 
       const savedVoice = selectedVoiceRef.current || getSavedVoice();
       const isMale = !isFemaleVoice(savedVoice);
       const voices = window.speechSynthesis.getVoices();
-      const ruVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("ru"));
+      const ruVoices = voices.filter((v) => v.lang.toLowerCase().split("-")[0] === lang);
 
       if (isMale) {
         const maleVoice = ruVoices.find((v) =>
@@ -435,7 +443,7 @@ export function ChatView({
       setLoadingAudioId(messageId);
       try {
         const savedVoice = selectedVoiceRef.current || getSavedVoice();
-        const res = await api.synthesizeTTS(text, savedVoice);
+        const res = await api.synthesizeTTS(text, savedVoice, "", lang);
         setLoadingAudioId(null);
         if (res.audioUrl) {
           const objectUrl = res.audioUrl;
@@ -472,7 +480,7 @@ export function ChatView({
         onEnded?.();
       }
     },
-    [playingMessageId, stopSpeech]
+    [lang, playingMessageId, stopSpeech]
   );
 
   useEffect(() => {
@@ -506,15 +514,20 @@ export function ChatView({
           rec.stop();
         } catch {}
       }
+      qaModeRef.current = false;
+      qaAttemptRef.current += 1;
       if (mediaStreamRef.current) {
         mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+      if (qaAudioRef.current && qaAudioRef.current.state !== "closed") {
+        void qaAudioRef.current.close().catch(() => {});
       }
     };
   }, [stopSpeech]);
 
   const startMediaRecorderFallback = async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
-      setDraft((prev) => prev || "Микрофон заблокирован браузером (незащищенный HTTP). Добавьте URL в chrome://flags/#unsafely-treat-insecure-origin-as-secure или используйте Telegram.");
+      setDraft((prev) => prev || t("settings.microphoneHttps"));
       setListening(false);
       return;
     }
@@ -522,7 +535,7 @@ export function ChatView({
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
       const mediaRecorder = new MediaRecorder(stream);
-      const chunks: BlobPart[] = [];
+      const chunks: Blob[] = [];
       mediaRecorder.ondataavailable = (e) => {
         if (e.data.size > 0) chunks.push(e.data);
       };
@@ -530,22 +543,24 @@ export function ChatView({
         stream.getTracks().forEach((t) => t.stop());
         mediaStreamRef.current = null;
         setListening(false);
-        const blob = new Blob(chunks, { type: "audio/webm" });
+        const mime = mediaRecorder.mimeType || chunks[0]?.type || "audio/webm";
+        const blob = new Blob(chunks, { type: mime });
+        const extension = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
         try {
-          const res = await api.transcribeAudio(blob, "mic.webm");
+          const res = await api.transcribeAudio(blob, `mic.${extension}`, lang);
           if (res.text?.trim()) {
             setDraft((prev) => (prev ? `${prev} ${res.text.trim()}` : res.text.trim()));
           }
         } catch (err) {
           console.error("STT error", err);
-          setDraft((prev) => prev || "Ошибка распознавания аудио на сервере.");
+          setDraft((prev) => prev || t("settings.dictationError"));
         }
       };
       mediaRecorder.start();
       recRef.current = mediaRecorder;
       setListening(true);
     } catch {
-      setDraft((prev) => prev || "Микрофон заблокирован браузером (HTTP). Разрешите доступ в chrome://flags или используйте Telegram-бот.");
+      setDraft((prev) => prev || t("settings.microphonePermission"));
       setListening(false);
     }
   };
@@ -569,7 +584,18 @@ export function ChatView({
     // Check secure context (browsers block mic on http://<ip>:port)
     const isLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
     if (!window.isSecureContext && !isLocal) {
-      setDraft((prev) => prev || "Браузер блокирует микрофон по незащищенному HTTP (http://202.71.13.37:7777). Разрешите URL в chrome://flags/#unsafely-treat-insecure-origin-as-secure или используйте Telegram-бот!");
+      setDraft((prev) => prev || t("settings.microphoneHttps"));
+      return;
+    }
+
+    // Match mobile dictation by using the configured server recognizer first.
+    if (typeof navigator.mediaDevices?.getUserMedia === "function" && typeof MediaRecorder === "function") {
+      await startMediaRecorderFallback();
+      return;
+    }
+    // Polish dictation is local to the VPS, not the browser speech service.
+    if (lang === "pl") {
+      setDraft((prev) => prev || t("settings.localDictationUnavailable"));
       return;
     }
 
@@ -588,7 +614,7 @@ export function ChatView({
         start: () => void;
         stop: () => void;
       })();
-      rec.lang = "ru-RU";
+      rec.lang = speechLocale(lang);
       rec.continuous = true;
       rec.interimResults = true;
       recRef.current = rec;
@@ -609,7 +635,7 @@ export function ChatView({
       };
       rec.onerror = (ev) => {
         setListening(false);
-        if (ev?.error === "not-allowed" || ev?.error === "network" || ev?.error === "service-not-allowed") {
+        if (ev?.error === "not-allowed" || ev?.error === "network" || ev?.error === "service-not-allowed" || ev?.error === "language-not-supported") {
           void startMediaRecorderFallback();
         }
       };
@@ -628,6 +654,11 @@ export function ChatView({
 
   const stopQaMode = useCallback(() => {
     qaModeRef.current = false;
+    qaAttemptRef.current += 1;
+    if (qaAudioRef.current && qaAudioRef.current.state !== "closed") {
+      void qaAudioRef.current.close().catch(() => {});
+    }
+    qaAudioRef.current = null;
     qaStatusRef.current = "idle";
     setQaMode(false);
     setQaStatus("idle");
@@ -641,153 +672,133 @@ export function ChatView({
     stopSpeech();
   }, [stopSpeech]);
 
-  const startQaListening = useCallback(() => {
+  const startQaListening = useCallback(async () => {
     if (!qaModeRef.current) return;
     stopSpeech();
 
-    const isLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
-    if (!window.isSecureContext && !isLocal) {
-      setDraft("Для режима Вопрос-Ответ нужен HTTPS (или localhost), чтобы браузер разрешил микрофон.");
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setDraft(t("settings.microphoneHttps"));
       stopQaMode();
       return;
     }
 
-    const SpeechRec =
-      (window as unknown as Record<string, unknown>).SpeechRecognition ||
-      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
-
-    if (typeof SpeechRec !== "function") {
-      setDraft("Ваш браузер не поддерживает потоковое распознавание речи (Web Speech API). Используйте Chrome/Safari или микрофон.");
-      stopQaMode();
-      return;
-    }
-
-    const rec = new (SpeechRec as new () => {
-      lang: string;
-      continuous: boolean;
-      interimResults: boolean;
-      onresult: ((e: { results: ArrayLike<{ isFinal?: boolean } & ArrayLike<{ transcript: string }>> }) => void) | null;
-      onerror: ((e: { error?: string }) => void) | null;
-      onend: (() => void) | null;
-      start: () => void;
-      stop: () => void;
-    })();
-
-    rec.lang = "ru-RU";
-    rec.continuous = false;
-    rec.interimResults = true;
-    recRef.current = rec;
-
-    const isVoiceStopPhrase = (raw: string) => {
-      const norm = raw
-        .toLowerCase()
-        .replace(/ё/g, "е")
-        .replace(/[^\p{L}\p{N}\s]/gu, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-      return [
-        "закончим разговор",
-        "заканчиваем разговор",
-        "заверши разговор",
-        "завершаем разговор",
-        "завершить разговор",
-        "прекратим разговор",
-        "стоп разговор",
-        "конец связи",
-        "хватит на сегодня",
-        "отбой джарвис",
-        "пока джарвис",
-        "stop conversation",
-        "end conversation",
-        "goodbye jarvis",
-      ].some((p) => norm.includes(p));
+    const attempt = ++qaAttemptRef.current;
+    let stream: MediaStream | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let recorder: MediaRecorder | undefined;
+    const cleanup = () => {
+      if (timer !== undefined) clearInterval(timer);
+      if (mediaStreamRef.current === stream) mediaStreamRef.current = null;
+      stream?.getTracks().forEach((track) => track.stop());
+      if (recRef.current === recorder) recRef.current = null;
     };
-
-    let finalTranscript = "";
-    let submitted = false;
-
-    rec.onresult = (ev) => {
-      let full = "";
-      let hasFinal = false;
-      for (let i = 0; i < ev.results.length; ++i) {
-        const resItem = ev.results[i];
-        const t = resItem?.[0]?.transcript || "";
-        full += t;
-        if (resItem?.isFinal) hasFinal = true;
-      }
-      finalTranscript = full.trim();
-      setDraft(finalTranscript);
-      if (hasFinal && finalTranscript && !submitted) {
-        submitted = true;
-        if (isVoiceStopPhrase(finalTranscript)) {
-          setDraft("");
-          stopQaMode();
-          return;
-        }
-        try {
-          rec.stop();
-        } catch {}
-        qaStatusRef.current = "thinking";
-        setQaStatus("thinking");
-        setListening(false);
-        void handleSubmit(finalTranscript);
-      }
-    };
-
-    rec.onerror = (ev) => {
-      setListening(false);
-      if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
-        setDraft("Доступ к микрофону запрещён в настройках браузера.");
-        stopQaMode();
-        return;
-      }
-      if (qaModeRef.current && qaStatusRef.current === "listening" && ev?.error === "no-speech") {
-        setTimeout(() => {
-          if (qaModeRef.current && qaStatusRef.current === "listening") {
-            startQaListeningRef.current();
-          }
-        }, 250);
-      }
-    };
-
-    rec.onend = () => {
-      setListening(false);
-      if (!submitted && finalTranscript && qaModeRef.current) {
-        submitted = true;
-        if (isVoiceStopPhrase(finalTranscript)) {
-          setDraft("");
-          stopQaMode();
-          return;
-        }
-        qaStatusRef.current = "thinking";
-        setQaStatus("thinking");
-        void handleSubmit(finalTranscript);
-        return;
-      }
-      if (!submitted && qaModeRef.current && qaStatusRef.current === "listening") {
-        setTimeout(() => {
-          if (qaModeRef.current && qaStatusRef.current === "listening") {
-            startQaListeningRef.current();
-          }
-        }, 250);
-      }
-    };
-
     try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      if (!qaModeRef.current || attempt !== qaAttemptRef.current) {
+        cleanup();
+        return;
+      }
+      mediaStreamRef.current = stream;
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx && (!qaAudioRef.current || qaAudioRef.current.state === "closed")) {
+        qaAudioRef.current = new AudioCtx();
+        void qaAudioRef.current.resume().catch(() => {});
+      }
+      const vad = qaAudioRef.current;
+      const source = vad?.createMediaStreamSource(stream);
+      const analyser = vad?.createAnalyser();
+      if (analyser) {
+        analyser.fftSize = 1024;
+        source?.connect(analyser);
+      }
+      recorder = new MediaRecorder(stream);
+      const rec = recorder;
+      const chunks: Blob[] = [];
+      const started = performance.now();
+      let lastSpeech = started;
+      let speechFrames = 0;
+      rec.ondataavailable = (event) => {
+        if (event.data.size) chunks.push(event.data);
+      };
+      rec.onstop = async () => {
+        source?.disconnect();
+        cleanup();
+        if (!qaModeRef.current || attempt !== qaAttemptRef.current) return;
+        setListening(false);
+        if (speechFrames < 2 && analyser && vad?.state === "running") {
+          startQaListeningRef.current();
+          return;
+        }
+        qaStatusRef.current = "thinking";
+        setQaStatus("thinking");
+        const mime = rec.mimeType || chunks[0]?.type || "audio/webm";
+        const ext = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
+        try {
+          const response = await api.transcribeAudio(new Blob(chunks, { type: mime }), "voice." + ext, lang);
+          if (!qaModeRef.current || attempt !== qaAttemptRef.current) return;
+          const transcript = response.text?.trim();
+          if (!transcript) {
+            startQaListeningRef.current();
+            return;
+          }
+          const phrase = transcript.toLowerCase().replace(/[^\p{L}\s]/gu, "").trim();
+          if (["закончим разговор", "завершить разговор", "пока джарвис", "end conversation", "goodbye jarvis", "zakończ rozmowę", "do widzenia jarvis"].includes(phrase)) {
+            stopQaMode();
+            return;
+          }
+          if (!(await submitVoiceRef.current(transcript, lang))) {
+            stopQaMode();
+          }
+        } catch {
+          if (qaModeRef.current && attempt === qaAttemptRef.current) {
+            setDraft(t("settings.dictationError"));
+            stopQaMode();
+          }
+        }
+      };
+      rec.onerror = () => {
+        source?.disconnect();
+        cleanup();
+        setDraft(t("settings.dictationError"));
+        stopQaMode();
+      };
+      recRef.current = rec;
+      rec.start();
+      const samples = new Float32Array(1024);
+      timer = setInterval(() => {
+        if (rec.state !== "recording") return;
+        const now = performance.now();
+        if (analyser && vad?.state === "running") {
+          analyser.getFloatTimeDomainData(samples);
+          const power = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
+          if (power > 0.012) {
+            speechFrames += 1;
+            lastSpeech = now;
+          }
+        }
+        const activeVad = analyser && vad?.state === "running";
+        if ((speechFrames >= 2 && now - lastSpeech >= 850) ||
+            (now - started >= (activeVad ? 15000 : 5000))) rec.stop();
+      }, 70);
       qaStatusRef.current = "listening";
       setQaStatus("listening");
       setListening(true);
-      rec.start();
     } catch {
-      stopQaMode();
+      cleanup();
+      if (attempt === qaAttemptRef.current && qaModeRef.current) {
+        setDraft(t("settings.microphonePermission"));
+        stopQaMode();
+      }
     }
-  }, [stopQaMode, stopSpeech]);
+  }, [lang, stopQaMode, stopSpeech, t]);
 
   useEffect(() => {
     startQaListeningRef.current = startQaListening;
   }, [startQaListening]);
 
-  const handleQaToggle = async () => {
+  const handleQaToggle = async (forceStt = false) => {
     if (geminiLive.liveState !== "off") {
       geminiLive.stopLive();
       return;
@@ -803,16 +814,20 @@ export function ChatView({
       } catch {}
       setListening(false);
     }
-    if (geminiLive.configured) {
-      let sid = selectedId;
-      if (!sid) {
-        const created = await api.createSession({ brain: activeBrain, title: t("chat.new") });
-        sid = created.id;
-        setSelectedId(sid);
-        await loadSessions();
-      }
-      await geminiLive.startLive(sid, selectedVoiceRef.current, runMode);
+    if (geminiLive.configured && !forceStt) {
+      const sid = selectedId || api.createSession({ brain: activeBrain, title: t("chat.new") }).then((created) => {
+        setSelectedId(created.id);
+        void loadSessions();
+        return created.id;
+      });
+      await geminiLive.startLive(sid, selectedVoiceRef.current, runMode, lang);
       return;
+    }
+    geminiLive.clearLiveError();
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (AudioCtx) {
+      qaAudioRef.current = new AudioCtx();
+      void qaAudioRef.current.resume().catch(() => {});
     }
     qaModeRef.current = true;
     setQaMode(true);
@@ -1297,6 +1312,21 @@ export function ChatView({
     }
   };
 
+  submitVoiceRef.current = async (transcript, language) => {
+    let sid = selectedIdRef.current;
+    if (!sid) {
+      const created = await api.createSession({ brain: activeBrain, title: t("chat.new") });
+      if (!qaModeRef.current) return false;
+      sid = created.id;
+      selectedIdRef.current = sid;
+      setSelectedId(sid);
+      void loadSessions();
+    }
+    const sent = onSend(sid, transcript, provider, model, runMode, language);
+    if (sent) setDraft("");
+    return sent;
+  };
+
   const handleSubmit = async (overrideText?: string) => {
     const text = (overrideText !== undefined ? overrideText : draft).trim();
     if (!text && attachedFiles.length === 0) return;
@@ -1396,7 +1426,7 @@ export function ChatView({
               type="button"
               onClick={() => setMobileSessionsOpen(false)}
               className="rounded-lg border border-zinc-800 p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 md:hidden"
-              aria-label="Закрыть историю чатов"
+              aria-label={ui("Закрыть историю чатов")}
             >
               <X className="h-4 w-4" />
             </button>
@@ -1457,7 +1487,7 @@ export function ChatView({
                     <button
                       onClick={() => handleDelete(s.id)}
                       className="ml-1 hidden rounded p-1 text-zinc-500 hover:bg-zinc-700 hover:text-rose-400 group-hover:block"
-                      title="Delete"
+                      title={ui("Delete")}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -1479,7 +1509,7 @@ export function ChatView({
               <button
                 type="button"
                 onClick={() => setMobileSessionsOpen(true)}
-                aria-label="История чатов"
+                aria-label={ui("История чатов")}
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-amber-500/50 md:hidden"
               >
                 <History className="h-4 w-4" />
@@ -1548,7 +1578,7 @@ export function ChatView({
                   );
                 })}
                 <optgroup label="✎ Другое">
-                  <option value={`__custom__::${provider}`}>✎ Custom model / Ввести вручную...</option>
+                  <option value={`__custom__::${provider}`}>{ui("✎ Custom model / Ввести вручную...")}</option>
                 </optgroup>
               </select>
 
@@ -1562,7 +1592,7 @@ export function ChatView({
                     localStorage.setItem("jarvis_chat_auto_speak", String(next));
                   } catch {}
                 }}
-                title={autoSpeak ? "Auto-Speak enabled" : "Auto-Speak disabled"}
+                title={autoSpeak ? ui("Auto-Speak enabled") : ui("Auto-Speak disabled")}
                 className={`relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition md:hidden ${
                   autoSpeak
                     ? "border-amber-500/50 bg-amber-500/15 text-amber-300"
@@ -1583,7 +1613,7 @@ export function ChatView({
               <select
                 value={runMode}
                 onChange={(e) => setRunMode(e.target.value as "suggest" | "auto" | "full" | "consensus" | "debate")}
-                title="Режим работы и координации моделей"
+                title={ui("Режим работы и координации моделей")}
                 className={`h-9 w-full truncate rounded-lg border px-2.5 text-xs font-medium outline-none transition ${
                   runMode === "consensus"
                     ? "border-emerald-500/50 bg-emerald-950/40 text-emerald-300"
@@ -1592,11 +1622,11 @@ export function ChatView({
                     : "border-zinc-800 bg-zinc-900 text-amber-300 focus:border-amber-500"
                 }`}
               >
-                <option value="full">⚡ Режим: Full (MCP)</option>
-                <option value="auto">🛡️ Режим: Auto (Safe)</option>
-                <option value="suggest">👁️ Режим: Suggest</option>
-                <option value="consensus">🤝 Consensus (Multi-AI)</option>
-                <option value="debate">⚔️ Debate (Multi-AI)</option>
+                <option value="full">{ui("⚡ Режим: Full (MCP)")}</option>
+                <option value="auto">{ui("🛡️ Режим: Auto (Safe)")}</option>
+                <option value="suggest">{ui("👁️ Режим: Suggest")}</option>
+                <option value="consensus">{ui("🤝 Consensus (Multi-AI)")}</option>
+                <option value="debate">{ui("⚔️ Debate (Multi-AI)")}</option>
               </select>
 
               <select
@@ -1610,15 +1640,15 @@ export function ChatView({
                   } catch {}
                   void api.patchSettings({ voice: { tts_voice: v } }).catch(() => {});
                   if (geminiLive.liveState !== "off") {
-                    void geminiLive.startLive(selectedIdRef.current || undefined, v);
+                    void geminiLive.startLive(selectedIdRef.current || undefined, v, runMode, lang);
                   }
                 }}
-                title="Голос Jarvis (работает и в Gemini Live, и в обычной озвучке)"
+                title={ui("Голос Jarvis (работает и в Gemini Live, и в обычной озвучке)")}
                 className="h-9 w-full truncate rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-200 outline-none transition hover:border-zinc-700 focus:border-amber-500"
               >
                 {VOICE_CATALOG.map((v) => (
-                  <option key={v.id} value={v.id} title={v.styleHint}>
-                    🎙️ {v.label}
+                  <option key={v.id} value={v.id} title={ui(v.styleHint)}>
+                    🎙️ {ui(v.label)}
                   </option>
                 ))}
               </select>
@@ -1708,10 +1738,10 @@ export function ChatView({
                             </div>
                             <div className="min-w-0">
                               <div className="text-xs font-semibold text-zinc-100 group-hover:text-amber-300 transition">
-                                {qp.title}
+                                {ui(qp.title)}
                               </div>
                               <div className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
-                                {qp.desc}
+                                {ui(qp.desc)}
                               </div>
                             </div>
                           </button>
@@ -1746,17 +1776,17 @@ export function ChatView({
                                 type="button"
                                 onClick={() => void handleCopyText(m.id, m.content)}
                                 className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 transition"
-                                title="Копировать текст ответа"
+                                title={ui("Копировать текст ответа")}
                               >
                                 {copiedId === m.id ? (
                                   <>
                                     <Check className="h-3 w-3 text-emerald-400" />
-                                    <span className="text-emerald-400">Скопировано</span>
+                                    <span className="text-emerald-400">{ui("Скопировано")}</span>
                                   </>
                                 ) : (
                                   <>
                                     <Copy className="h-3 w-3" />
-                                    <span>Копировать</span>
+                                    <span>{ui("Копировать")}</span>
                                   </>
                                 )}
                               </button>
@@ -1774,10 +1804,10 @@ export function ChatView({
                                     ? "bg-amber-500/20 text-amber-300 font-medium"
                                     : "text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
                                 }`}
-                                title="Открыть в боковой панели артефакта"
+                                title={ui("Открыть в боковой панели артефакта")}
                               >
                                 <PanelRightOpen className="h-3 w-3" />
-                                <span>Панель</span>
+                                <span>{ui("Панель")}</span>
                               </button>
                               <button
                                 type="button"
@@ -1799,7 +1829,7 @@ export function ChatView({
                                 ) : (
                                   <>
                                     <Volume2 className="h-3 w-3" />
-                                    <span>Голос</span>
+                                    <span>{ui("Голос")}</span>
                                   </>
                                 )}
                               </button>
@@ -1817,10 +1847,10 @@ export function ChatView({
                                   URL.revokeObjectURL(url);
                                 }}
                                 className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300 transition"
-                                title="Скачать текст ответа в .md на компьютер"
+                                title={ui("Скачать текст ответа в .md на компьютер")}
                               >
                                 <Download className="h-3 w-3" />
-                                <span>Скачать</span>
+                                <span>{ui("Скачать")}</span>
                               </button>
                             </div>
                           </div>
@@ -1870,7 +1900,7 @@ export function ChatView({
             <div className="mx-auto flex max-w-3xl items-center justify-between text-xs text-amber-300">
               <span className="flex items-center gap-2">
                 <Volume2 className="h-3.5 w-3.5 animate-pulse text-amber-400" />
-                <span>Озвучивание ответа ({(() => { try { return localStorage.getItem("jarvis_selected_voice") || "ru-RU-DmitryNeural"; } catch { return "ru-RU-DmitryNeural"; } })()})...</span>
+                <span>{ui("Озвучивание ответа (")}{(() => { try { return localStorage.getItem("jarvis_selected_voice") || "ru-RU-DmitryNeural"; } catch { return "ru-RU-DmitryNeural"; } })()})...</span>
               </span>
               <button
                 type="button"
@@ -1915,8 +1945,7 @@ export function ChatView({
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
                       <ShieldAlert className="h-4 w-4 text-amber-400" />
-                      Запрос подтверждения (Human-in-the-Loop)
-                    </span>
+                      {ui("Запрос подтверждения (Human-in-the-Loop)")}</span>
                     <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-[11px] text-amber-200 border border-amber-500/30">
                       {req.tool_name}
                     </span>
@@ -1933,16 +1962,14 @@ export function ChatView({
                       onClick={() => void onResolveApproval?.(req.approval_id, "deny")}
                       className="rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/30 transition"
                     >
-                      Отклонить
-                    </button>
+                      {ui("Отклонить")}</button>
                     <button
                       type="button"
                       onClick={() => void onResolveApproval?.(req.approval_id, "approve")}
                       className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 transition shadow"
                     >
                       <Check className="h-3.5 w-3.5" />
-                      Разрешить выполнение
-                    </button>
+                      {ui("Разрешить выполнение")}</button>
                   </div>
                 </div>
               ))}
@@ -1975,7 +2002,7 @@ export function ChatView({
                     }}
                     className="flex items-center gap-1.5"
                   >
-                    <span className="text-zinc-400">Фраза:</span>
+                    <span className="text-zinc-400">{ui("Фраза:")}</span>
                     <input
                       autoFocus
                       value={wakeWord}
@@ -1991,11 +2018,11 @@ export function ChatView({
                   </form>
                 ) : (
                   <span className="truncate font-medium">
-                    Жду кодовую фразу: <strong className="text-amber-300">«{wakeWord}»</strong>
+                    {ui("Жду кодовую фразу:")} <strong className="text-amber-300">«{wakeWord}»</strong>
                     {wakeError ? (
                       <span className="ml-2 text-rose-300">({wakeError})</span>
                     ) : wakeHeard ? (
-                      <span className="ml-2 text-zinc-400">· Слышу: «{wakeHeard}»</span>
+                      <span className="ml-2 text-zinc-400">{ui("· Слышу: «")}{wakeHeard}»</span>
                     ) : null}
                   </span>
                 )}
@@ -2006,7 +2033,7 @@ export function ChatView({
                   onClick={() => setEditingWakeWord((v) => !v)}
                   className="rounded-lg border border-zinc-700 bg-zinc-900/80 px-2 py-1 text-[11px] text-zinc-300 hover:border-amber-500/50"
                 >
-                  {editingWakeWord ? "Готово" : "Изменить"}
+                  {editingWakeWord ? ui("Готово") : ui("Изменить")}
                 </button>
                 <button
                   type="button"
@@ -2016,7 +2043,7 @@ export function ChatView({
                   }}
                   className="rounded-lg border border-rose-500/40 bg-rose-500/20 px-2 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-500/30"
                 >
-                  {wakeMode ? "Выкл" : "Закрыть"}
+                  {wakeMode ? ui("Выкл") : ui("Закрыть")}
                 </button>
               </div>
             </div>
@@ -2042,18 +2069,18 @@ export function ChatView({
                   {geminiLive.liveError && geminiLive.liveState === "off"
                     ? geminiLive.liveError
                     : geminiLive.liveState === "connecting"
-                    ? "Gemini Live: подключение..."
+                    ? ui("Gemini Live: подключение...")
                     : geminiLive.liveState === "listening"
                     ? `Gemini Live: слушаю...${!geminiLive.toolsEnabled ? " (⚠️ без инструментов)" : ""}`
                     : geminiLive.liveState === "speaking"
-                    ? "Gemini Live: Jarvis отвечает..."
+                    ? ui("Gemini Live: Jarvis отвечает...")
                     : qaStatus === "listening"
-                    ? "Режим Вопрос-Ответ: слушаю вас..."
+                    ? ui("Режим Вопрос-Ответ: слушаю вас...")
                     : qaStatus === "thinking"
-                    ? "Режим Вопрос-Ответ: Jarvis думает..."
+                    ? ui("Режим Вопрос-Ответ: Jarvis думает...")
                     : qaStatus === "speaking"
-                    ? "Режим Вопрос-Ответ: Jarvis отвечает..."
-                    : "Режим Вопрос-Ответ активен"}
+                    ? ui("Режим Вопрос-Ответ: Jarvis отвечает...")
+                    : ui("Режим Вопрос-Ответ активен")}
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -2063,8 +2090,7 @@ export function ChatView({
                     onClick={() => startQaListening()}
                     className="rounded-lg border border-amber-500/40 bg-amber-500/20 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/30"
                   >
-                    Спросить ещё
-                  </button>
+                    {ui("Спросить ещё")}</button>
                 )}
                 {(qaMode || geminiLive.liveState !== "off") && (
                   <button
@@ -2075,8 +2101,7 @@ export function ChatView({
                     }}
                     className="rounded-lg border border-rose-500/40 bg-rose-500/20 px-2 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-500/30"
                   >
-                    Завершить
-                  </button>
+                    {ui("Завершить")}</button>
                 )}
               </div>
             </div>
@@ -2126,7 +2151,7 @@ export function ChatView({
                     type="button"
                     onClick={() => handleRemoveAttachment(att.id)}
                     className="ml-1 rounded-full p-1 text-zinc-400 hover:bg-zinc-700 hover:text-rose-400 transition"
-                    title="Удалить файл"
+                    title={ui("Удалить файл")}
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -2204,10 +2229,10 @@ export function ChatView({
                 onClick={() => void handleQaToggle()}
                 title={
                   qaMode || geminiLive.liveState !== "off"
-                    ? "Остановить режим Вопрос-Ответ"
+                    ? ui("Остановить режим Вопрос-Ответ")
                     : geminiLive.configured
-                    ? "Gemini Live: голосовой диалог в реальном времени"
-                    : "Голосовой режим Вопрос-Ответ с Jarvis"
+                    ? ui("Gemini Live: голосовой диалог в реальном времени")
+                    : ui("Голосовой режим Вопрос-Ответ с Jarvis")
                 }
                 className={`relative flex h-10 w-full sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl border transition active:scale-95 ${
                   qaMode || geminiLive.liveState !== "off"
@@ -2224,11 +2249,23 @@ export function ChatView({
                 <AudioLines className="h-5 w-5" />
               </button>
 
+              {geminiLive.configured && !qaMode && geminiLive.liveState === "off" && (
+                <button
+                  type="button"
+                  onClick={() => void handleQaToggle(true)}
+                  title={t("chat.localVoiceMode")}
+                  aria-label={t("chat.localVoiceMode")}
+                  className="h-10 shrink-0 rounded-xl border border-zinc-800 px-2 text-xs text-zinc-300 hover:border-emerald-500 sm:h-11"
+                >
+                  STT + TTS
+                </button>
+              )}
+
               {/* Wake Word Standby Button */}
               <button
                 type="button"
                 onClick={handleWakeToggle}
-                title={wakeMode ? `Выключить ожидание фразы «${wakeWord}»` : `Активация по кодовой фразе «${wakeWord}»`}
+                title={t(wakeMode ? "chat.wakeDisable" : "chat.wakeEnable").replace("{phrase}", wakeWord)}
                 className={`relative flex h-10 w-full sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl border transition active:scale-95 ${
                   wakeMode
                     ? "border-amber-500 bg-amber-500/20 text-amber-300 shadow-lg shadow-amber-500/20"
@@ -2297,8 +2334,7 @@ export function ChatView({
                     <span className="truncate">{artifact.title}</span>
                   </div>
                   <div className="mt-0.5 text-[10px] font-mono text-zinc-500">
-                    {artifact.content.length} символов · Markdown Артефакт
-                  </div>
+                    {artifact.content.length} {ui("символов · Markdown Артефакт")}</div>
                 </div>
                 <div className="flex items-center gap-1">
                   <button
@@ -2306,13 +2342,13 @@ export function ChatView({
                     onClick={() => setArtifactTab(artifactTab === "preview" ? "raw" : "preview")}
                     className="rounded-md border border-zinc-700/80 bg-zinc-800/70 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-700 transition"
                   >
-                    {artifactTab === "preview" ? "Исходник" : "Превью"}
+                    {artifactTab === "preview" ? ui("Исходник") : ui("Превью")}
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleCopyText(`art_${artifact.id}`, artifact.content)}
                     className="rounded-md border border-zinc-700/80 bg-zinc-800/70 p-1.5 text-zinc-300 hover:bg-zinc-700 transition"
-                    title="Копировать"
+                    title={ui("Копировать")}
                   >
                     {copiedId === `art_${artifact.id}` ? (
                       <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -2325,10 +2361,10 @@ export function ChatView({
                     onClick={() => void handleSaveToBrain(artifact.id, artifact.content)}
                     disabled={savingBrainId === artifact.id}
                     className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[11px] font-medium text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 transition"
-                    title="Сохранить заметку во Второй мозг (wiki/notes)"
+                    title={ui("Сохранить заметку во Второй мозг (wiki/notes)")}
                   >
                     <Brain className="h-3.5 w-3.5" />
-                    <span>{savingBrainId === artifact.id ? "..." : "В мозг"}</span>
+                    <span>{savingBrainId === artifact.id ? "..." : ui("В мозг")}</span>
                   </button>
                   <button
                     type="button"
@@ -2344,7 +2380,7 @@ export function ChatView({
                       URL.revokeObjectURL(url);
                     }}
                     className="rounded-md border border-zinc-700/80 bg-zinc-800/70 p-1.5 text-zinc-300 hover:bg-zinc-700 transition"
-                    title="Скачать .md"
+                    title={ui("Скачать .md")}
                   >
                     <Download className="h-3.5 w-3.5" />
                   </button>
@@ -2352,7 +2388,7 @@ export function ChatView({
                     type="button"
                     onClick={() => setArtifact(null)}
                     className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 transition"
-                    title="Закрыть панель"
+                    title={ui("Закрыть панель")}
                   >
                     <X className="h-4 w-4" />
                   </button>

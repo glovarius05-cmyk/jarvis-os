@@ -1,3 +1,4 @@
+import { useUiLabels } from "../i18n/ui";
 import { useState } from "react";
 import { Bot, Brain, CheckCircle2, ChevronRight, Cpu, Key, Shield, Sparkles, X } from "lucide-react";
 import { api, type CharacterTemplate, type OnboardingStatus } from "../api/client";
@@ -9,6 +10,7 @@ interface OnboardingModalProps {
 }
 
 export function OnboardingModal({ status, onCompleted, onDismiss }: OnboardingModalProps) {
+  const ui = useUiLabels();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [provider, setProvider] = useState<string>(
     status.has_ollama ? "local-llama" : "openrouter"
@@ -49,14 +51,14 @@ export function OnboardingModal({ status, onCompleted, onDismiss }: OnboardingMo
               <Brain className="h-6 w-6" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-zinc-100">Jarvis OS Setup Wizard</h2>
-              <p className="text-xs text-zinc-400">Step {step} of 3: {step === 1 ? "Select AI Provider" : step === 2 ? "Choose Brain Persona" : "Review & Launch"}</p>
+              <h2 className="text-base font-semibold text-zinc-100">{ui("Jarvis OS Setup Wizard")}</h2>
+              <p className="text-xs text-zinc-400">{ui("Step")} {step} {ui("of 3:")} {step === 1 ? "Select AI Provider" : step === 2 ? "Choose Brain Persona" : "Review & Launch"}</p>
             </div>
           </div>
           <button
             onClick={onDismiss}
             className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-            title="Skip wizard"
+            title={ui("Skip wizard")}
           >
             <X className="h-5 w-5" />
           </button>
@@ -72,8 +74,7 @@ export function OnboardingModal({ status, onCompleted, onDismiss }: OnboardingMo
         {step === 1 && (
           <div className="mt-5 space-y-4">
             <p className="text-xs text-zinc-300">
-              Choose how Jarvis OS will process intelligence and conversational turns:
-            </p>
+              {ui("Choose how Jarvis OS will process intelligence and conversational turns:")}</p>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <button
@@ -92,8 +93,7 @@ export function OnboardingModal({ status, onCompleted, onDismiss }: OnboardingMo
                   </div>
                   {status.has_ollama && (
                     <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300 font-medium">
-                      Detected
-                    </span>
+                      {ui("Detected")}</span>
                   )}
                 </div>
                 <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
@@ -178,8 +178,7 @@ export function OnboardingModal({ status, onCompleted, onDismiss }: OnboardingMo
             {provider === "local-llama" ? (
               <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-3.5 space-y-2">
                 <label className="block text-xs font-medium text-zinc-300">
-                  Select Installed Ollama Model
-                </label>
+                  {ui("Select Installed Ollama Model")}</label>
                 {status.local_models.length > 0 ? (
                   <select
                     value={selectedModel}
@@ -201,8 +200,7 @@ export function OnboardingModal({ status, onCompleted, onDismiss }: OnboardingMo
             ) : (
               <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-3.5 space-y-2">
                 <label className="block text-xs font-medium text-zinc-300">
-                  {provider.toUpperCase()} API Key (Optional if already in .env)
-                </label>
+                  {provider.toUpperCase()} {ui("API Key (Optional if already in .env)")}</label>
                 <input
                   type="password"
                   value={apiKey}
@@ -246,7 +244,7 @@ export function OnboardingModal({ status, onCompleted, onDismiss }: OnboardingMo
                       </div>
                       <p className="mt-1 text-[11px] text-zinc-400 leading-snug">{tpl.bio}</p>
                       <p className="mt-1 text-[10px] text-amber-400/90 font-mono">
-                        Tone: {tpl.tone}
+                        {ui("Tone:")} {tpl.tone}
                       </p>
                     </div>
                     {isSelected && <CheckCircle2 className="h-4 w-4 text-amber-400 shrink-0 mt-1" />}
@@ -261,28 +259,27 @@ export function OnboardingModal({ status, onCompleted, onDismiss }: OnboardingMo
         {step === 3 && (
           <div className="mt-5 space-y-4">
             <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-4 space-y-2.5 text-xs">
-              <h4 className="font-semibold text-zinc-100">Setup Summary</h4>
+              <h4 className="font-semibold text-zinc-100">{ui("Setup Summary")}</h4>
               <div className="flex justify-between border-b border-zinc-850 pb-1.5">
-                <span className="text-zinc-400">Primary Provider:</span>
+                <span className="text-zinc-400">{ui("Primary Provider:")}</span>
                 <span className="font-medium text-amber-300">{provider}</span>
               </div>
               <div className="flex justify-between border-b border-zinc-850 pb-1.5">
-                <span className="text-zinc-400">Persona Role:</span>
+                <span className="text-zinc-400">{ui("Persona Role:")}</span>
                 <span className="font-medium text-zinc-200">{characterTemplate}</span>
               </div>
               <div className="flex justify-between border-b border-zinc-850 pb-1.5">
-                <span className="text-zinc-400">Second Brain Vault:</span>
+                <span className="text-zinc-400">{ui("Second Brain Vault:")}</span>
                 <span className="font-medium text-zinc-200">{status.active_brain}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-zinc-400">Hybrid Search &amp; Obsidian Sync:</span>
-                <span className="text-emerald-400 font-medium">Ready</span>
+                <span className="text-emerald-400 font-medium">{ui("Ready")}</span>
               </div>
             </div>
 
             <p className="text-[11px] text-zinc-400 leading-relaxed">
-              You can adjust model settings, connect additional MCP servers, or change brain characters anytime from the sidebar.
-            </p>
+              {ui("You can adjust model settings, connect additional MCP servers, or change brain characters anytime from the sidebar.")}</p>
           </div>
         )}
 
@@ -294,8 +291,7 @@ export function OnboardingModal({ status, onCompleted, onDismiss }: OnboardingMo
               onClick={() => setStep((s) => (s - 1) as any)}
               className="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800"
             >
-              Back
-            </button>
+              {ui("Back")}</button>
           ) : (
             <div />
           )}
@@ -306,7 +302,7 @@ export function OnboardingModal({ status, onCompleted, onDismiss }: OnboardingMo
               onClick={() => setStep((s) => (s + 1) as any)}
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
             >
-              <span>Next</span>
+              <span>{ui("Next")}</span>
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
           ) : (

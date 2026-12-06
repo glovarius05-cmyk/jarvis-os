@@ -1,3 +1,5 @@
+import { translate } from "../utils/uiLanguage";
+import type { AppLanguage } from "../utils/appLanguage";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useState } from "react";
 import {
@@ -20,6 +22,7 @@ import type { KanbanTask, ReminderItem, RunMode } from "../types/api";
 import { formatRelativeTime } from "../utils/voiceHelpers";
 
 interface Props {
+  language: AppLanguage;
   client: JarvisApiClient;
   activeBrain: string;
 }
@@ -34,7 +37,8 @@ const STATUS_BADGES: Record<string, { label: string; color: string; bg: string }
   cancelled: { label: "Отменена", color: COLORS.textMuted, bg: COLORS.cardAlt },
 };
 
-export function TasksScreen({ client, activeBrain }: Props) {
+export function TasksScreen({ client, activeBrain, language }: Props) {
+  const t = (label: string) => translate(language, label);
   const [segment, setSegment] = useState<"kanban" | "reminders">("kanban");
   const [tasks, setTasks] = useState<KanbanTask[]>([]);
   const [autoEnabled, setAutoEnabled] = useState(false);
@@ -66,7 +70,7 @@ export function TasksScreen({ client, activeBrain }: Props) {
       setAutoEnabled(Boolean(tRes.auto_enabled));
       setReminders(rRes.reminders || []);
     } catch (e) {
-      Alert.alert("Ошибка загрузки", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка загрузки"), e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
@@ -91,7 +95,7 @@ export function TasksScreen({ client, activeBrain }: Props) {
       setNewTaskModal(false);
       await loadWork();
     } catch (e) {
-      Alert.alert("Ошибка", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка"), e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -107,7 +111,7 @@ export function TasksScreen({ client, activeBrain }: Props) {
       setNewRemModal(false);
       await loadWork();
     } catch (e) {
-      Alert.alert("Ошибка", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка"), e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -128,7 +132,7 @@ export function TasksScreen({ client, activeBrain }: Props) {
       setAnswerText("");
       await loadWork();
     } catch (e) {
-      Alert.alert("Ошибка", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка"), e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -152,7 +156,7 @@ export function TasksScreen({ client, activeBrain }: Props) {
             style={[styles.segmentBtn, segment === "reminders" && styles.segmentBtnActive]}
           >
             <Text style={[styles.segmentText, segment === "reminders" && styles.segmentTextActive]}>
-              Напоминания ({reminders.length})
+              {t("Напоминания")} ({reminders.length})
             </Text>
           </Pressable>
         </View>
@@ -169,8 +173,8 @@ export function TasksScreen({ client, activeBrain }: Props) {
         <>
           <View style={styles.autoRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.autoTitle}>Авто-исполнение Kanban 24/7</Text>
-              <Text style={styles.autoSub}>Фоновый планировщик для задач ({activeBrain})</Text>
+              <Text style={styles.autoTitle}>{t("Авто-исполнение Kanban 24/7")}</Text>
+              <Text style={styles.autoSub}>{t("Фоновый планировщик для задач")} ({activeBrain})</Text>
             </View>
             <Switch
               value={autoEnabled}
@@ -186,12 +190,12 @@ export function TasksScreen({ client, activeBrain }: Props) {
             contentContainerStyle={styles.filterRow}
           >
             {[
-              { id: "all", label: "Все" },
-              { id: "todo", label: "К выполнению" },
-              { id: "running", label: "В работе" },
-              { id: "needs_user", label: "Ждёт ответа" },
-              { id: "review", label: "Проверка" },
-              { id: "done", label: "Готово" },
+              { id: "all", label: t("Все") },
+              { id: "todo", label: t("К выполнению") },
+              { id: "running", label: t("В работе") },
+              { id: "needs_user", label: t("Ждёт ответа") },
+              { id: "review", label: t("Проверка") },
+              { id: "done", label: t("Готово") },
             ].map((f) => (
               <Pressable
                 key={f.id}
@@ -215,7 +219,7 @@ export function TasksScreen({ client, activeBrain }: Props) {
             keyExtractor={(t) => t.id}
             refreshControl={<RefreshControl refreshing={loading} onRefresh={loadWork} tintColor={COLORS.amber} />}
             contentContainerStyle={styles.listContent}
-            ListEmptyComponent={<Text style={styles.empty}>Задач пока нет</Text>}
+            ListEmptyComponent={<Text style={styles.empty}>{t("Задач пока нет")}</Text>}
             renderItem={({ item }) => {
               const badge = STATUS_BADGES[item.status] || {
                 label: item.status,
@@ -226,16 +230,16 @@ export function TasksScreen({ client, activeBrain }: Props) {
                 <View style={styles.card}>
                   <View style={styles.cardHead}>
                     <View style={[styles.badge, { backgroundColor: badge.bg }]}>
-                      <Text style={[styles.badgeText, { color: badge.color }]}>{badge.label}</Text>
+                      <Text style={[styles.badgeText, { color: badge.color }]}>{t(badge.label)}</Text>
                     </View>
-                    <Text style={styles.metaText}>{item.mode.toUpperCase()} · {formatRelativeTime(item.updated_at)}</Text>
+                    <Text style={styles.metaText}>{t(item.mode.toUpperCase())} · {formatRelativeTime(item.updated_at, language)}</Text>
                   </View>
 
                   <Text style={styles.cardTitle}>{item.title}</Text>
                   {!!item.description && <Text style={styles.cardBody}>{item.description}</Text>}
                   {!!item.question && (
                     <View style={styles.questionBox}>
-                      <Text style={styles.questionLabel}>Вопрос от Jarvis:</Text>
+                      <Text style={styles.questionLabel}>{t("Вопрос от Jarvis:")}</Text>
                       <Text style={styles.questionText}>{item.question}</Text>
                     </View>
                   )}
@@ -256,7 +260,7 @@ export function TasksScreen({ client, activeBrain }: Props) {
                         style={styles.actionPrimary}
                       >
                         <Ionicons name="play" size={14} color="#09090b" />
-                        <Text style={styles.actionPrimaryText}>Запустить</Text>
+                        <Text style={styles.actionPrimaryText}>{t("Запустить")}</Text>
                       </Pressable>
                     )}
                     {item.status === "needs_user" && (
@@ -268,7 +272,7 @@ export function TasksScreen({ client, activeBrain }: Props) {
                         style={styles.actionPrimary}
                       >
                         <Ionicons name="chatbubble-outline" size={14} color="#09090b" />
-                        <Text style={styles.actionPrimaryText}>Ответить</Text>
+                        <Text style={styles.actionPrimaryText}>{t("Ответить")}</Text>
                       </Pressable>
                     )}
                     {item.status === "review" && (
@@ -280,7 +284,7 @@ export function TasksScreen({ client, activeBrain }: Props) {
                         style={styles.actionSuccess}
                       >
                         <Ionicons name="checkmark" size={14} color="#09090b" />
-                        <Text style={styles.actionPrimaryText}>Принять</Text>
+                        <Text style={styles.actionPrimaryText}>{t("Принять")}</Text>
                       </Pressable>
                     )}
                     {item.status !== "done" && item.status !== "cancelled" && (
@@ -291,7 +295,7 @@ export function TasksScreen({ client, activeBrain }: Props) {
                         }}
                         style={styles.actionGhost}
                       >
-                        <Text style={styles.actionGhostText}>Отменить</Text>
+                        <Text style={styles.actionGhostText}>{t("Отменить")}</Text>
                       </Pressable>
                     )}
                   </View>
@@ -306,24 +310,24 @@ export function TasksScreen({ client, activeBrain }: Props) {
           keyExtractor={(r) => r.id}
           refreshControl={<RefreshControl refreshing={loading} onRefresh={loadWork} tintColor={COLORS.amber} />}
           contentContainerStyle={styles.listContent}
-          ListEmptyComponent={<Text style={styles.empty}>Напоминаний пока нет</Text>}
+          ListEmptyComponent={<Text style={styles.empty}>{t("Напоминаний пока нет")}</Text>}
           renderItem={({ item }) => (
             <View style={styles.card}>
               <View style={styles.cardHead}>
                 <Text style={styles.cardTitle}>{item.name}</Text>
-                <Text style={styles.metaText}>{item.cron || "Разовое"}</Text>
+                <Text style={styles.metaText}>{item.cron || t("Разовое")}</Text>
               </View>
               <Text style={styles.cardBody}>{item.prompt}</Text>
               <View style={styles.actionRow}>
                 <Pressable
                   onPress={async () => {
                     await client.runReminder(item.id);
-                    Alert.alert("Запущено", "Напоминание выполнено");
+                    Alert.alert(t("Запущено"), t("Напоминание выполнено"));
                   }}
                   style={styles.actionPrimary}
                 >
                   <Ionicons name="play" size={14} color="#09090b" />
-                  <Text style={styles.actionPrimaryText}>Выполнить сейчас</Text>
+                  <Text style={styles.actionPrimaryText}>{t("Выполнить сейчас")}</Text>
                 </Pressable>
                 <Pressable
                   onPress={async () => {
@@ -332,7 +336,7 @@ export function TasksScreen({ client, activeBrain }: Props) {
                   }}
                   style={styles.actionGhost}
                 >
-                  <Text style={[styles.actionGhostText, { color: COLORS.rose }]}>Удалить</Text>
+                  <Text style={[styles.actionGhostText, { color: COLORS.rose }]}>{t("Удалить")}</Text>
                 </Pressable>
               </View>
             </View>
@@ -344,18 +348,18 @@ export function TasksScreen({ client, activeBrain }: Props) {
       <Modal visible={newTaskModal} transparent animationType="fade" onRequestClose={() => setNewTaskModal(false)}>
         <View style={styles.overlay}>
           <View style={styles.dialog}>
-            <Text style={styles.dialogTitle}>Новая задача в Kanban</Text>
+            <Text style={styles.dialogTitle}>{t("Новая задача в Kanban")}</Text>
             <TextInput
               value={taskTitle}
               onChangeText={setTaskTitle}
-              placeholder="Название задачи"
+              placeholder={t("Название задачи")}
               placeholderTextColor={COLORS.textMuted}
               style={styles.dialogInput}
             />
             <TextInput
               value={taskDesc}
               onChangeText={setTaskDesc}
-              placeholder="Подробное описание (необязательно)"
+              placeholder={t("Подробное описание (необязательно)")}
               placeholderTextColor={COLORS.textMuted}
               multiline
               style={[styles.dialogInput, { height: 90 }]}
@@ -368,17 +372,17 @@ export function TasksScreen({ client, activeBrain }: Props) {
                   style={[styles.modeChip, taskMode === m && styles.modeChipActive]}
                 >
                   <Text style={[styles.modeText, taskMode === m && styles.modeTextActive]}>
-                    {m.toUpperCase()}
+                    {t(m.toUpperCase())}
                   </Text>
                 </Pressable>
               ))}
             </View>
             <View style={styles.dialogActions}>
               <Pressable onPress={() => setNewTaskModal(false)} style={styles.dialogCancel}>
-                <Text style={styles.dialogCancelText}>Отмена</Text>
+                <Text style={styles.dialogCancelText}>{t("Отмена")}</Text>
               </Pressable>
               <Pressable onPress={handleCreateTask} style={styles.dialogConfirm}>
-                <Text style={styles.dialogConfirmText}>Создать</Text>
+                <Text style={styles.dialogConfirmText}>{t("Создать")}</Text>
               </Pressable>
             </View>
           </View>
@@ -394,22 +398,22 @@ export function TasksScreen({ client, activeBrain }: Props) {
       >
         <View style={styles.overlay}>
           <View style={styles.dialog}>
-            <Text style={styles.dialogTitle}>Ответ для задачи</Text>
+            <Text style={styles.dialogTitle}>{t("Ответ для задачи")}</Text>
             <Text style={styles.cardBody}>{answerModalTask?.question}</Text>
             <TextInput
               value={answerText}
               onChangeText={setAnswerText}
-              placeholder="Ваш ответ..."
+              placeholder={t("Ваш ответ...")}
               placeholderTextColor={COLORS.textMuted}
               multiline
               style={[styles.dialogInput, { height: 90 }]}
             />
             <View style={styles.dialogActions}>
               <Pressable onPress={() => setAnswerModalTask(null)} style={styles.dialogCancel}>
-                <Text style={styles.dialogCancelText}>Отмена</Text>
+                <Text style={styles.dialogCancelText}>{t("Отмена")}</Text>
               </Pressable>
               <Pressable onPress={handleAnswer} style={styles.dialogConfirm}>
-                <Text style={styles.dialogConfirmText}>Отправить</Text>
+                <Text style={styles.dialogConfirmText}>{t("Отправить")}</Text>
               </Pressable>
             </View>
           </View>
@@ -420,18 +424,18 @@ export function TasksScreen({ client, activeBrain }: Props) {
       <Modal visible={newRemModal} transparent animationType="fade" onRequestClose={() => setNewRemModal(false)}>
         <View style={styles.overlay}>
           <View style={styles.dialog}>
-            <Text style={styles.dialogTitle}>Новое напоминание / Cron</Text>
+            <Text style={styles.dialogTitle}>{t("Новое напоминание / Cron")}</Text>
             <TextInput
               value={remName}
               onChangeText={setRemName}
-              placeholder="Название, например: Утренняя сводка"
+              placeholder={t("Название, например: Утренняя сводка")}
               placeholderTextColor={COLORS.textMuted}
               style={styles.dialogInput}
             />
             <TextInput
               value={remCron}
               onChangeText={setRemCron}
-              placeholder="Cron (например 0 9 * * *)"
+              placeholder={t("Cron (например 0 9 * * *)")}
               placeholderTextColor={COLORS.textMuted}
               autoCapitalize="none"
               style={styles.dialogInput}
@@ -439,17 +443,17 @@ export function TasksScreen({ client, activeBrain }: Props) {
             <TextInput
               value={remPrompt}
               onChangeText={setRemPrompt}
-              placeholder="Промпт для Jarvis..."
+              placeholder={t("Промпт для Jarvis...")}
               placeholderTextColor={COLORS.textMuted}
               multiline
               style={[styles.dialogInput, { height: 90 }]}
             />
             <View style={styles.dialogActions}>
               <Pressable onPress={() => setNewRemModal(false)} style={styles.dialogCancel}>
-                <Text style={styles.dialogCancelText}>Отмена</Text>
+                <Text style={styles.dialogCancelText}>{t("Отмена")}</Text>
               </Pressable>
               <Pressable onPress={handleCreateReminder} style={styles.dialogConfirm}>
-                <Text style={styles.dialogConfirmText}>Создать</Text>
+                <Text style={styles.dialogConfirmText}>{t("Создать")}</Text>
               </Pressable>
             </View>
           </View>

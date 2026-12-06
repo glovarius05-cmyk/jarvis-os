@@ -1,3 +1,4 @@
+import { useUiLabels } from "../i18n/ui";
 import { AlertCircle, CheckCircle2, Mic, MicOff, Square } from "lucide-react";
 
 export type VoiceCoreState =
@@ -36,6 +37,7 @@ export function JarvisCore({
   onStop,
   size = 128,
 }: JarvisCoreProps) {
+  const ui = useUiLabels();
   const clampedAmp = Math.max(0, Math.min(1, amplitude));
   const speakingScale = state === "speaking" ? 1 + clampedAmp * 0.16 : 1;
 
@@ -84,7 +86,7 @@ export function JarvisCore({
       </div>
 
       <div className="text-center">
-        <p className="text-sm font-medium text-j-text">{STATE_LABEL[state]}</p>
+        <p className="text-sm font-medium text-j-text">{ui(STATE_LABEL[state])}</p>
         {state === "error" && errorMessage && (
           <p className="mt-1 text-xs text-j-danger max-w-xs">{errorMessage}</p>
         )}
@@ -111,11 +113,11 @@ export function JarvisCore({
             <button
               type="button"
               onClick={onStop}
-              aria-label="Stop voice session"
+              aria-label={ui("Stop voice session")}
               className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-[var(--j-radius-md)] border border-j-danger/40 bg-j-danger/15 text-j-danger text-sm font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-j-focus"
             >
               <Square className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Stop</span>
+              <span>{ui("Stop")}</span>
             </button>
           )}
         </div>

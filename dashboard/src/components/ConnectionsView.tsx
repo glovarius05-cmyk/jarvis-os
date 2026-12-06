@@ -1,3 +1,4 @@
+import { useUiLabels } from "../i18n/ui";
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
@@ -179,31 +180,27 @@ function getRiskBadge(risk: string) {
   }
 }
 
-function getAccountStatusBadge(status: string) {
+function getAccountStatusBadge(status: string, ui: (label: string) => string) {
   switch (status) {
     case "connected":
       return (
         <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-400 border border-emerald-500/30">
-          <CheckCircle2 className="h-3 w-3" /> Подключен
-        </span>
+          <CheckCircle2 className="h-3 w-3" /> {ui("Подключен")}</span>
       );
     case "expired":
       return (
         <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-300 border border-amber-500/30">
-          <Clock className="h-3 w-3" /> Токен истек
-        </span>
+          <Clock className="h-3 w-3" /> {ui("Токен истек")}</span>
       );
     case "reauth_required":
       return (
         <span className="inline-flex items-center gap-1 rounded bg-purple-500/20 px-2 py-0.5 text-[10px] font-semibold text-purple-300 border border-purple-500/30">
-          <Key className="h-3 w-3" /> Нужен вход
-        </span>
+          <Key className="h-3 w-3" /> {ui("Нужен вход")}</span>
       );
     case "error":
       return (
         <span className="inline-flex items-center gap-1 rounded bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold text-rose-400 border border-rose-500/30">
-          <AlertTriangle className="h-3 w-3" /> Ошибка
-        </span>
+          <AlertTriangle className="h-3 w-3" /> {ui("Ошибка")}</span>
       );
     default:
       return (
@@ -215,6 +212,7 @@ function getAccountStatusBadge(status: string) {
 }
 
 export function ConnectionsView() {
+  const ui = useUiLabels();
   // Top-level View Tab
   const [activeTab, setActiveTab] = useState<"engine" | "composio" | "mcp">("engine");
 
@@ -823,20 +821,19 @@ export function ConnectionsView() {
         <div>
           <div className="flex items-center gap-2">
             <Shield className="h-6 w-6 text-amber-400" />
-            <h2 className="text-2xl font-semibold tracking-tight">Интеграции и подключения</h2>
+            <h2 className="text-2xl font-semibold tracking-tight">{ui("Интеграции и подключения")}</h2>
           </div>
           <p className="text-sm text-zinc-400 mt-1">
-            Собственный шлюз интеграций Jarvis Integration Engine (OAuth 2.0 PKCE, Fernet AES) и MCP Hub
-          </p>
+            {ui("Собственный шлюз интеграций Jarvis Integration Engine (OAuth 2.0 PKCE, Fernet AES) и MCP Hub")}</p>
         </div>
         <select
           value={previewMode}
           onChange={(e) => setPreviewMode(e.target.value as "suggest" | "auto" | "full")}
           className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-amber-300"
         >
-          <option value="suggest">Preview mode: suggest (readonly)</option>
-          <option value="auto">Preview mode: auto (safe)</option>
-          <option value="full">Preview mode: full</option>
+          <option value="suggest">{ui("Preview mode: suggest (readonly)")}</option>
+          <option value="auto">{ui("Preview mode: auto (safe)")}</option>
+          <option value="full">{ui("Preview mode: full")}</option>
         </select>
       </header>
 
@@ -940,7 +937,7 @@ export function ConnectionsView() {
                     : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
-                Провайдеры и аккаунты ({providers.length})
+                {ui("Провайдеры и аккаунты (")}{providers.length})
               </button>
               <button
                 type="button"
@@ -951,7 +948,7 @@ export function ConnectionsView() {
                     : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
-                Инспектор инструментов ({intTools.length})
+                {ui("Инспектор инструментов (")}{intTools.length})
               </button>
               <button
                 type="button"
@@ -962,7 +959,7 @@ export function ConnectionsView() {
                     : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
-                Журнал операций ({executions.length})
+                {ui("Журнал операций (")}{executions.length})
               </button>
             </div>
 
@@ -973,7 +970,7 @@ export function ConnectionsView() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-700 transition disabled:opacity-50"
             >
               <RefreshCw className={`h-3 w-3 ${engineLoading ? "animate-spin" : ""}`} />
-              <span>{engineLoading ? "Обновление..." : "Обновить"}</span>
+              <span>{engineLoading ? ui("Обновление...") : ui("Обновить")}</span>
             </button>
           </div>
 
@@ -988,7 +985,7 @@ export function ConnectionsView() {
                     type="text"
                     value={engineSearch}
                     onChange={(e) => setEngineSearch(e.target.value)}
-                    placeholder="Поиск сервиса (Gmail, Calendar, Slack, Drive...)"
+                    placeholder={ui("Поиск сервиса (Gmail, Calendar, Slack, Drive...)")}
                     className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500 focus:outline-none"
                   />
                 </div>
@@ -1013,7 +1010,7 @@ export function ConnectionsView() {
                           : "border border-zinc-800 bg-zinc-950/70 text-zinc-400 hover:text-zinc-200"
                       }`}
                     >
-                      {f.label}
+                      {ui(f.label)}
                     </button>
                   ))}
                 </div>
@@ -1067,8 +1064,7 @@ export function ConnectionsView() {
                                     </span>
                                   ) : (
                                     <span className="rounded bg-zinc-800 px-1.5 py-0.2 text-[9px] text-zinc-500">
-                                      Скоро
-                                    </span>
+                                      {ui("Скоро")}</span>
                                   )}
                                 </h3>
                                 <p className="text-[11px] text-zinc-500 font-mono capitalize">{prov.category}</p>
@@ -1077,12 +1073,10 @@ export function ConnectionsView() {
                             {prov.is_implemented && (
                               isConnected ? (
                                 <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-400 border border-emerald-500/30">
-                                  <CheckCircle2 className="h-3 w-3" /> {provAccounts.length} акк.
-                                </span>
+                                  <CheckCircle2 className="h-3 w-3" /> {provAccounts.length} {ui("акк.")}</span>
                               ) : (
                                 <span className="rounded bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400">
-                                  Не подключен
-                                </span>
+                                  {ui("Не подключен")}</span>
                               )
                             )}
                           </div>
@@ -1091,7 +1085,7 @@ export function ConnectionsView() {
 
                           {/* Risk Levels pills */}
                           <div className="mt-3 flex flex-wrap items-center gap-1">
-                            <span className="text-[10px] text-zinc-500 mr-1">Действия:</span>
+                            <span className="text-[10px] text-zinc-500 mr-1">{ui("Действия:")}</span>
                             {(prov.risk_levels || ["read", "write"]).map((r) => (
                               <span key={r}>{getRiskBadge(r)}</span>
                             ))}
@@ -1100,7 +1094,7 @@ export function ConnectionsView() {
                           {/* Connected Accounts Section */}
                           {provAccounts.length > 0 && (
                             <div className="mt-4 space-y-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 p-2.5">
-                              <span className="text-[11px] font-medium text-zinc-300">Подключенные аккаунты:</span>
+                              <span className="text-[11px] font-medium text-zinc-300">{ui("Подключенные аккаунты:")}</span>
                               <div className="space-y-1.5">
                                 {provAccounts.map((acc) => (
                                   <div
@@ -1112,7 +1106,7 @@ export function ConnectionsView() {
                                         <span className="text-xs font-semibold text-zinc-200 truncate">
                                           {acc.account_name}
                                         </span>
-                                        {getAccountStatusBadge(acc.status)}
+                                        {getAccountStatusBadge(acc.status, ui)}
                                       </div>
                                       <p className="text-[11px] text-zinc-400 font-mono truncate" title={acc.account_identifier}>
                                         {acc.account_identifier}
@@ -1128,19 +1122,17 @@ export function ConnectionsView() {
                                         type="button"
                                         onClick={() => void handleTestAccount(acc.id)}
                                         className="rounded border border-zinc-700 bg-zinc-850 px-2 py-0.5 text-[10px] text-zinc-300 hover:text-white hover:bg-zinc-750 transition"
-                                        title="Проверить реальное подключение к сервису"
+                                        title={ui("Проверить реальное подключение к сервису")}
                                       >
-                                        Тест
-                                      </button>
+                                        {ui("Тест")}</button>
                                       {prov.auth_type === "oauth2" ? (
                                         <button
                                           type="button"
                                           onClick={() => void handleInitiateConnect(prov, acc.account_name)}
                                           className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300 hover:bg-amber-500/20 transition"
-                                          title="Обновить OAuth токены"
+                                          title={ui("Обновить OAuth токены")}
                                         >
-                                          Re-auth
-                                        </button>
+                                          {ui("Re-auth")}</button>
                                       ) : (
                                         <button
                                           type="button"
@@ -1149,16 +1141,15 @@ export function ConnectionsView() {
                                             setAccountLabelInput(acc.account_name || "Основной аккаунт");
                                           }}
                                           className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300 hover:bg-amber-500/20 transition"
-                                          title="Обновить API-ключ / токен"
+                                          title={ui("Обновить API-ключ / токен")}
                                         >
-                                          Токен
-                                        </button>
+                                          {ui("Токен")}</button>
                                       )}
                                       <button
                                         type="button"
                                         onClick={() => void handleDisconnectAccount(acc.id, acc.account_name)}
                                         className="rounded border border-zinc-800 p-1 text-zinc-500 hover:text-rose-400 hover:border-rose-500/40 transition"
-                                        title="Отключить аккаунт"
+                                        title={ui("Отключить аккаунт")}
                                       >
                                         <Trash2 className="h-3 w-3" />
                                       </button>
@@ -1185,18 +1176,17 @@ export function ConnectionsView() {
                               <Plus className="h-3.5 w-3.5" />
                               <span>
                                 {provAccounts.length > 0
-                                  ? "Добавить еще один аккаунт"
+                                  ? ui("Добавить еще один аккаунт")
                                   : prov.auth_type === "oauth2"
-                                  ? "Подключить через OAuth 2.0"
+                                  ? ui("Подключить через OAuth 2.0")
                                   : prov.id === "telegram"
-                                  ? "Подключить Telegram-бота"
-                                  : "Подключить по API-ключу"}
+                                  ? ui("Подключить Telegram-бота")
+                                  : ui("Подключить по API-ключу")}
                               </span>
                             </button>
                           ) : (
                             <div className="text-center py-1 text-xs text-zinc-500 font-medium">
-                              Запланировано в дорожной карте Jarvis OS
-                            </div>
+                              {ui("Запланировано в дорожной карте Jarvis OS")}</div>
                           )}
                         </div>
                       </div>
@@ -1216,7 +1206,7 @@ export function ConnectionsView() {
                     type="text"
                     value={toolSearch}
                     onChange={(e) => setToolSearch(e.target.value)}
-                    placeholder="Поиск инструментов (поиск писем, создание событий, отправка сообщений...)"
+                    placeholder={ui("Поиск инструментов (поиск писем, создание событий, отправка сообщений...)")}
                     className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500 focus:outline-none"
                   />
                 </div>
@@ -1225,7 +1215,7 @@ export function ConnectionsView() {
                   onChange={(e) => setToolProviderFilter(e.target.value)}
                   className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300 focus:outline-none"
                 >
-                  <option value="all">Все провайдеры</option>
+                  <option value="all">{ui("Все провайдеры")}</option>
                   <option value="zoom">Zoom</option>
                   <option value="google_sheets">Google Sheets</option>
                   <option value="notion">Notion</option>
@@ -1324,17 +1314,17 @@ export function ConnectionsView() {
 
                       {/* Parameters Schema */}
                       <div className="space-y-1.5">
-                        <span className="text-[11px] font-semibold text-zinc-300">Параметры вызова:</span>
+                        <span className="text-[11px] font-semibold text-zinc-300">{ui("Параметры вызова:")}</span>
                         <div className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950/80 text-[11px]">
                           {Object.keys(selectedTool.parameters_schema?.properties || {}).length === 0 ? (
-                            <p className="p-2 text-zinc-500 italic">Действие не требует аргументов</p>
+                            <p className="p-2 text-zinc-500 italic">{ui("Действие не требует аргументов")}</p>
                           ) : (
                             <table className="w-full text-left">
                               <thead className="border-b border-zinc-800 bg-zinc-900/80 text-zinc-400">
                                 <tr>
-                                  <th className="px-2.5 py-1">Поле</th>
-                                  <th className="px-2.5 py-1">Тип</th>
-                                  <th className="px-2.5 py-1">Обязательное</th>
+                                  <th className="px-2.5 py-1">{ui("Поле")}</th>
+                                  <th className="px-2.5 py-1">{ui("Тип")}</th>
+                                  <th className="px-2.5 py-1">{ui("Обязательное")}</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-zinc-800/60 font-mono">
@@ -1346,9 +1336,9 @@ export function ConnectionsView() {
                                       <td className="px-2.5 py-1 text-amber-400/90">{schema.type}</td>
                                       <td className="px-2.5 py-1">
                                         {isRequired ? (
-                                          <span className="text-rose-400 font-semibold">Да</span>
+                                          <span className="text-rose-400 font-semibold">{ui("Да")}</span>
                                         ) : (
-                                          <span className="text-zinc-500">Нет</span>
+                                          <span className="text-zinc-500">{ui("Нет")}</span>
                                         )}
                                       </td>
                                     </tr>
@@ -1364,18 +1354,17 @@ export function ConnectionsView() {
                       <div className="space-y-2 pt-2 border-t border-zinc-800">
                         <span className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5">
                           <Play className="h-3 w-3 text-amber-400" />
-                          Тестовый запуск инструмента:
-                        </span>
+                          {ui("Тестовый запуск инструмента:")}</span>
 
                         {/* Select Account */}
                         <div>
-                          <label className="block text-[10px] text-zinc-400 mb-1">От имени какого аккаунта запустить:</label>
+                          <label className="block text-[10px] text-zinc-400 mb-1">{ui("От имени какого аккаунта запустить:")}</label>
                           <select
                             value={testToolAccountId}
                             onChange={(e) => setTestToolAccountId(e.target.value)}
                             className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200"
                           >
-                            <option value="">Автоматический выбор аккаунта</option>
+                            <option value="">{ui("Автоматический выбор аккаунта")}</option>
                             {accounts
                               .filter((a) => a.provider_id === selectedTool.provider_id)
                               .map((a) => (
@@ -1388,7 +1377,7 @@ export function ConnectionsView() {
 
                         {/* Arguments JSON Editor */}
                         <div>
-                          <label className="block text-[10px] text-zinc-400 mb-1">Аргументы (JSON):</label>
+                          <label className="block text-[10px] text-zinc-400 mb-1">{ui("Аргументы (JSON):")}</label>
                           <textarea
                             rows={4}
                             value={testToolArgs}
@@ -1404,7 +1393,7 @@ export function ConnectionsView() {
                           className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50 transition"
                         >
                           <Play className={`h-3.5 w-3.5 ${testingTool ? "animate-pulse" : ""}`} />
-                          <span>{testingTool ? "Выполнение запроса..." : "Выполнить действие"}</span>
+                          <span>{testingTool ? ui("Выполнение запроса...") : ui("Выполнить действие")}</span>
                         </button>
 
                         {/* Result Output */}
@@ -1417,7 +1406,7 @@ export function ConnectionsView() {
                             }`}
                           >
                             <div className="font-semibold mb-1">
-                              {testToolResult.ok ? "✓ Результат вызова:" : "⚠ Ошибка выполнения:"}
+                              {testToolResult.ok ? ui("✓ Результат вызова:") : ui("⚠ Ошибка выполнения:")}
                             </div>
                             <pre className="max-h-48 overflow-auto font-mono text-[10px] leading-relaxed text-zinc-200 bg-zinc-950/80 p-2 rounded border border-zinc-800/80">
                               {testToolResult.ok
@@ -1430,8 +1419,7 @@ export function ConnectionsView() {
                     </div>
                   ) : (
                     <div className="rounded-xl border border-dashed border-zinc-800 p-8 text-center text-xs text-zinc-500">
-                      Выберите инструмент из списка слева для просмотра схемы параметров и тестирования.
-                    </div>
+                      {ui("Выберите инструмент из списка слева для просмотра схемы параметров и тестирования.")}</div>
                   )}
                 </div>
               </div>
@@ -1443,29 +1431,27 @@ export function ConnectionsView() {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs text-zinc-400">
-                  История выполненных операций через подсистему Jarvis Integration Engine:
-                </span>
+                  {ui("История выполненных операций через подсистему Jarvis Integration Engine:")}</span>
                 <span className="text-xs font-medium text-zinc-300">
-                  Всего записей: {executions.length}
+                  {ui("Всего записей:")} {executions.length}
                 </span>
               </div>
 
               {executions.length === 0 ? (
                 <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-8 text-center text-xs text-zinc-500">
-                  Записи в журнале отсутствуют. Выполните действие инструмента или обратитесь к ассистенту в чате.
-                </div>
+                  {ui("Записи в журнале отсутствуют. Выполните действие инструмента или обратитесь к ассистенту в чате.")}</div>
               ) : (
                 <div className="overflow-hidden rounded-xl border border-zinc-800">
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-zinc-800 bg-zinc-900/80 text-zinc-400">
                       <tr>
-                        <th className="px-3 py-2">Время</th>
-                        <th className="px-3 py-2">Инструмент</th>
-                        <th className="px-3 py-2">Провайдер</th>
-                        <th className="px-3 py-2">Уровень риска</th>
-                        <th className="px-3 py-2">Статус</th>
-                        <th className="px-3 py-2">Время (мс)</th>
-                        <th className="px-3 py-2">Детали</th>
+                        <th className="px-3 py-2">{ui("Время")}</th>
+                        <th className="px-3 py-2">{ui("Инструмент")}</th>
+                        <th className="px-3 py-2">{ui("Провайдер")}</th>
+                        <th className="px-3 py-2">{ui("Уровень риска")}</th>
+                        <th className="px-3 py-2">{ui("Статус")}</th>
+                        <th className="px-3 py-2">{ui("Время (мс)")}</th>
+                        <th className="px-3 py-2">{ui("Детали")}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-zinc-800/70 bg-zinc-950/60 font-mono text-[11px]">
@@ -1509,8 +1495,7 @@ export function ConnectionsView() {
                               onClick={() => setSelectedExecution(rec)}
                               className="text-amber-400 hover:text-amber-300 hover:underline"
                             >
-                              Смотреть
-                            </button>
+                              {ui("Смотреть")}</button>
                           </td>
                         </tr>
                       ))}
@@ -1529,39 +1514,35 @@ export function ConnectionsView() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
               <Share2 className="h-4 w-4 text-sky-400" />
-              <span>Cloud Apps & Integrations via Composio (Gmail, Calendar, GitHub, Socials)</span>
+              <span>{ui("Cloud Apps & Integrations via Composio (Gmail, Calendar, GitHub, Socials)")}</span>
             </div>
             <div className="flex items-center gap-2">
               {composioConfigured ? (
                 composioValid ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400">
-                    <CheckCircle2 className="h-3 w-3" /> Key Valid & Active
-                  </span>
+                    <CheckCircle2 className="h-3 w-3" /> {ui("Key Valid & Active")}</span>
                 ) : (
                   <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-xs font-medium text-rose-400">
-                    <AlertTriangle className="h-3 w-3" /> Invalid API Key
-                  </span>
+                    <AlertTriangle className="h-3 w-3" /> {ui("Invalid API Key")}</span>
                 )
               ) : (
                 <span className="rounded-full bg-zinc-800 px-2.5 py-0.5 text-xs text-zinc-400">
-                  API Key Not Configured
-                </span>
+                  {ui("API Key Not Configured")}</span>
               )}
               <button
                 onClick={() => void refreshComposio()}
                 disabled={composioLoading}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-850 px-2.5 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-750 hover:text-white transition disabled:opacity-50"
-                title="Синхронизировать статус аккаунтов с Composio"
+                title={ui("Синхронизировать статус аккаунтов с Composio")}
               >
                 <RefreshCw className={`h-3 w-3 ${composioLoading ? "animate-spin" : ""}`} />
-                <span>{composioLoading ? "Синхронизация..." : "Синхронизировать"}</span>
+                <span>{composioLoading ? ui("Синхронизация...") : ui("Синхронизировать")}</span>
               </button>
             </div>
           </div>
 
           <p className="text-xs text-zinc-400">
-            Внешний шлюз Composio Cloud. Используется опционально для публикации в соцсетях и дополнительных сервисов.
-          </p>
+            {ui("Внешний шлюз Composio Cloud. Используется опционально для публикации в соцсетях и дополнительных сервисов.")}</p>
 
           {/* Composio Key Form */}
           <form onSubmit={handleSaveComposioKey} className="flex flex-wrap items-center gap-2">
@@ -1580,7 +1561,7 @@ export function ConnectionsView() {
               disabled={composioLoading || !composioKey.trim()}
               className="rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
             >
-              {composioLoading ? "Saving..." : "Save Key"}
+              {composioLoading ? ui("Saving...") : ui("Save Key")}
             </button>
             {composioConfigured && (
               <button
@@ -1588,16 +1569,15 @@ export function ConnectionsView() {
                 onClick={() => void handleResetComposioKey()}
                 disabled={composioLoading}
                 className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-50 transition"
-                title="Обнулить ключ Composio"
+                title={ui("Обнулить ключ Composio")}
               >
-                Сбросить ключ
-              </button>
+                {ui("Сбросить ключ")}</button>
             )}
           </form>
 
           {composioMaskedKey && (
             <div className="flex items-center gap-2 text-[11px] text-zinc-400">
-              <span>Текущий ключ в системе:</span>
+              <span>{ui("Текущий ключ в системе:")}</span>
               <code className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-zinc-300">{composioMaskedKey}</code>
             </div>
           )}
@@ -1616,7 +1596,7 @@ export function ConnectionsView() {
                 type="text"
                 value={platformSearch}
                 onChange={(e) => setPlatformSearch(e.target.value)}
-                placeholder="Поиск сервиса (Gmail, GitHub, Zoom, Stripe...)"
+                placeholder={ui("Поиск сервиса (Gmail, GitHub, Zoom, Stripe...)")}
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
               />
             </div>
@@ -1639,7 +1619,7 @@ export function ConnectionsView() {
                       : "border border-zinc-800 bg-zinc-950/70 text-zinc-400 hover:text-zinc-200"
                   }`}
                 >
-                  {f.label}
+                  {ui(f.label)}
                 </button>
               ))}
             </div>
@@ -1680,12 +1660,10 @@ export function ConnectionsView() {
                       <span className="text-xs font-medium text-zinc-200">{platform.name}</span>
                       {isConnected ? (
                         <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
-                          Connected
-                        </span>
+                          {ui("Connected")}</span>
                       ) : (
                         <span className="rounded bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-500">
-                          Disconnected
-                        </span>
+                          {ui("Disconnected")}</span>
                       )}
                     </div>
                     <p className="mt-1 text-[11px] text-zinc-400">{platform.desc}</p>
@@ -1694,7 +1672,7 @@ export function ConnectionsView() {
                         {editingEmailApp === platform.id ? (
                           <div className="space-y-1.5 rounded bg-zinc-900/80 p-2 border border-zinc-700/60">
                             <div>
-                              <label className="text-[9px] text-zinc-400 font-medium">Email или Username:</label>
+                              <label className="text-[9px] text-zinc-400 font-medium">{ui("Email или Username:")}</label>
                               <input
                                 type="text"
                                 value={emailInput}
@@ -1710,22 +1688,21 @@ export function ConnectionsView() {
                                 onClick={() => setEditingEmailApp(null)}
                                 className="rounded border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-400"
                               >
-                                Отмена
-                              </button>
+                                {ui("Отмена")}</button>
                               <button
                                 type="button"
                                 onClick={() => void handleSaveAccountEmail(platform.id)}
                                 disabled={savingEmail}
                                 className="rounded bg-sky-500 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-950"
                               >
-                                {savingEmail ? "..." : "Сохранить"}
+                                {savingEmail ? "..." : ui("Сохранить")}
                               </button>
                             </div>
                           </div>
                         ) : (
                           <div className="flex items-center justify-between gap-1 text-[11px]">
                             <span className="truncate font-mono text-emerald-400 font-medium">
-                              {accountDetail ? `📧 ${accountDetail}` : "Email не указан"}
+                              {accountDetail ? `📧 ${accountDetail}` : ui("Email не указан")}
                             </span>
                             <button
                               type="button"
@@ -1736,8 +1713,7 @@ export function ConnectionsView() {
                               }}
                               className="text-[10px] text-sky-400 hover:underline"
                             >
-                              Изменить
-                            </button>
+                              {ui("Изменить")}</button>
                           </div>
                         )}
                       </div>
@@ -1749,7 +1725,7 @@ export function ConnectionsView() {
                       disabled={!composioConfigured || !composioValid || connectingApp === platform.id}
                       className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white disabled:opacity-40"
                     >
-                      <span>{connectingApp === platform.id ? "Connecting..." : isConnected ? "Reconnect" : "Connect"}</span>
+                      <span>{connectingApp === platform.id ? ui("Connecting...") : isConnected ? ui("Reconnect") : ui("Connect")}</span>
                       <ExternalLink className="h-3 w-3" />
                     </button>
                     {isConnected && (
@@ -1758,7 +1734,7 @@ export function ConnectionsView() {
                         onClick={() => void handleConfirmPlatform(platform.id, false)}
                         className="inline-flex w-full items-center justify-center gap-1 text-[10px] text-zinc-600 hover:text-rose-400 transition"
                       >
-                        <span>Отключить</span>
+                        <span>{ui("Отключить")}</span>
                       </button>
                     )}
                   </div>
@@ -1777,12 +1753,11 @@ export function ConnectionsView() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
                 <Code2 className="h-4 w-4 text-emerald-400" />
-                <span>Connect Jarvis OS to Cursor, VS Code & Claude Desktop (Stdio MCP)</span>
+                <span>{ui("Connect Jarvis OS to Cursor, VS Code & Claude Desktop (Stdio MCP)")}</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400">
-                  <CheckCircle2 className="h-3 w-3" /> Tools Live
-                </span>
+                  <CheckCircle2 className="h-3 w-3" /> {ui("Tools Live")}</span>
               </div>
             </div>
 
@@ -1835,12 +1810,12 @@ export function ConnectionsView() {
                     {copiedConfig ? (
                       <>
                         <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        <span className="text-emerald-400">Copied!</span>
+                        <span className="text-emerald-400">{ui("Copied!")}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="h-3.5 w-3.5" />
-                        <span>Copy Config</span>
+                        <span>{ui("Copy Config")}</span>
                       </>
                     )}
                   </button>
@@ -1863,9 +1838,9 @@ export function ConnectionsView() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
                   <Sparkles className="h-4 w-4 text-amber-400" />
-                  <span>Recommended MCP Presets ({catalog.length})</span>
+                  <span>{ui("Recommended MCP Presets (")}{catalog.length})</span>
                 </div>
-                <span className="text-xs text-zinc-500">Click any preset to prefill form</span>
+                <span className="text-xs text-zinc-500">{ui("Click any preset to prefill form")}</span>
               </div>
               <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 {catalog.map((cat) => {
@@ -1886,16 +1861,14 @@ export function ConnectionsView() {
                           <div className="flex items-center gap-1">
                             {cat.requires_api_key && (
                               <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-medium text-amber-300">
-                                Key
-                              </span>
+                                {ui("Key")}</span>
                             )}
                             <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[9px] font-mono text-zinc-400">
                               {cat.transport}
                             </span>
                             {isAlreadyConnected && (
                               <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-400">
-                                Active
-                              </span>
+                                {ui("Active")}</span>
                             )}
                           </div>
                         </div>
@@ -1903,7 +1876,7 @@ export function ConnectionsView() {
                       </div>
                       <div className="mt-2.5 flex items-center justify-between pt-2 border-t border-zinc-800/50 text-[10px] text-zinc-500">
                         <span>Perm: <span className="text-amber-400/90">{cat.default_perm}</span></span>
-                        <span className="text-amber-300 font-medium">Click to Fill</span>
+                        <span className="text-amber-300 font-medium">{ui("Click to Fill")}</span>
                       </div>
                     </div>
                   );
@@ -1916,11 +1889,11 @@ export function ConnectionsView() {
           <form onSubmit={handleAdd} className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-5">
             <div className="flex items-center gap-2 text-sm font-semibold">
               <Plug className="h-4 w-4 text-amber-400" />
-              <span>Add External MCP Server</span>
+              <span>{ui("Add External MCP Server")}</span>
             </div>
             <div className="grid gap-3 sm:grid-cols-4">
               <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">ID соединения</label>
+                <label className="block text-[11px] text-zinc-400 mb-1">{ui("ID соединения")}</label>
                 <input
                   value={connId}
                   onChange={(e) => setConnId(e.target.value.trim().toLowerCase())}
@@ -1930,17 +1903,17 @@ export function ConnectionsView() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">Display Name</label>
+                <label className="block text-[11px] text-zinc-400 mb-1">{ui("Display Name")}</label>
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Display name"
+                  placeholder={ui("Display name")}
                   required
                   className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100"
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">Протокол</label>
+                <label className="block text-[11px] text-zinc-400 mb-1">{ui("Протокол")}</label>
                 <select
                   value={transport}
                   onChange={(e) => setTransport(e.target.value as "http" | "stdio")}
@@ -1951,7 +1924,7 @@ export function ConnectionsView() {
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">Режим доступа</label>
+                <label className="block text-[11px] text-zinc-400 mb-1">{ui("Режим доступа")}</label>
                 <select
                   value={perm}
                   onChange={(e) => setPerm(e.target.value as "readonly" | "safe" | "full")}
@@ -1967,7 +1940,7 @@ export function ConnectionsView() {
             {transport === "http" ? (
               <div className="space-y-3">
                 <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">URL адрес MCP-сервера</label>
+                  <label className="block text-[11px] text-zinc-400 mb-1">{ui("URL адрес MCP-сервера")}</label>
                   <input
                     value={url}
                     onChange={(e) => setUrl(e.target.value)}
@@ -1978,7 +1951,7 @@ export function ConnectionsView() {
                 </div>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="sm:col-span-1">
-                    <label className="block text-[11px] text-zinc-400 mb-1">Header Type</label>
+                    <label className="block text-[11px] text-zinc-400 mb-1">{ui("Header Type")}</label>
                     <select
                       value={headerName}
                       onChange={(e) => setHeaderName(e.target.value)}
@@ -1989,12 +1962,12 @@ export function ConnectionsView() {
                     </select>
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] text-zinc-400 mb-1">API Key / Token (Fernet-encrypted)</label>
+                    <label className="block text-[11px] text-zinc-400 mb-1">{ui("API Key / Token (Fernet-encrypted)")}</label>
                     <input
                       type="password"
                       value={apiKey}
                       onChange={(e) => setApiKey(e.target.value)}
-                      placeholder="Enter API key or leave blank..."
+                      placeholder={ui("Enter API key or leave blank...")}
                       className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100"
                     />
                   </div>
@@ -2006,14 +1979,14 @@ export function ConnectionsView() {
                   <input
                     value={command}
                     onChange={(e) => setCommand(e.target.value)}
-                    placeholder="Command (e.g. npx)"
+                    placeholder={ui("Command (e.g. npx)")}
                     required
                     className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100"
                   />
                   <input
                     value={argsText}
                     onChange={(e) => setArgsText(e.target.value)}
-                    placeholder="Space-separated args"
+                    placeholder={ui("Space-separated args")}
                     className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100"
                   />
                 </div>
@@ -2025,8 +1998,7 @@ export function ConnectionsView() {
                 type="submit"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-400"
               >
-                <Plus className="h-3.5 w-3.5" /> Save Connection
-              </button>
+                <Plus className="h-3.5 w-3.5" /> {ui("Save Connection")}</button>
               <button
                 type="button"
                 onClick={() => void handleTestConnection()}
@@ -2034,7 +2006,7 @@ export function ConnectionsView() {
                 className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${isTesting ? "animate-spin" : ""}`} />
-                {isTesting ? "Testing..." : "Test Connection"}
+                {isTesting ? ui("Testing...") : ui("Test Connection")}
               </button>
               {connId === "agensi" && (
                 <button
@@ -2044,14 +2016,13 @@ export function ConnectionsView() {
                   className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/15 px-3.5 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/25 transition disabled:opacity-50"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
-                  <span>{agensiConnecting ? "Connecting..." : (agensiStatus?.authenticated ? "Re-auth Agensi" : "Sign in via Agensi OAuth")}</span>
+                  <span>{agensiConnecting ? ui("Connecting...") : (agensiStatus?.authenticated ? ui("Re-auth Agensi") : ui("Sign in via Agensi OAuth"))}</span>
                 </button>
               )}
               {testResult && (
                 testResult.success ? (
                   <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Verified ({testResult.count} tools discovered)
-                  </span>
+                    <CheckCircle2 className="h-3.5 w-3.5" /> {ui("Verified (")}{testResult.count} {ui("tools discovered)")}</span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-xs text-rose-400 max-w-md truncate" title={testResult.error}>
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> {testResult.error}
@@ -2065,35 +2036,31 @@ export function ConnectionsView() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Sparkles className="h-4 w-4 text-amber-400" />
-                    <span className="text-xs font-semibold text-amber-200">Авторизация Agensi (OAuth 2.0 PKCE)</span>
+                    <span className="text-xs font-semibold text-amber-200">{ui("Авторизация Agensi (OAuth 2.0 PKCE)")}</span>
                   </div>
                   {agensiStatus?.authenticated ? (
                     <div className="flex items-center gap-2">
                       <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 text-[11px] font-medium text-emerald-400 border border-emerald-500/30">
-                        <CheckCircle2 className="h-3 w-3" /> Авторизован (OAuth активен)
-                      </span>
+                        <CheckCircle2 className="h-3 w-3" /> {ui("Авторизован (OAuth активен)")}</span>
                       <button
                         type="button"
                         onClick={() => void handleResetAgensi()}
                         className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-400 hover:text-zinc-200"
                       >
-                        Сбросить
-                      </button>
+                        {ui("Сбросить")}</button>
                     </div>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium text-amber-300 border border-amber-500/30">
-                      <AlertTriangle className="h-3 w-3" /> Публичный каталог
-                    </span>
+                      <AlertTriangle className="h-3 w-3" /> {ui("Публичный каталог")}</span>
                   )}
                 </div>
 
                 <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  Agensi предоставляет бесплатный просмотр каталога (29 инструментов), но для выполнения навыков требует авторизацию в аккаунте Agensi.
-                </p>
+                  {ui("Agensi предоставляет бесплатный просмотр каталога (29 инструментов), но для выполнения навыков требует авторизацию в аккаунте Agensi.")}</p>
 
                 <div className="grid gap-2.5 sm:grid-cols-2 pt-1">
                   <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 space-y-2">
-                    <p className="text-[11px] font-medium text-zinc-200">Способ 1. Вход в Agensi</p>
+                    <p className="text-[11px] font-medium text-zinc-200">{ui("Способ 1. Вход в Agensi")}</p>
                     <button
                       type="button"
                       onClick={() => void handleConnectAgensi()}
@@ -2101,17 +2068,17 @@ export function ConnectionsView() {
                       className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/20 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/30 transition disabled:opacity-50"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
-                      <span>{agensiConnecting ? "Подготовка..." : "Войти в Agensi (OAuth)"}</span>
+                      <span>{agensiConnecting ? ui("Подготовка...") : ui("Войти в Agensi (OAuth)")}</span>
                     </button>
                   </div>
 
                   <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 space-y-2">
-                    <p className="text-[11px] font-medium text-zinc-200">Способ 2. Подтверждение ссылки / кода</p>
+                    <p className="text-[11px] font-medium text-zinc-200">{ui("Способ 2. Подтверждение ссылки / кода")}</p>
                     <div className="flex gap-1.5">
                       <input
                         value={agensiCodeInput}
                         onChange={(e) => setAgensiCodeInput(e.target.value)}
-                        placeholder="Вставьте URL с code=... или сам код"
+                        placeholder={ui("Вставьте URL с code=... или сам код")}
                         className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100 placeholder:text-zinc-600 font-mono"
                       />
                       <button
@@ -2120,7 +2087,7 @@ export function ConnectionsView() {
                         disabled={agensiExchanging || !agensiCodeInput.trim()}
                         className="shrink-0 rounded-md bg-amber-500 px-2.5 py-1 text-xs font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
                       >
-                        {agensiExchanging ? "Привязка..." : "Привязать"}
+                        {agensiExchanging ? ui("Привязка...") : ui("Привязать")}
                       </button>
                     </div>
                   </div>
@@ -2138,7 +2105,7 @@ export function ConnectionsView() {
           {/* Active Connections */}
           {connections.length > 0 && (
             <section className="space-y-2">
-              <h3 className="text-sm font-semibold text-zinc-300">Connected MCP Servers ({connections.length})</h3>
+              <h3 className="text-sm font-semibold text-zinc-300">{ui("Connected MCP Servers (")}{connections.length})</h3>
               <div className="grid gap-2 sm:grid-cols-2">
                 {connections.map((c) => (
                   <div
@@ -2169,16 +2136,16 @@ export function ConnectionsView() {
           <section className="space-y-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-zinc-300">
               <Wrench className="h-4 w-4 text-amber-400" />
-              <span>Active Hub Tools ({tools.length})</span>
+              <span>{ui("Active Hub Tools (")}{tools.length})</span>
             </div>
             <div className="overflow-hidden rounded-xl border border-zinc-800">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-zinc-800 bg-zinc-900/80 text-zinc-400">
                   <tr>
-                    <th className="px-3 py-2">Tool</th>
-                    <th className="px-3 py-2">Source</th>
-                    <th className="px-3 py-2">Requires</th>
-                    <th className="px-3 py-2">In {previewMode}</th>
+                    <th className="px-3 py-2">{ui("Tool")}</th>
+                    <th className="px-3 py-2">{ui("Source")}</th>
+                    <th className="px-3 py-2">{ui("Requires")}</th>
+                    <th className="px-3 py-2">{ui("In")} {previewMode}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800/70 bg-zinc-950/60">
@@ -2209,10 +2176,10 @@ export function ConnectionsView() {
           <section className="space-y-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-zinc-300">
               <Shield className="h-4 w-4 text-emerald-400" />
-              <span>Recent Audit Log ({audit.length})</span>
+              <span>{ui("Recent Audit Log (")}{audit.length})</span>
             </div>
             {audit.length === 0 ? (
-              <p className="text-xs text-zinc-500">No tool calls recorded yet.</p>
+              <p className="text-xs text-zinc-500">{ui("No tool calls recorded yet.")}</p>
             ) : (
               <div className="space-y-1 rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 font-mono text-[11px]">
                 {audit.map((a, idx) => (
@@ -2246,7 +2213,7 @@ export function ConnectionsView() {
                   </div>
                   <div>
                     <h3 className="text-base font-semibold text-zinc-100">
-                      Подключение {connectModalProvider.name}
+                      {ui("Подключение")} {connectModalProvider.name}
                     </h3>
                     <p className="text-xs text-zinc-400">Jarvis Integration Engine (Self-Hosted)</p>
                   </div>
@@ -2278,8 +2245,7 @@ export function ConnectionsView() {
                         onClick={() => setShowKeysConfig(true)}
                         className="text-[11px] font-medium text-amber-400 hover:underline"
                       >
-                        Изменить ключи
-                      </button>
+                        {ui("Изменить ключи")}</button>
                     </div>
                   ) : (
                     <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 space-y-3">
@@ -2287,7 +2253,7 @@ export function ConnectionsView() {
                         <div className="flex items-center gap-2">
                           <Key className="h-4 w-4 text-amber-400" />
                           <span className="text-xs font-semibold text-amber-200">
-                            Настройка OAuth ключей ({connectModalProvider.name})
+                            {ui("Настройка OAuth ключей (")}{connectModalProvider.name})
                           </span>
                         </div>
                         {providerConfig?.is_ready && (
@@ -2296,16 +2262,14 @@ export function ConnectionsView() {
                             onClick={() => setShowKeysConfig(false)}
                             className="text-[11px] text-zinc-400 hover:text-white"
                           >
-                            Скрыть
-                          </button>
+                            {ui("Скрыть")}</button>
                         )}
                       </div>
 
                       {/* Callback redirect URI with copy button */}
                       <div className="space-y-1">
                         <label className="block text-[10px] text-zinc-400">
-                          Разрешенный URI перенаправления (Redirect URI):
-                        </label>
+                          {ui("Разрешенный URI перенаправления (Redirect URI):")}</label>
                         <div className="flex items-center gap-1.5">
                           <code className="flex-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-300 truncate">
                             {callbackUrl}
@@ -2318,15 +2282,14 @@ export function ConnectionsView() {
                               setTimeout(() => setCopiedCallback(false), 2000);
                             }}
                             className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-zinc-700 shrink-0"
-                            title="Скопировать Redirect URI"
+                            title={ui("Скопировать Redirect URI")}
                           >
                             {copiedCallback ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                            <span>{copiedCallback ? "Скопировано!" : "Копировать"}</span>
+                            <span>{copiedCallback ? ui("Скопировано!") : ui("Копировать")}</span>
                           </button>
                         </div>
                         <p className="text-[10px] text-zinc-500">
-                          Добавьте этот адрес в Google Cloud Console в раздел «Разрешенные URI перенаправления».
-                        </p>
+                          {ui("Добавьте этот адрес в Google Cloud Console в раздел «Разрешенные URI перенаправления».")}</p>
                       </div>
 
                       {/* Client ID & Secret Inputs */}
@@ -2337,19 +2300,19 @@ export function ConnectionsView() {
                             type="text"
                             value={clientIdInput}
                             onChange={(e) => setClientIdInput(e.target.value)}
-                            placeholder="например: 761526501158-...apps.googleusercontent.com"
+                            placeholder={ui("например: 761526501158-...apps.googleusercontent.com")}
                             className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
                           />
                         </div>
                         <div>
                           <label className="block text-[10px] text-zinc-300 mb-0.5">
-                            Client Secret {providerConfig?.has_secret ? "(сохранен, введите для обновления)" : ""}:
+                            Client Secret {providerConfig?.has_secret ? ui("(сохранен, введите для обновления)") : ""}:
                           </label>
                           <input
                             type="password"
                             value={clientSecretInput}
                             onChange={(e) => setClientSecretInput(e.target.value)}
-                            placeholder={providerConfig?.has_secret ? "••••••••••••••••" : "Введите Client Secret"}
+                            placeholder={providerConfig?.has_secret ? "••••••••••••••••" : ui("Введите Client Secret")}
                             className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
                           />
                         </div>
@@ -2362,7 +2325,7 @@ export function ConnectionsView() {
                               type="text"
                               value={configIdInput}
                               onChange={(e) => setConfigIdInput(e.target.value)}
-                              placeholder="например: 1467422418894430 или вставьте URL входа целиком"
+                              placeholder={ui("например: 1467422418894430 или вставьте URL входа целиком")}
                               className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
                             />
                           </div>
@@ -2378,7 +2341,7 @@ export function ConnectionsView() {
                             className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/20 px-3 py-1 text-xs font-medium text-amber-300 hover:bg-amber-500/30 transition disabled:opacity-40"
                           >
                             <Key className="h-3 w-3" />
-                            <span>{savingKeys ? "Сохранение..." : "Сохранить ключи"}</span>
+                            <span>{savingKeys ? ui("Сохранение...") : ui("Сохранить ключи")}</span>
                           </button>
                         </div>
                       </div>
@@ -2389,7 +2352,7 @@ export function ConnectionsView() {
                 <div className="space-y-3">
                   <p className="text-xs text-zinc-300 leading-relaxed">
                     {connectModalProvider.id === "telegram"
-                      ? "Укажите токен Telegram-бота (его можно создать или скопировать у @BotFather в Telegram). Токен шифруется через Fernet AES и хранится локально на вашем сервере."
+                      ? ui("Укажите токен Telegram-бота (его можно создать или скопировать у @BotFather в Telegram). Токен шифруется через Fernet AES и хранится локально на вашем сервере.")
                       : `Укажите API-ключ или токен доступа для ${connectModalProvider.name}. Ключ шифруется и хранится локально в Jarvis OS.`}
                   </p>
 
@@ -2402,7 +2365,7 @@ export function ConnectionsView() {
 
                   <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 space-y-2">
                     <label className="block text-xs font-medium text-zinc-300">
-                      {connectModalProvider.id === "telegram" ? "Telegram Bot Token:" : "API Key / Токен доступа:"}
+                      {connectModalProvider.id === "telegram" ? ui("Telegram Bot Token:") : ui("API Key / Токен доступа:")}
                     </label>
                     <input
                       type="password"
@@ -2410,27 +2373,25 @@ export function ConnectionsView() {
                       onChange={(e) => setApiKeyInput(e.target.value)}
                       placeholder={
                         connectModalProvider.id === "telegram"
-                          ? (providerConfig?.has_existing_token ? "Оставьте пустым для использования сохраненного токена" : "например: 7123456789:AAH...")
-                          : "Введите API-ключ или Bearer токен..."
+                          ? (providerConfig?.has_existing_token ? ui("Оставьте пустым для использования сохраненного токена") : "например: 7123456789:AAH...")
+                          : ui("Введите API-ключ или Bearer токен...")
                       }
                       className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
                     />
                     {connectModalProvider.id === "bepaid" && (
                       <div className="space-y-2">
-                        <p className="text-xs text-amber-300">Только тестовые ссылки. В поле API Key укажите Secret Key магазина.</p>
+                        <p className="text-xs text-amber-300">{ui("Только тестовые ссылки. В поле API Key укажите Secret Key магазина.")}</p>
                         <label className="block text-xs text-zinc-300">
                           Shop ID bePaid
                           <input className="block w-full rounded bg-zinc-900 p-2" inputMode="numeric" value={bepaidShop}
                             onChange={(e) => setBepaidShop(e.target.value)} />
                         </label>
                         <label className="block text-xs text-zinc-300">
-                          Публичный RSA-ключ bePaid
-                          <textarea className="block w-full rounded bg-zinc-900 p-2 font-mono" rows={4}
+                          {ui("Публичный RSA-ключ bePaid")}<textarea className="block w-full rounded bg-zinc-900 p-2 font-mono" rows={4}
                             value={bepaidPublicKey} onChange={(e) => setBepaidPublicKey(e.target.value)} />
                         </label>
                         <label className="block text-xs text-zinc-300">
-                          Код услуги ЕРИП (для оплаты через ЕРИП)
-                          <input className="block w-full rounded bg-zinc-900 p-2" inputMode="numeric" value={bepaidErip}
+                          {ui("Код услуги ЕРИП (для оплаты через ЕРИП)")}<input className="block w-full rounded bg-zinc-900 p-2" inputMode="numeric" value={bepaidErip}
                             onChange={(e) => setBepaidErip(e.target.value)} />
                         </label>
                       </div>
@@ -2444,7 +2405,7 @@ export function ConnectionsView() {
                           type="text"
                           value={phoneNumberIdInput}
                           onChange={(e) => setPhoneNumberIdInput(e.target.value)}
-                          placeholder="например: 109876543210987"
+                          placeholder={ui("например: 109876543210987")}
                           className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
                         />
                       </div>
@@ -2461,18 +2422,16 @@ export function ConnectionsView() {
 
               <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 space-y-2">
                 <label className="block text-xs font-medium text-zinc-300">
-                  Название / Метка аккаунта (для удобства):
-                </label>
+                  {ui("Название / Метка аккаунта (для удобства):")}</label>
                 <input
                   type="text"
                   value={accountLabelInput}
                   onChange={(e) => setAccountLabelInput(e.target.value)}
-                  placeholder="например: Рабочий Gmail или Личный Slack"
+                  placeholder={ui("например: Рабочий Gmail или Личный Slack")}
                   className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
                 />
                 <p className="text-[10px] text-zinc-500">
-                  Вы можете подключить несколько аккаунтов одного провайдера (например, рабочий и личный).
-                </p>
+                  {ui("Вы можете подключить несколько аккаунтов одного провайдера (например, рабочий и личный).")}</p>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -2481,8 +2440,7 @@ export function ConnectionsView() {
                   onClick={() => setConnectModalProvider(null)}
                   className="rounded-lg border border-zinc-700 bg-zinc-850 px-3.5 py-1.5 text-xs text-zinc-300 hover:text-white transition"
                 >
-                  Отмена
-                </button>
+                  {ui("Отмена")}</button>
                 {isOAuth ? (
                   <button
                     type="button"
@@ -2491,7 +2449,7 @@ export function ConnectionsView() {
                     className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition disabled:opacity-50"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
-                    <span>{connectingProviderId === connectModalProvider.id ? "Открытие..." : "Перейти к авторизации OAuth"}</span>
+                    <span>{connectingProviderId === connectModalProvider.id ? ui("Открытие...") : ui("Перейти к авторизации OAuth")}</span>
                   </button>
                 ) : (
                   <button
@@ -2504,7 +2462,7 @@ export function ConnectionsView() {
                     className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition disabled:opacity-50"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>{connectingProviderId === connectModalProvider.id ? "Проверка..." : "Проверить и подключить"}</span>
+                    <span>{connectingProviderId === connectModalProvider.id ? ui("Проверка...") : ui("Проверить и подключить")}</span>
                   </button>
                 )}
               </div>
@@ -2520,7 +2478,7 @@ export function ConnectionsView() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
-                  <span>Вызов: {selectedExecution.action_id}</span>
+                  <span>{ui("Вызов:")} {selectedExecution.action_id}</span>
                   {getRiskBadge(selectedExecution.risk_level)}
                 </h3>
                 <p className="text-[11px] text-zinc-500 font-mono">ID: {selectedExecution.id}</p>
@@ -2537,15 +2495,15 @@ export function ConnectionsView() {
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2 text-zinc-300">
                 <div>
-                  <span className="text-zinc-500 text-[10px] block">Статус:</span>
+                  <span className="text-zinc-500 text-[10px] block">{ui("Статус:")}</span>
                   <span className="font-semibold uppercase">{selectedExecution.status}</span>
                 </div>
                 <div>
-                  <span className="text-zinc-500 text-[10px] block">Время выполнения:</span>
+                  <span className="text-zinc-500 text-[10px] block">{ui("Время выполнения:")}</span>
                   <span>{(selectedExecution.duration_ms ?? 0).toFixed(1)} мс</span>
                 </div>
                 <div>
-                  <span className="text-zinc-500 text-[10px] block">Сессия:</span>
+                  <span className="text-zinc-500 text-[10px] block">{ui("Сессия:")}</span>
                   <span className="font-mono text-[11px] truncate">{selectedExecution.session_id}</span>
                 </div>
                 <div>
@@ -2555,7 +2513,7 @@ export function ConnectionsView() {
               </div>
 
               <div>
-                <span className="text-zinc-500 text-[10px] block mb-1">Очищенные аргументы (Safe Summary):</span>
+                <span className="text-zinc-500 text-[10px] block mb-1">{ui("Очищенные аргументы (Safe Summary):")}</span>
                 <pre className="max-h-36 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-2 font-mono text-[10px] text-zinc-200">
                   {JSON.stringify(selectedExecution.arguments_summary, null, 2)}
                 </pre>
@@ -2563,14 +2521,14 @@ export function ConnectionsView() {
 
               {selectedExecution.error ? (
                 <div>
-                  <span className="text-rose-400 text-[10px] block mb-1">Ошибка / Причина отказа:</span>
+                  <span className="text-rose-400 text-[10px] block mb-1">{ui("Ошибка / Причина отказа:")}</span>
                   <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-[11px] text-rose-300">
                     {selectedExecution.error}
                   </div>
                 </div>
               ) : (
                 <div>
-                  <span className="text-zinc-500 text-[10px] block mb-1">Результат:</span>
+                  <span className="text-zinc-500 text-[10px] block mb-1">{ui("Результат:")}</span>
                   <pre className="max-h-36 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-2 font-mono text-[10px] text-zinc-200">
                     {JSON.stringify(selectedExecution.result_summary, null, 2)}
                   </pre>
@@ -2584,8 +2542,7 @@ export function ConnectionsView() {
                 onClick={() => setSelectedExecution(null)}
                 className="rounded-lg bg-zinc-800 px-4 py-1.5 text-xs text-zinc-200 hover:bg-zinc-700 transition"
               >
-                Закрыть
-              </button>
+                {ui("Закрыть")}</button>
             </div>
           </div>
         </div>

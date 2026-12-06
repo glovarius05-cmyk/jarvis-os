@@ -182,7 +182,7 @@ export function useChatSocket(handlers: ChatSocketHandlers = {}) {
   }, []);
 
   const sendMessage = useCallback(
-    (sessionId: string, content: string, provider = "", model = "", mode = "full") => {
+    (sessionId: string, content: string, provider = "", model = "", mode = "full", language?: "ru" | "en" | "pl") => {
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         setErrors((prev) => ({ ...prev, [sessionId]: "WebSocket is disconnected" }));
@@ -196,6 +196,7 @@ export function useChatSocket(handlers: ChatSocketHandlers = {}) {
           provider,
           model,
           mode,
+          language,
         })
       );
       return true;

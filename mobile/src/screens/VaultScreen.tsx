@@ -1,3 +1,5 @@
+import { translate } from "../utils/uiLanguage";
+import type { AppLanguage } from "../utils/appLanguage";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useState } from "react";
 import {
@@ -18,6 +20,7 @@ import { COLORS } from "../constants/theme";
 import type { BrainGraphNode, BrainItem, BrainSearchHit, ObsidianSyncConfig } from "../types/api";
 
 interface Props {
+  language: AppLanguage;
   client: JarvisApiClient;
   activeBrain: string;
   brains: BrainItem[];
@@ -33,6 +36,7 @@ interface Props {
 
 export function VaultScreen({
   client,
+  language,
   activeBrain,
   brains,
   onChangeBrain,
@@ -44,6 +48,7 @@ export function VaultScreen({
   onSyncNow,
   onClearSyncFolder,
 }: Props) {
+  const t = (label: string) => translate(language, label);
   const [nodes, setNodes] = useState<BrainGraphNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
@@ -68,7 +73,7 @@ export function VaultScreen({
       const res = await client.getBrainGraph(activeBrain);
       setNodes(res.nodes || []);
     } catch (e) {
-      Alert.alert("Ошибка Vault", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка Vault"), e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
@@ -94,7 +99,7 @@ export function VaultScreen({
       const res = await client.searchBrain(q, activeBrain, 30);
       setSearchHits(res.hits || []);
     } catch (e) {
-      Alert.alert("Ошибка поиска", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка поиска"), e instanceof Error ? e.message : String(e));
     } finally {
       setSearching(false);
     }
@@ -103,12 +108,12 @@ export function VaultScreen({
   const openNote = async (path: string) => {
     setSelectedPath(path);
     setEditing(false);
-    setNoteContent("Загрузка...");
+    setNoteContent(t("Загрузка..."));
     try {
       const res = await client.readBrainFile(path, activeBrain);
       setNoteContent(res.content);
     } catch (e) {
-      setNoteContent(`Не удалось прочитать заметку: ${e instanceof Error ? e.message : String(e)}`);
+      setNoteContent(`${t("Не удалось прочитать заметку:")} ${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
@@ -120,7 +125,7 @@ export function VaultScreen({
       setEditing(false);
       await loadGraph();
     } catch (e) {
-      Alert.alert("Ошибка сохранения", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка сохранения"), e instanceof Error ? e.message : String(e));
     } finally {
       setSavingNote(false);
     }
@@ -129,7 +134,7 @@ export function VaultScreen({
   const handleCreateNote = async () => {
     let p = newNotePath.trim();
     if (!p) {
-      Alert.alert("Путь пуст", "Укажите имя заметки, например notes/idea.md");
+      Alert.alert(t("Путь пуст"), t("Укажите имя заметки, например notes/idea.md"));
       return;
     }
     if (!p.includes(".")) p += ".md";
@@ -142,7 +147,7 @@ export function VaultScreen({
       await loadGraph();
       await openNote(p);
     } catch (e) {
-      Alert.alert("Ошибка создания", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка создания"), e instanceof Error ? e.message : String(e));
     } finally {
       setSavingNote(false);
     }
@@ -157,7 +162,7 @@ export function VaultScreen({
       setNewBrainModal(false);
       await onRefreshBrains();
     } catch (e) {
-      Alert.alert("Ошибка", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка"), e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -195,7 +200,7 @@ export function VaultScreen({
           ))}
           <Pressable onPress={() => setNewBrainModal(true)} style={styles.addChip}>
             <Ionicons name="add" size={16} color={COLORS.amber} />
-            <Text style={styles.addChipText}>Мозг</Text>
+            <Text style={styles.addChipText}>{t("Мозг")}</Text>
           </Pressable>
         </ScrollView>
 
@@ -210,7 +215,7 @@ export function VaultScreen({
               }}
               onSubmitEditing={handleSearch}
               returnKeyType="search"
-              placeholder="Поиск по Vault (гибридный)..."
+              placeholder={t("Поиск по Vault (гибридный)...")}
               placeholderTextColor={COLORS.textMuted}
               style={styles.searchInput}
             />
@@ -245,14 +250,14 @@ export function VaultScreen({
             <Ionicons name="folder-open-outline" size={15} color={COLORS.amber} />
             <View style={{ flex: 1 }}>
               <Text numberOfLines={1} style={styles.syncFolderTitle}>
-                {syncConfig?.folderUri ? `Obsidian: ${syncConfig.folderName}` : "Подключить папку Obsidian"}
+                {syncConfig?.folderUri ? `Obsidian: ${syncConfig.folderName}` : t("Подключить папку Obsidian")}
               </Text>
               <Text numberOfLines={1} style={styles.syncFolderSub}>
                 {syncConfig?.folderUri
                   ? syncConfig.lastSyncAt
-                    ? `${syncConfig.lastSummary || "Готово"} · ${new Date(syncConfig.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                    : "Готово к синхронизации"
-                  : "Выберите локальный Vault на телефоне для авто-синхронизации"}
+                    ? `${syncConfig.lastSummary || t("Готово")} · ${new Date(syncConfig.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                    : t("Готово к синхронизации")
+                  : t("Выберите локальный Vault на телефоне для авто-синхронизации")}
               </Text>
             </View>
           </Pressable>
@@ -264,7 +269,7 @@ export function VaultScreen({
                 style={[styles.autoPill, syncConfig.autoSync && styles.autoPillActive]}
               >
                 <Text style={[styles.autoPillText, syncConfig.autoSync && { color: COLORS.emerald }]}>
-                  {syncConfig.autoSync ? "Авто ВКЛ" : "Авто ВЫКЛ"}
+                  {syncConfig.autoSync ? t("Авто ВКЛ") : t("Авто ВЫКЛ")}
                 </Text>
               </Pressable>
 
@@ -285,9 +290,9 @@ export function VaultScreen({
 
               <Pressable
                 onPress={() =>
-                  Alert.alert("Отключить папку?", `Отвязать "${syncConfig.folderName}" от авто-синхронизации?`, [
-                    { text: "Отмена", style: "cancel" },
-                    { text: "Отвязать", style: "destructive", onPress: () => void onClearSyncFolder() },
+                  Alert.alert(t("Отключить папку?"), `${t("Отключить автосинхронизацию папки?")}\n${syncConfig.folderName}`, [
+                    { text: t("Отмена"), style: "cancel" },
+                    { text: t("Отвязать"), style: "destructive", onPress: () => void onClearSyncFolder() },
                   ])
                 }
                 style={{ padding: 4 }}
@@ -305,7 +310,7 @@ export function VaultScreen({
           data={searchHits}
           keyExtractor={(item, idx) => `${item.path}_${idx}`}
           contentContainerStyle={styles.listContent}
-          ListEmptyComponent={<Text style={styles.emptyText}>Ничего не найдено по запросу</Text>}
+          ListEmptyComponent={<Text style={styles.emptyText}>{t("Ничего не найдено по запросу")}</Text>}
           renderItem={({ item }) => (
             <Pressable onPress={() => openNote(item.path)} style={styles.noteCard}>
               <View style={styles.noteTop}>
@@ -333,7 +338,7 @@ export function VaultScreen({
           contentContainerStyle={styles.listContent}
           ListEmptyComponent={
             <Text style={styles.emptyText}>
-              {loading ? "Загрузка заметок..." : "Заметок пока нет. Нажмите + чтобы создать первую."}
+              {loading ? t("Загрузка заметок...") : t("Заметок пока нет. Нажмите + чтобы создать первую.")}
             </Text>
           }
           renderItem={({ item }) => {
@@ -379,13 +384,13 @@ export function VaultScreen({
                 {savingNote ? (
                   <ActivityIndicator size="small" color="#09090b" />
                 ) : (
-                  <Text style={styles.savePillText}>Сохранить</Text>
+                  <Text style={styles.savePillText}>{t("Сохранить")}</Text>
                 )}
               </Pressable>
             ) : (
               <Pressable onPress={() => setEditing(true)} style={styles.editPill}>
                 <Ionicons name="create-outline" size={16} color={COLORS.amber} />
-                <Text style={styles.editPillText}>Править</Text>
+                <Text style={styles.editPillText}>{t("Править")}</Text>
               </Pressable>
             )}
           </View>
@@ -412,11 +417,11 @@ export function VaultScreen({
       <Modal visible={newNoteModal} transparent animationType="fade" onRequestClose={() => setNewNoteModal(false)}>
         <View style={styles.overlay}>
           <View style={styles.dialog}>
-            <Text style={styles.dialogTitle}>Новая заметка в {activeBrain}</Text>
+            <Text style={styles.dialogTitle}>{t("Новая заметка в")} {activeBrain}</Text>
             <TextInput
               value={newNotePath}
               onChangeText={setNewNotePath}
-              placeholder="Путь, например notes/idea.md"
+              placeholder={t("Путь, например notes/idea.md")}
               placeholderTextColor={COLORS.textMuted}
               autoCapitalize="none"
               style={styles.dialogInput}
@@ -424,7 +429,7 @@ export function VaultScreen({
             <TextInput
               value={newNoteBody}
               onChangeText={setNewNoteBody}
-              placeholder="Текст заметки (Markdown)..."
+              placeholder={t("Текст заметки (Markdown)...")}
               placeholderTextColor={COLORS.textMuted}
               multiline
               textAlignVertical="top"
@@ -432,10 +437,10 @@ export function VaultScreen({
             />
             <View style={styles.dialogActions}>
               <Pressable onPress={() => setNewNoteModal(false)} style={styles.dialogCancel}>
-                <Text style={styles.dialogCancelText}>Отмена</Text>
+                <Text style={styles.dialogCancelText}>{t("Отмена")}</Text>
               </Pressable>
               <Pressable onPress={handleCreateNote} disabled={savingNote} style={styles.dialogConfirm}>
-                <Text style={styles.dialogConfirmText}>Создать</Text>
+                <Text style={styles.dialogConfirmText}>{t("Создать")}</Text>
               </Pressable>
             </View>
           </View>
@@ -446,20 +451,20 @@ export function VaultScreen({
       <Modal visible={newBrainModal} transparent animationType="fade" onRequestClose={() => setNewBrainModal(false)}>
         <View style={styles.overlay}>
           <View style={styles.dialog}>
-            <Text style={styles.dialogTitle}>Создать новый Brain Vault</Text>
+            <Text style={styles.dialogTitle}>{t("Создать новый Brain Vault")}</Text>
             <TextInput
               value={newBrainName}
               onChangeText={setNewBrainName}
-              placeholder="Например: Work Brain"
+              placeholder={t("Например: Work Brain")}
               placeholderTextColor={COLORS.textMuted}
               style={styles.dialogInput}
             />
             <View style={styles.dialogActions}>
               <Pressable onPress={() => setNewBrainModal(false)} style={styles.dialogCancel}>
-                <Text style={styles.dialogCancelText}>Отмена</Text>
+                <Text style={styles.dialogCancelText}>{t("Отмена")}</Text>
               </Pressable>
               <Pressable onPress={handleCreateBrain} style={styles.dialogConfirm}>
-                <Text style={styles.dialogConfirmText}>Создать</Text>
+                <Text style={styles.dialogConfirmText}>{t("Создать")}</Text>
               </Pressable>
             </View>
           </View>

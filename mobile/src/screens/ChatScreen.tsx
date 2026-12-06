@@ -1,3 +1,4 @@
+import { translate } from "../utils/uiLanguage";
 import { Ionicons } from "@expo/vector-icons";
 import {
   RecordingPresets,
@@ -26,6 +27,7 @@ import {
   View,
 } from "react-native";
 import type { JarvisApiClient } from "../api/client";
+import type { AppLanguage } from "../utils/appLanguage";
 import { COLORS } from "../constants/theme";
 import { useChatSocket } from "../hooks/useChatSocket";
 import { useVoicePlayer } from "../hooks/useVoicePlayer";
@@ -55,6 +57,7 @@ interface Props {
   defaultProvider: string;
   defaultModel: string;
   selectedVoice: string;
+  dictationLanguage: AppLanguage;
   onChangeBrain: (name: string) => Promise<void>;
   onOpenServerSettings: () => void;
   onActiveSessionChange: (sid: string) => void;
@@ -68,10 +71,12 @@ export function ChatScreen({
   defaultProvider,
   defaultModel,
   selectedVoice,
+  dictationLanguage,
   onChangeBrain,
   onOpenServerSettings,
   onActiveSessionChange,
 }: Props) {
+  const t = (label: string) => translate(dictationLanguage, label);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [sessionId, setSessionId] = useState<string>("");
   const [messages, setMessages] = useState<MessageItem[]>([]);
@@ -111,7 +116,7 @@ export function ChatScreen({
     autoSpeakRef.current = autoSpeak;
   }, [sessionId, autoSpeak]);
 
-  const { speakingId, speakText, stop: stopTts } = useVoicePlayer(client);
+  const { speakingId, speakText, stop: stopTts } = useVoicePlayer(client, dictationLanguage);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
   const selectableProviders = filterProvidersForPicker(providers);
@@ -152,9 +157,9 @@ export function ChatScreen({
         setMessages([]);
       }
     } catch (e) {
-      Alert.alert("Ошибка сессий", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка сессий"), e instanceof Error ? e.message : String(e));
     }
-  }, [activeBrain, client, loadSessionMessages, onActiveSessionChange]);
+  }, [activeBrain, client, loadSessionMessages, onActiveSessionChange, dictationLanguage]);
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -189,7 +194,7 @@ export function ChatScreen({
           brain: ev.brain || activeBrain,
           tool_name: ev.tool_name || "tool",
           args: ev.args || {},
-          reason: ev.reason || "Требуется подтверждение действия",
+          reason: ev.reason || t("Требуется подтверждение действия"),
           channel: ev.channel || "web",
           status: ev.status || "pending",
           created_at: ev.created_at || Date.now() / 1000,
@@ -202,7 +207,7 @@ export function ChatScreen({
       } else if (ev.type === "error") {
         setIsStreaming(false);
         setStreamingText("");
-        Alert.alert("Ошибка модели", ev.content || "Неизвестная ошибка");
+        Alert.alert(t("Ошибка модели"), ev.content || t("Неизвестная ошибка"));
       } else if (ev.type === "final") {
         setIsStreaming(false);
         setPendingApprovals([]);
@@ -216,7 +221,7 @@ export function ChatScreen({
         }
       }
     },
-    [activeBrain, loadSessionMessages, selectedVoice, speakText]
+    [activeBrain, loadSessionMessages, selectedVoice, speakText, dictationLanguage]
   );
 
   const handleResolveApproval = async (approvalId: string, decision: "approve" | "deny") => {
@@ -225,7 +230,7 @@ export function ChatScreen({
       await client.resolveApproval(approvalId, decision);
       setPendingApprovals((prev) => prev.filter((x) => x.approval_id !== approvalId));
     } catch (e) {
-      Alert.alert("Ошибка подтверждения", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка подтверждения"), e instanceof Error ? e.message : String(e));
     } finally {
       setResolvingApprovalId(null);
     }
@@ -235,7 +240,7 @@ export function ChatScreen({
 
   const handleNewChat = async () => {
     try {
-      const created = await client.createSession({ brain: activeBrain, title: "Новый чат" });
+      const created = await client.createSession({ brain: activeBrain, title: t("Новый чат") });
       setSessions((prev) => [created, ...prev]);
       setSessionId(created.id);
       onActiveSessionChange(created.id);
@@ -246,7 +251,7 @@ export function ChatScreen({
       setPendingApprovals([]);
       setSessionsModal(false);
     } catch (e) {
-      Alert.alert("Ошибка", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка"), e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -274,16 +279,16 @@ export function ChatScreen({
       });
       setAttachments((prev) => [...prev, uploaded]);
     } catch (e) {
-      Alert.alert("Ошибка загрузки файла", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка загрузки файла"), e instanceof Error ? e.message : String(e));
     } finally {
       setUploading(false);
     }
   };
 
   const handlePickAttachment = () => {
-    Alert.alert("Прикрепить файл", "Выберите источник", [
+    Alert.alert(t("Прикрепить файл"), t("Выберите источник"), [
       {
-        text: "Фото из галереи",
+        text: t("Фото из галереи"),
         onPress: async () => {
           const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
           if (!perm.granted) return;
@@ -295,7 +300,7 @@ export function ChatScreen({
         },
       },
       {
-        text: "Снять на камеру",
+        text: t("Снять на камеру"),
         onPress: async () => {
           const perm = await ImagePicker.requestCameraPermissionsAsync();
           if (!perm.granted) return;
@@ -307,7 +312,7 @@ export function ChatScreen({
         },
       },
       {
-        text: "Документ",
+        text: t("Документ"),
         onPress: async () => {
           const res = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
           if (!res.canceled && res.assets[0]) {
@@ -316,7 +321,7 @@ export function ChatScreen({
           }
         },
       },
-      { text: "Отмена", style: "cancel" },
+      { text: t("Отмена"), style: "cancel" },
     ]);
   };
 
@@ -378,17 +383,20 @@ export function ChatScreen({
       });
     } catch (e) {
       setIsStreaming(false);
-      Alert.alert("Ошибка отправки", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка отправки"), e instanceof Error ? e.message : String(e));
     }
   };
+
+  const recordingLanguage = useRef<AppLanguage>(dictationLanguage);
 
   const toggleDictation = async () => {
     if (transcribing) return;
     if (!recording) {
+      recordingLanguage.current = dictationLanguage;
       try {
         const perm = await requestRecordingPermissionsAsync();
         if (!perm.granted) {
-          Alert.alert("Микрофон", "Разрешите доступ к микрофону для голосового ввода.");
+          Alert.alert(t("Микрофон"), t("Разрешите доступ к микрофону для голосового ввода."));
           return;
         }
         await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
@@ -398,7 +406,7 @@ export function ChatScreen({
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       } catch (e) {
         setRecording(false);
-        Alert.alert("Ошибка микрофона", e instanceof Error ? e.message : String(e));
+        Alert.alert(t("Ошибка микрофона"), e instanceof Error ? e.message : String(e));
       }
       return;
     }
@@ -409,17 +417,17 @@ export function ChatScreen({
       await recorder.stop();
       const uri = recorder.uri;
       if (!uri) {
-        Alert.alert("Голосовой ввод", "Не удалось сохранить аудиозапись с микрофона.");
+        Alert.alert(t("Голосовой ввод"), t("Не удалось сохранить аудиозапись с микрофона."));
         return;
       }
-      const text = await client.transcribeAudioFile(uri, "dictation.m4a", "audio/mp4");
+      const text = await client.transcribeAudioFile(uri, "dictation.m4a", "audio/mp4", recordingLanguage.current);
       if (text.trim()) {
         setInputText((prev) => (prev ? `${prev} ${text.trim()}` : text.trim()));
       } else {
-        Alert.alert("Голосовой ввод", "Речь не распознана. Проверьте микрофон или ключ STT/Gemini на сервере.");
+        Alert.alert(t("Голосовой ввод"), t("Речь не распознана. Проверьте микрофон или ключ STT/Gemini на сервере."));
       }
     } catch (e) {
-      Alert.alert("Ошибка диктовки", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Ошибка диктовки"), e instanceof Error ? e.message : String(e));
     } finally {
       setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
       setTranscribing(false);
@@ -459,41 +467,41 @@ export function ChatScreen({
   }> = [
     {
       id: "full",
-      label: "Full (MCP)",
-      short: "FULL",
-      desc: "Полный доступ к инструментам (опасные действия просят подтверждение)",
+      label: t("Full (MCP)"),
+      short: t("FULL"),
+      desc: t("Полный доступ к инструментам (опасные действия просят подтверждение)"),
       color: COLORS.amber,
       icon: "flash-outline",
     },
     {
       id: "auto",
-      label: "Auto (Safe)",
-      short: "AUTO",
-      desc: "Безопасный рабочий режим: почта, заметки и задачи без full-команд",
+      label: t("Auto (Safe)"),
+      short: t("AUTO"),
+      desc: t("Безопасный рабочий режим: почта, заметки и задачи без full-команд"),
       color: COLORS.sky,
       icon: "shield-checkmark-outline",
     },
     {
       id: "suggest",
-      label: "Suggest",
-      short: "SUGGEST",
-      desc: "Только чтение и советы без изменений и отправки данных",
+      label: t("Suggest"),
+      short: t("SUGGEST"),
+      desc: t("Только чтение и советы без изменений и отправки данных"),
       color: COLORS.textSecondary,
       icon: "eye-outline",
     },
     {
       id: "consensus",
-      label: "Consensus (Multi-AI)",
-      short: "CONSENSUS",
-      desc: "Несколько моделей отвечают параллельно и собирают единый консенсус",
+      label: t("Consensus (Multi-AI)"),
+      short: t("CONSENSUS"),
+      desc: t("Несколько моделей отвечают параллельно и собирают единый консенсус"),
       color: COLORS.emerald,
       icon: "people-outline",
     },
     {
       id: "debate",
-      label: "Debate (Multi-AI)",
-      short: "DEBATE",
-      desc: "Модели проверяют и оспаривают аргументы друг друга до вывода",
+      label: t("Debate (Multi-AI)"),
+      short: t("DEBATE"),
+      desc: t("Модели проверяют и оспаривают аргументы друг друга до вывода"),
       color: "#c084fc",
       icon: "git-compare-outline",
     },
@@ -544,7 +552,7 @@ export function ChatScreen({
         </Pressable>
 
         <Text numberOfLines={1} style={styles.sessionTitle}>
-          {activeSessionObj?.title || "Чат"}
+          {activeSessionObj?.title || t("Чат")}
         </Text>
 
         <Pressable onPress={onOpenServerSettings} style={styles.headerIcon}>
@@ -556,7 +564,7 @@ export function ChatScreen({
       <View style={styles.controlsWrap}>
         <Pressable onPress={handleNewChat} style={styles.newChatHeroBtn}>
           <Ionicons name="add-circle" size={20} color="#09090b" />
-          <Text style={styles.newChatHeroText}>Новый чат</Text>
+          <Text style={styles.newChatHeroText}>{t("Новый чат")}</Text>
         </Pressable>
 
         <View style={styles.uniformRow}>
@@ -566,7 +574,7 @@ export function ChatScreen({
           >
             <Ionicons name={currentModeMeta.icon} size={14} color={currentModeMeta.color} />
             <Text numberOfLines={1} style={[styles.uniformBtnText, { color: currentModeMeta.color }]}>
-              {currentModeMeta.short}
+              {t(currentModeMeta.short)}
             </Text>
             <Ionicons name="chevron-down" size={12} color={COLORS.textMuted} />
           </Pressable>
@@ -583,14 +591,12 @@ export function ChatScreen({
               size={14}
               color={autoSpeak ? COLORS.amber : COLORS.textSecondary}
             />
-            <Text style={[styles.uniformBtnText, autoSpeak && { color: COLORS.amber }]}>
-              Звук
-            </Text>
+            <Text style={[styles.uniformBtnText, autoSpeak && { color: COLORS.amber }]}>{t("Звук")}</Text>
           </Pressable>
 
           <Pressable onPress={() => setSessionsModal(true)} style={styles.uniformBtn}>
             <Ionicons name="chatbubbles-outline" size={14} color={COLORS.textSecondary} />
-            <Text style={styles.uniformBtnText}>Чаты</Text>
+            <Text style={styles.uniformBtnText}>{t("Чаты")}</Text>
           </Pressable>
         </View>
 
@@ -614,10 +620,8 @@ export function ChatScreen({
         ListEmptyComponent={
           <View style={styles.emptyBox}>
             <Ionicons name="sparkles" size={32} color={COLORS.amber} />
-            <Text style={styles.emptyTitle}>Jarvis OS готов к работе</Text>
-            <Text style={styles.emptySub}>
-              Спросите что угодно, продиктуйте голосом или прикрепите фото/файл.
-            </Text>
+            <Text style={styles.emptyTitle}>{t("Jarvis OS готов к работе")}</Text>
+            <Text style={styles.emptySub}>{t("Спросите что угодно, продиктуйте голосом или прикрепите фото/файл.")}</Text>
           </View>
         }
         renderItem={({ item }) => {
@@ -642,7 +646,7 @@ export function ChatScreen({
                       color={speakingId === msgId ? COLORS.amber : COLORS.textMuted}
                     />
                     <Text style={styles.msgActionText}>
-                      {speakingId === msgId ? "Стоп" : "Озвучить"}
+                      {speakingId === msgId ? t("Стоп") : t("Озвучить")}
                     </Text>
                   </Pressable>
                 </View>
@@ -655,7 +659,7 @@ export function ChatScreen({
       {isStreaming && !streamingText && pendingApprovals.length === 0 && (
         <View style={styles.thinkingBar}>
           <ActivityIndicator size="small" color={COLORS.amber} />
-          <Text style={styles.thinkingText}>Jarvis думает...</Text>
+          <Text style={styles.thinkingText}>{t("Jarvis думает...")}</Text>
         </View>
       )}
 
@@ -667,7 +671,7 @@ export function ChatScreen({
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Ionicons name="shield-checkmark-outline" size={16} color={COLORS.amber} />
               <Text style={styles.approvalTitle} numberOfLines={1}>
-                Подтверждение: {apr.tool_name}
+                {t("Подтверждение:")} {apr.tool_name}
               </Text>
             </View>
             <Text style={styles.approvalReason} numberOfLines={3}>
@@ -679,14 +683,14 @@ export function ChatScreen({
                 onPress={() => handleResolveApproval(apr.approval_id, "approve")}
                 style={[styles.approvalBtn, styles.approvalBtnAllow]}
               >
-                <Text style={styles.approvalBtnAllowText}>{busy ? "..." : "Разрешить"}</Text>
+                <Text style={styles.approvalBtnAllowText}>{busy ? "..." : t("Разрешить")}</Text>
               </Pressable>
               <Pressable
                 disabled={busy}
                 onPress={() => handleResolveApproval(apr.approval_id, "deny")}
                 style={[styles.approvalBtn, styles.approvalBtnDeny]}
               >
-                <Text style={styles.approvalBtnDenyText}>Отклонить</Text>
+                <Text style={styles.approvalBtnDenyText}>{t("Отклонить")}</Text>
               </Pressable>
             </View>
           </View>
@@ -719,7 +723,7 @@ export function ChatScreen({
             ) : (
               <Ionicons name="attach" size={18} color={COLORS.textSecondary} />
             )}
-            <Text style={styles.composerToolText}>Файл</Text>
+            <Text style={styles.composerToolText}>{t("Файл")}</Text>
           </Pressable>
 
           <Pressable
@@ -737,7 +741,7 @@ export function ChatScreen({
               />
             )}
             <Text style={[styles.composerToolText, recording && { color: COLORS.rose }]}>
-              {recording ? "Стоп" : "Голос"}
+              {recording ? t("Стоп") : t("Голос")}
             </Text>
           </Pressable>
 
@@ -749,14 +753,14 @@ export function ChatScreen({
             ]}
           >
             <Ionicons name={isStreaming ? "stop" : "send"} size={16} color="#09090b" />
-            <Text style={styles.composerSendText}>{isStreaming ? "Стоп" : "Отправить"}</Text>
+            <Text style={styles.composerSendText}>{isStreaming ? t("Стоп") : t("Отправить")}</Text>
           </Pressable>
         </View>
 
         <TextInput
           value={inputText}
           onChangeText={setInputText}
-          placeholder="Сообщение для Jarvis..."
+          placeholder={t("Сообщение для Jarvis...")}
           placeholderTextColor={COLORS.textMuted}
           multiline
           maxLength={12000}
@@ -769,7 +773,7 @@ export function ChatScreen({
         <View style={styles.modalOverlay}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHead}>
-              <Text style={styles.modalTitle}>Выбор модели ИИ</Text>
+              <Text style={styles.modalTitle}>{t("Выбор модели ИИ")}</Text>
               <Pressable onPress={() => setModelModal(false)}>
                 <Ionicons name="close" size={22} color={COLORS.text} />
               </Pressable>
@@ -782,7 +786,7 @@ export function ChatScreen({
                     <View style={styles.provHead}>
                       <Text style={styles.provLabel}>{shortProviderLabel(p.id)}</Text>
                       <Text style={[styles.provStatus, p.ready ? { color: COLORS.emerald } : { color: COLORS.textMuted }]}>
-                        {p.ready ? "● Готов" : "○ Не настроен"}
+                        {p.ready ? t("● Готов") : t("○ Не настроен")}
                       </Text>
                     </View>
                     {models.map((m) => {
@@ -809,12 +813,12 @@ export function ChatScreen({
               })}
 
               <View style={styles.customBox}>
-                <Text style={styles.provLabel}>Своя модель ({shortProviderLabel(provider)})</Text>
+                <Text style={styles.provLabel}>{t("Своя модель")} ({shortProviderLabel(provider)})</Text>
                 <View style={{ flexDirection: "row", gap: 8 }}>
                   <TextInput
                     value={customModelInput}
                     onChangeText={setCustomModelInput}
-                    placeholder="Введите ID модели..."
+                    placeholder={t("Введите ID модели...")}
                     placeholderTextColor={COLORS.textMuted}
                     autoCapitalize="none"
                     style={styles.customInput}
@@ -836,11 +840,11 @@ export function ChatScreen({
               <Pressable
                 onPress={async () => {
                   await client.patchSettings({ model: { main_provider: provider, main_model: model } });
-                  Alert.alert("Сохранено", `${shortProviderLabel(provider)}: ${model} установлена по умолчанию`);
+                  Alert.alert(t("Сохранено"), `${t("Модель по умолчанию")}: ${shortProviderLabel(provider)} / ${model}`);
                 }}
                 style={styles.setDefaultBtn}
               >
-                <Text style={styles.setDefaultText}>Сделать текущей моделью по умолчанию</Text>
+                <Text style={styles.setDefaultText}>{t("Сделать текущей моделью по умолчанию")}</Text>
               </Pressable>
             </ScrollView>
           </View>
@@ -852,7 +856,7 @@ export function ChatScreen({
         <View style={styles.modalOverlay}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHead}>
-              <Text style={styles.modalTitle}>Чаты ({activeBrain})</Text>
+              <Text style={styles.modalTitle}>{t("Чаты")} ({activeBrain})</Text>
               <View style={{ flexDirection: "row", gap: 14, alignItems: "center" }}>
                 <Pressable onPress={handleNewChat}>
                   <Ionicons name="add-circle" size={24} color={COLORS.amber} />
@@ -865,7 +869,7 @@ export function ChatScreen({
             <TextInput
               value={sessionSearch}
               onChangeText={setSessionSearch}
-              placeholder="Фильтр по названию чата..."
+              placeholder={t("Фильтр по названию чата...")}
               placeholderTextColor={COLORS.textMuted}
               style={styles.sessSearchInput}
             />
@@ -881,7 +885,7 @@ export function ChatScreen({
                           {s.title}
                         </Text>
                         <Text style={styles.sessMeta}>
-                          {s.message_count} сообщ. · {formatRelativeTime(s.updated_at)}
+                          {s.message_count} {t("сообщ.")} · {formatRelativeTime(s.updated_at, dictationLanguage)}
                         </Text>
                       </Pressable>
                       <Pressable
@@ -905,7 +909,7 @@ export function ChatScreen({
       <Modal visible={modeModal} transparent animationType="fade" onRequestClose={() => setModeModal(false)}>
         <View style={styles.centerOverlay}>
           <View style={styles.centerDialog}>
-            <Text style={styles.modalTitle}>Режим работы моделей</Text>
+            <Text style={styles.modalTitle}>{t("Режим работы моделей")}</Text>
             {RUN_MODE_OPTIONS.map((m) => {
               const selected = m.id === runMode;
               return (
@@ -922,7 +926,7 @@ export function ChatScreen({
                 >
                   <Ionicons name={m.icon} size={18} color={m.color} style={{ marginTop: 2 }} />
                   <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={[styles.modeOptionTitle, selected && { color: m.color }]}>{m.label}</Text>
+                    <Text style={[styles.modeOptionTitle, selected && { color: m.color }]}>{t(m.label)}</Text>
                     <Text style={styles.modeOptionDesc}>{m.desc}</Text>
                   </View>
                   {selected && <Ionicons name="checkmark" size={18} color={m.color} />}
@@ -930,7 +934,7 @@ export function ChatScreen({
               );
             })}
             <Pressable onPress={() => setModeModal(false)} style={{ alignItems: "center", paddingTop: 6 }}>
-              <Text style={{ color: COLORS.textSecondary }}>Закрыть</Text>
+              <Text style={{ color: COLORS.textSecondary }}>{t("Закрыть")}</Text>
             </Pressable>
           </View>
         </View>
@@ -940,7 +944,7 @@ export function ChatScreen({
       <Modal visible={brainModal} transparent animationType="fade" onRequestClose={() => setBrainModal(false)}>
         <View style={styles.centerOverlay}>
           <View style={styles.centerDialog}>
-            <Text style={styles.modalTitle}>Выбрать Brain Vault</Text>
+            <Text style={styles.modalTitle}>{t("Выбрать Brain Vault")}</Text>
             {brains.map((b) => (
               <Pressable
                 key={b.name}
@@ -951,13 +955,13 @@ export function ChatScreen({
                 style={[styles.modelItem, b.name === activeBrain && styles.modelItemActive]}
               >
                 <Text style={styles.modelItemText}>
-                  {b.name} ({b.note_count} заметок)
+                  {b.name} ({b.note_count} {t("заметок")})
                 </Text>
                 {b.name === activeBrain && <Ionicons name="checkmark" size={18} color={COLORS.amber} />}
               </Pressable>
             ))}
             <Pressable onPress={() => setBrainModal(false)} style={{ alignItems: "center", paddingTop: 6 }}>
-              <Text style={{ color: COLORS.textSecondary }}>Закрыть</Text>
+              <Text style={{ color: COLORS.textSecondary }}>{t("Закрыть")}</Text>
             </Pressable>
           </View>
         </View>
@@ -1137,7 +1141,7 @@ const styles = StyleSheet.create({
     padding: 10,
     gap: 8,
   },
-  composerTopActions: { flexDirection: "row", gap: 8 },
+  composerTopActions: { flexDirection: "row", gap: 5 },
   composerToolBtn: {
     flex: 1,
     height: 36,

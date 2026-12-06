@@ -1,3 +1,4 @@
+import { localizeUiLabel, UiLocale, useUiLabels } from "./i18n/ui";
 import { useCallback, useEffect, useState } from "react";
 import {
   Brain,
@@ -13,6 +14,7 @@ import {
   Puzzle,
   Radio,
   Search,
+  Settings,
   Sparkles,
   Sun,
   Terminal,
@@ -34,12 +36,24 @@ import { StudioView } from "./components/StudioView";
 import { TasksView } from "./components/TasksView";
 import { TerminalView } from "./components/TerminalView";
 import { useChatSocket } from "./hooks/useChatSocket";
-import { translate, type UiLang } from "./i18n";
+import { isUiLang, translate, UI_LANG_STORAGE_KEY, UI_LANGUAGES, type UiLang } from "./i18n";
 
-type PageId = "chat" | "brains" | "studio" | "models" | "connections" | "tasks" | "learn" | "channels" | "terminal";
+type PageId = "chat" | "brains" | "studio" | "models" | "connections" | "tasks" | "learn" | "channels" | "terminal" | "settings";
 
 export function App() {
-  const [lang, setLang] = useState<UiLang>("ru");
+  const [lang, setLang] = useState<UiLang>(() => {
+    try {
+      const saved = localStorage.getItem(UI_LANG_STORAGE_KEY);
+      if (isUiLang(saved)) return saved;
+    } catch {}
+    return "ru";
+  });
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    try {
+      localStorage.setItem(UI_LANG_STORAGE_KEY, lang);
+    } catch {}
+  }, [lang]);
   const [page, setPage] = useState<PageId>("chat");
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [brains, setBrains] = useState<BrainItem[]>([]);
@@ -81,6 +95,7 @@ export function App() {
   };
 
   const t = (key: string) => translate(lang, key);
+  const ui = localizeUiLabel(lang);
 
   const refreshAll = useCallback(async () => {
     try {
@@ -129,11 +144,13 @@ export function App() {
     { id: "learn", label: t("nav.learn"), icon: Sparkles },
     { id: "channels", label: t("nav.channels"), icon: Radio },
     { id: "terminal", label: t("nav.terminal"), icon: Terminal },
+    { id: "settings", label: t("nav.settings"), icon: Settings },
   ];
 
   const activeBrain = status?.active_brain ?? "Brain Default";
 
   return (
+    <UiLocale.Provider value={lang}>
     <div className="flex h-[100dvh] flex-col md:flex-row overflow-hidden bg-j-background text-j-text">
       {/* Mobile top bar */}
       <header className="flex items-center justify-between border-b border-j-border bg-j-surface/90 px-3 py-2.5 backdrop-blur-md md:hidden">
@@ -141,7 +158,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
-            aria-label="Открыть меню"
+            aria-label={ui("Открыть меню")}
             className="rounded-lg border border-j-border bg-j-background/70 p-1.5 text-j-secondary hover:bg-j-elevated"
           >
             <Menu className="h-5 w-5" />
@@ -154,7 +171,7 @@ export function App() {
         <button
           type="button"
           onClick={() => setCmdOpen(true)}
-          aria-label="Быстрый поиск"
+          aria-label={ui("Быстрый поиск")}
           className="rounded-lg border border-zinc-800 bg-zinc-950/70 p-1.5 text-zinc-400 hover:text-amber-300"
         >
           <Search className="h-4 w-4" />
@@ -199,7 +216,7 @@ export function App() {
             <button
               type="button"
               onClick={toggleSidebar}
-              title="Свернуть боковое меню"
+              title={ui("Свернуть боковое меню")}
               className="hidden md:inline-flex rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-800/80 hover:text-zinc-200 transition"
             >
               <PanelLeftClose className="h-4 w-4" />
@@ -212,7 +229,7 @@ export function App() {
             <button
               type="button"
               onClick={toggleSidebar}
-              title="Развернуть боковое меню"
+              title={ui("Развернуть боковое меню")}
               className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100 transition"
             >
               <PanelLeftOpen className="h-4 w-4" />
@@ -220,7 +237,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
-              title="Быстрый поиск (Cmd+K)"
+              title={ui("Быстрый поиск (Cmd+K)")}
               className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-amber-500/40 hover:text-amber-300 transition"
             >
               <Search className="h-4 w-4" />
@@ -234,7 +251,7 @@ export function App() {
           >
             <span className="flex items-center gap-2">
               <Search className="h-3.5 w-3.5 text-zinc-500" />
-              <span>Быстрый поиск...</span>
+              <span>{ui("Быстрый поиск...")}</span>
             </span>
             <kbd className="rounded border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
               ⌘K
@@ -290,12 +307,7 @@ export function App() {
           </span>
           <div className="flex items-center gap-1.5">
             <ThemeCycleButton />
-            <button
-              onClick={() => setLang(lang === "ru" ? "en" : lang === "en" ? "pl" : "ru")}
-              className="rounded border border-j-border px-2 py-0.5 text-[11px] font-medium text-j-secondary hover:text-j-text cursor-pointer"
-            >
-              {lang.toUpperCase()}
-            </button>
+
           </div>
         </div>
       </aside>
@@ -303,6 +315,7 @@ export function App() {
       <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
         {page === "chat" && (
           <ChatView
+            lang={lang}
             activeBrain={activeBrain}
             providers={providersData?.providers ?? []}
             defaultProvider={status?.model.main_provider ?? "openrouter"}
@@ -358,6 +371,31 @@ export function App() {
         {page === "learn" && <LearnUsageView />}
         {page === "channels" && <ChannelsView />}
         {page === "terminal" && <TerminalView />}
+        {page === "settings" && (
+          <section className="mx-auto w-full max-w-3xl space-y-5 p-5 md:p-8">
+            <h1 className="text-2xl font-semibold">{t("nav.settings")}</h1>
+            <div className="space-y-3 rounded-xl border border-j-border bg-j-surface p-4">
+              <label className="block font-medium" htmlFor="jarvis-language">
+                {t("settings.language")}
+              </label>
+              <p id="jarvis-language-help" className="text-sm text-j-secondary">
+                {t("settings.languageHelp")}
+              </p>
+              <select
+                id="jarvis-language"
+                aria-describedby="jarvis-language-help"
+                value={lang}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if (isUiLang(next)) setLang(next);
+                }}
+                className="min-w-44 rounded-lg border border-j-border bg-j-background px-3 py-2 text-sm text-j-text"
+              >
+                {UI_LANGUAGES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            </div>
+          </section>
+        )}
       </main>
 
       {showOnboarding && onboardingStatus && (
@@ -379,10 +417,12 @@ export function App() {
         onClose={() => setCmdOpen(false)}
       />
     </div>
+    </UiLocale.Provider>
   );
 }
 
 function ThemeCycleButton() {
+  const ui = useUiLabels();
   const { mode, setMode } = useTheme();
   const next = mode === "dark" ? "light" : mode === "light" ? "system" : "dark";
   const Icon = mode === "dark" ? Moon : mode === "light" ? Sun : Monitor;
@@ -390,8 +430,8 @@ function ThemeCycleButton() {
     <button
       type="button"
       onClick={() => setMode(next)}
-      title={`Theme: ${mode} (click to switch to ${next})`}
-      aria-label={`Theme: ${mode}`}
+      title={`${ui("Theme")}: ${ui(mode === "dark" ? "Dark" : mode === "light" ? "Light" : "System")}. ${ui("Switch theme")}: ${ui(next === "dark" ? "Dark" : next === "light" ? "Light" : "System")}`}
+      aria-label={ui("Switch theme")}
       className="rounded border border-j-border p-1 text-j-secondary hover:text-j-text cursor-pointer"
     >
       <Icon className="h-3.5 w-3.5" aria-hidden="true" />

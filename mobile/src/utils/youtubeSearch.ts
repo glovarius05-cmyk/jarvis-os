@@ -11,7 +11,7 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
 
 /** Match final user input only, never assistant replies or partial live captions. */
 export function parseYoutubeCommand(text: string): string | null {
-  const service = "(?:you\\s*tube|ютуб(?:е)?|ю\\s*туб(?:е)?)";
+  const service = "(?:you\\s*tube|ют(?:ь)?юб(?:е)?|ютуб(?:е)?|ю\\s*туб(?:е)?)";
   const kind = "(?:видео|ролик|музыку|песню|трек|клип)";
   const verb = "(?:найди|поищи|покажи|включи|открой)";
   const match = new RegExp("^" + verb + "(?:\\s+" + kind + ")?\\s+(?:(?:на|в)\\s+)?" +
@@ -23,7 +23,7 @@ export function parseYoutubeCommand(text: string): string | null {
 }
 
 export function isOpenYoutubeCommand(text: string): boolean {
-  return /^(?:открой|запусти|включи|покажи)\s+(?:приложение\s+)?(?:you\s*tube|ютуб|ю\s*туб)$/iu.test(text.trim());
+  return /^(?:открой|запусти|включи|покажи)\s+(?:приложение\s+)?(?:you\s*tube|ют(?:ь)?юб|ютуб|ю\s*туб)$/iu.test(text.trim());
 }
 
 export function buildYoutubeSearchPayload(query: string, brain: string, sessionId: string) {

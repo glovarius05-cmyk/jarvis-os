@@ -1,3 +1,4 @@
+import { useUiLabels } from "../i18n/ui";
 import { useState } from "react";
 import { CheckCircle2, Cpu, KeyRound, RefreshCw, Server, Terminal } from "lucide-react";
 import { api, type ProvidersResponse } from "../api/client";
@@ -9,6 +10,7 @@ interface ModelsViewProps {
 }
 
 export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
+  const ui = useUiLabels();
   const [openrouterKey, setOpenrouterKey] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
   const [geminiKey, setGeminiKey] = useState("");
@@ -124,7 +126,7 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
                     : "bg-zinc-800 text-zinc-400"
                 }`}
               >
-                {p.ready ? "Ready" : p.phase2_cli ? "Phase 2" : "Setup needed"}
+                {p.ready ? ui("Ready") : p.phase2_cli ? "Phase 2" : "Setup needed"}
               </span>
               <span className="truncate font-mono text-[11px] text-zinc-500">{p.default_model}</span>
             </div>
@@ -171,7 +173,7 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
                   {m}
                 </option>
               ))}
-              <option value="__custom__">✎ Custom model / Ввести вручную...</option>
+              <option value="__custom__">{ui("✎ Custom model / Ввести вручную...")}</option>
             </select>
             {(isCustomMain || mainModel === "") && (
               <input
@@ -219,7 +221,7 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
                   {m}
                 </option>
               ))}
-              <option value="__custom__">✎ Custom model / Ввести вручную...</option>
+              <option value="__custom__">{ui("✎ Custom model / Ввести вручную...")}</option>
             </select>
             {(isCustomAux || auxModel === "") && (
               <input
@@ -272,10 +274,9 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
           <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-xs text-zinc-400 space-y-1">
             <p className="font-medium text-zinc-300 flex items-center gap-1.5">
               <Terminal className="h-3.5 w-3.5 text-amber-400" />
-              Подписка ChatGPT Plus / Pro (Codex CLI):
-            </p>
+              {ui("Подписка ChatGPT Plus / Pro (Codex CLI):")}</p>
             <p>
-              Если вы используете официальную утилиту <strong>Codex CLI</strong> по подписке ChatGPT, API-ключ не требуется. Авторизация выполняется в терминале сервера командой <code className="text-amber-300 font-mono">codex login</code>.
+              {ui("Если вы используете официальную утилиту")} <strong>Codex CLI</strong> {ui("по подписке ChatGPT, API-ключ не требуется. Авторизация выполняется в терминале сервера командой")} <code className="text-amber-300 font-mono">codex login</code>.
             </p>
           </div>
 

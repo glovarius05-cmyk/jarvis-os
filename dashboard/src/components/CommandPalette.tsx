@@ -1,3 +1,4 @@
+import { useUiLabels } from "../i18n/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Brain,
@@ -51,6 +52,7 @@ export function CommandPalette({
   onSelectPage,
   onClose,
 }: CommandPaletteProps) {
+  const ui = useUiLabels();
   const [query, setQuery] = useState("");
   const [dynamicItems, setDynamicItems] = useState<PaletteNavItem[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -76,7 +78,7 @@ export function CommandPalette({
         items.push({
           id: `chat:${s.id}`,
           label: s.title || "Чат",
-          subtitle: "История чатов",
+          subtitle: ui("История чатов"),
           category: "Чаты",
           page: "chat",
         });
@@ -111,7 +113,7 @@ export function CommandPalette({
     const base: PaletteNavItem[] = navItems.map((n) => ({
       id: `nav:${n.id}`,
       label: n.label,
-      subtitle: "Раздел",
+      subtitle: ui("Раздел"),
       category: "Навигация",
       page: n.id,
     }));
@@ -171,7 +173,7 @@ export function CommandPalette({
                 onClose();
               }
             }}
-            placeholder="Поиск разделов, чатов, задач и заметок..."
+            placeholder={ui("Поиск разделов, чатов, задач и заметок...")}
             className="flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 outline-none"
           />
           <button
@@ -185,7 +187,7 @@ export function CommandPalette({
 
         <div className="max-h-80 overflow-y-auto p-2">
           {allItems.length === 0 ? (
-            <div className="py-8 text-center text-xs text-zinc-500">Ничего не найдено</div>
+            <div className="py-8 text-center text-xs text-zinc-500">{ui("Ничего не найдено")}</div>
           ) : (
             allItems.map((item, idx) => {
               const Icon = item.category === "Второй мозг" ? FileText : ICON_BY_PAGE[item.page] ?? Search;
@@ -224,7 +226,7 @@ export function CommandPalette({
         </div>
 
         <div className="flex items-center justify-between border-t border-zinc-800 bg-zinc-950/60 px-4 py-2 text-[10px] text-zinc-500">
-          <span>↑↓ навигация · Enter открыть · Esc закрыть</span>
+          <span>{ui("↑↓ навигация · Enter открыть · Esc закрыть")}</span>
           <span className="font-mono">Cmd+K / Ctrl+K</span>
         </div>
       </div>

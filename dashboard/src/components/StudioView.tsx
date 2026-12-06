@@ -1,3 +1,4 @@
+import { useUiLabels } from "../i18n/ui";
 import { useCallback, useEffect, useState } from "react";
 import { Bot, GitMerge, Play, Plus, Puzzle, Wrench } from "lucide-react";
 import {
@@ -12,6 +13,7 @@ import {
 type TabId = "skills" | "plugins" | "agents" | "workflows";
 
 export function StudioView() {
+  const ui = useUiLabels();
   const [tab, setTab] = useState<TabId>("skills");
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [plugins, setPlugins] = useState<PluginInfo[]>([]);
@@ -104,10 +106,9 @@ export function StudioView() {
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-8">
       <header className="border-b border-zinc-800 pb-4">
-        <h2 className="text-2xl font-semibold tracking-tight">Studio</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">{ui("Studio")}</h2>
         <p className="text-sm text-zinc-400">
-          Extensible capabilities stored as plain Markdown & Python plugins without touching core code.
-        </p>
+          {ui("Extensible capabilities stored as plain Markdown & Python plugins without touching core code.")}</p>
       </header>
 
       <div className="flex flex-wrap gap-2">
@@ -125,7 +126,7 @@ export function StudioView() {
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
-              <span>{item.label}</span>
+              <span>{ui(item.label)}</span>
               <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">
                 {item.count}
               </span>
@@ -159,7 +160,7 @@ export function StudioView() {
                       : "bg-zinc-800 text-zinc-400"
                   }`}
                 >
-                  {s.enabled ? "ON" : "OFF"}
+                  {s.enabled ? ui("ON") : ui("OFF")}
                 </button>
               </div>
               <p className="mt-2 text-xs text-zinc-300">{s.description}</p>
@@ -188,7 +189,7 @@ export function StudioView() {
                 <p className="text-xs text-zinc-400">{p.description}</p>
                 {p.tools.length > 0 && (
                   <p className="font-mono text-[11px] text-emerald-300">
-                    Tools: {p.tools.join(", ")}
+                    {ui("Tools:")} {p.tools.join(", ")}
                   </p>
                 )}
                 {p.error && <p className="text-xs text-rose-300">{p.error}</p>}
@@ -201,7 +202,7 @@ export function StudioView() {
                     : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
                 }`}
               >
-                {p.enabled ? "Enabled" : "Disabled"}
+                {p.enabled ? ui("Enabled") : ui("Disabled")}
               </button>
             </div>
           ))}
@@ -212,27 +213,26 @@ export function StudioView() {
         <div className="space-y-5">
           <form onSubmit={handleCreateAgent} className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-5">
             <h3 className="flex items-center gap-2 text-sm font-semibold">
-              <Plus className="h-4 w-4 text-amber-400" /> New Specialist Agent
-            </h3>
+              <Plus className="h-4 w-4 text-amber-400" /> {ui("New Specialist Agent")}</h3>
             <div className="grid gap-3 sm:grid-cols-3">
               <input
                 value={agentSlug}
                 onChange={(e) => setAgentSlug(e.target.value)}
-                placeholder="slug (e.g. code-reviewer)"
+                placeholder={ui("slug (e.g. code-reviewer)")}
                 required
                 className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100"
               />
               <input
                 value={agentName}
                 onChange={(e) => setAgentName(e.target.value)}
-                placeholder="Name"
+                placeholder={ui("Name")}
                 required
                 className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100"
               />
               <input
                 value={agentRole}
                 onChange={(e) => setAgentRole(e.target.value)}
-                placeholder="One-line role"
+                placeholder={ui("One-line role")}
                 className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100"
               />
             </div>
@@ -240,7 +240,7 @@ export function StudioView() {
               rows={3}
               value={agentPrompt}
               onChange={(e) => setAgentPrompt(e.target.value)}
-              placeholder="Agent system prompt..."
+              placeholder={ui("Agent system prompt...")}
               required
               className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
             />
@@ -248,8 +248,7 @@ export function StudioView() {
               type="submit"
               className="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-400"
             >
-              Save Agent
-            </button>
+              {ui("Save Agent")}</button>
           </form>
 
           <div className="grid gap-3 md:grid-cols-2">
@@ -276,14 +275,13 @@ export function StudioView() {
                 <div>
                   <h3 className="text-sm font-semibold text-zinc-100">{wf.name}</h3>
                   <p className="text-xs text-zinc-400">
-                    {wf.description} · {wf.steps.length} step(s)
-                  </p>
+                    {wf.description} · {wf.steps.length} {ui("step(s)")}</p>
                 </div>
                 <div className="flex gap-2">
                   <input
                     value={wfInputs[wf.slug] ?? ""}
                     onChange={(e) => setWfInputs((p) => ({ ...p, [wf.slug]: e.target.value }))}
-                    placeholder="Workflow input..."
+                    placeholder={ui("Workflow input...")}
                     className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100"
                   />
                   <button
@@ -291,8 +289,7 @@ export function StudioView() {
                     disabled={runningSlug === wf.slug}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
                   >
-                    <Play className="h-3.5 w-3.5" /> Run
-                  </button>
+                    <Play className="h-3.5 w-3.5" /> {ui("Run")}</button>
                 </div>
               </div>
             ))
@@ -300,7 +297,7 @@ export function StudioView() {
 
           {runs.length > 0 && (
             <div className="space-y-2">
-              <h3 className="text-sm font-semibold text-zinc-300">Recent Workflow Runs</h3>
+              <h3 className="text-sm font-semibold text-zinc-300">{ui("Recent Workflow Runs")}</h3>
               {runs.map((r) => (
                 <div key={r.id} className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 text-xs">
                   <div className="flex items-center justify-between">

@@ -1,3 +1,5 @@
+import { translate } from "../utils/uiLanguage";
+import { APP_LANGUAGES, LANGUAGE_LABELS, type AppLanguage } from "../utils/appLanguage";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import {
@@ -16,6 +18,8 @@ import { COLORS } from "../constants/theme";
 import type { AuthStatusResponse, ServerConfig } from "../types/api";
 
 interface Props {
+  language: AppLanguage;
+  onSelectLanguage: (code: AppLanguage) => void;
   initialUrl?: string;
   onAuthenticated: (cfg: ServerConfig) => void;
   onCancel?: () => void;
@@ -26,7 +30,8 @@ const PRESET_URLS = [
   "http://127.0.0.1:7777",
 ];
 
-export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel }: Props) {
+export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel, language, onSelectLanguage }: Props) {
+  const t = (label: string) => translate(language, label);
   const [urlInput, setUrlInput] = useState(initialUrl || PRESET_URLS[0]);
   const [checking, setChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -41,7 +46,7 @@ export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel }
   const handleCheckServer = async () => {
     const clean = normalizeBaseUrl(urlInput);
     if (!clean) {
-      setError("Укажите адрес сервера Jarvis OS");
+      setError(t("Укажите адрес сервера Jarvis OS"));
       return;
     }
     setError("");
@@ -62,7 +67,7 @@ export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel }
     } catch (e) {
       setAuthStatus(null);
       setError(
-        `Не удалось подключиться к ${clean}: ${e instanceof Error ? e.message : String(e)}`
+        `${t("Не удалось подключиться к")} ${clean}: ${e instanceof Error ? e.message : String(e)}`
       );
     } finally {
       setChecking(false);
@@ -72,7 +77,7 @@ export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel }
   const handleAuthSubmit = async () => {
     if (!probedUrl || !authStatus) return;
     if (!username.trim() || password.length < 8) {
-      setError("Введите логин и пароль (минимум 8 символов)");
+      setError(t("Введите логин и пароль (минимум 8 символов)"));
       return;
     }
     setError("");
@@ -95,7 +100,7 @@ export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel }
         username: res.username || username.trim(),
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Ошибка входа");
+      setError(e instanceof Error ? e.message : t("Ошибка входа"));
     } finally {
       setSubmitting(false);
     }
@@ -116,13 +121,21 @@ export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel }
             <Ionicons name="sparkles" size={28} color={COLORS.amber} />
           </View>
           <Text style={styles.title}>Jarvis OS Mobile</Text>
-          <Text style={styles.subtitle}>
-            Подключите свой VPS или локальный сервер для чата, голоса Gemini Live, Obsidian Vault и задач
-          </Text>
+          <View style={styles.setupLanguageRow}>
+            {APP_LANGUAGES.map(code => (
+              <Pressable key={code} accessibilityRole="button"
+                accessibilityState={{ selected: language === code }}
+                style={[styles.setupLanguage, language === code && styles.setupLanguageSelected]}
+                onPress={() => onSelectLanguage(code)}>
+                <Text style={styles.setupLanguageText}>{LANGUAGE_LABELS[code]}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={styles.subtitle}>{t("Подключите свой VPS или локальный сервер для чата, голоса Gemini Live, Obsidian Vault и задач")}</Text>
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.label}>Адрес сервера</Text>
+          <Text style={styles.label}>{t("Адрес сервера")}</Text>
           <TextInput
             value={urlInput}
             onChangeText={(v) => {
@@ -180,7 +193,7 @@ export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel }
               <>
                 <Ionicons name="link-outline" size={18} color="#09090b" />
                 <Text style={styles.primaryBtnText}>
-                  {authStatus ? "Перепроверить сервер" : "Подключиться к серверу"}
+                  {authStatus ? t("Перепроверить сервер") : t("Подключиться к серверу")}
                 </Text>
               </>
             )}
@@ -190,13 +203,11 @@ export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel }
         {authStatus && authStatus.login_required && !authStatus.authenticated && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>
-              {authStatus.has_admin ? "Вход в аккаунт" : "Создание владельца (Admin)"}
+              {authStatus.has_admin ? t("Вход в аккаунт") : t("Создание владельца (Admin)")}
             </Text>
-            <Text style={styles.hint}>
-              Сервер требует авторизацию. Сессия сохранится безопасно в хранилище устройства.
-            </Text>
+            <Text style={styles.hint}>{t("Сервер требует авторизацию. Сессия сохранится безопасно в хранилище устройства.")}</Text>
 
-            <Text style={styles.label}>Логин</Text>
+            <Text style={styles.label}>{t("Логин")}</Text>
             <TextInput
               value={username}
               onChangeText={setUsername}
@@ -207,25 +218,25 @@ export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel }
               style={styles.input}
             />
 
-            <Text style={styles.label}>Пароль</Text>
+            <Text style={styles.label}>{t("Пароль")}</Text>
             <TextInput
               value={password}
               onChangeText={setPassword}
               secureTextEntry
-              placeholder="Минимум 8 символов"
+              placeholder={t("Минимум 8 символов")}
               placeholderTextColor={COLORS.textMuted}
               style={styles.input}
             />
 
             {authStatus.totp_enabled && (
               <>
-                <Text style={styles.label}>Код 2FA (TOTP)</Text>
+                <Text style={styles.label}>{t("Код 2FA (TOTP)")}</Text>
                 <TextInput
                   value={totpCode}
                   onChangeText={setTotpCode}
                   keyboardType="number-pad"
                   maxLength={8}
-                  placeholder="6-значный код"
+                  placeholder={t("6-значный код")}
                   placeholderTextColor={COLORS.textMuted}
                   style={styles.input}
                 />
@@ -245,7 +256,7 @@ export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel }
                 <ActivityIndicator color="#09090b" />
               ) : (
                 <Text style={styles.primaryBtnText}>
-                  {authStatus.has_admin ? "Войти" : "Создать и войти"}
+                  {authStatus.has_admin ? t("Войти") : t("Создать и войти")}
                 </Text>
               )}
             </Pressable>
@@ -261,7 +272,7 @@ export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel }
 
         {onCancel && (
           <Pressable onPress={onCancel} style={styles.cancelBtn}>
-            <Text style={styles.cancelBtnText}>Отмена</Text>
+            <Text style={styles.cancelBtnText}>{t("Отмена")}</Text>
           </Pressable>
         )}
       </ScrollView>
@@ -270,6 +281,10 @@ export function ServerSetupScreen({ initialUrl = "", onAuthenticated, onCancel }
 }
 
 const styles = StyleSheet.create({
+  setupLanguageRow: { flexDirection: "row", justifyContent: "center", gap: 8, marginVertical: 8 },
+  setupLanguage: { borderRadius: 12, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: 10, paddingVertical: 6 },
+  setupLanguageSelected: { borderColor: COLORS.amber, backgroundColor: COLORS.cardAlt },
+  setupLanguageText: { color: COLORS.text, fontSize: 13 },
   flex: { flex: 1, backgroundColor: COLORS.bg },
   container: { flex: 1, backgroundColor: COLORS.bg },
   content: { padding: 20, paddingTop: 48, gap: 16, paddingBottom: 40 },
