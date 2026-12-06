@@ -41,6 +41,8 @@ services:
     container_name: jarvis-proxy
     profiles: ["production"]
     restart: unless-stopped
+    environment:
+      JARVIS_UPSTREAM: "jarvis:7777"
     depends_on:
       jarvis:
         condition: service_healthy

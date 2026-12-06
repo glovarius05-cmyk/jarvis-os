@@ -38,9 +38,28 @@ Direct host execution on a dedicated Linux server (via `systemd`, without Docker
    sudo journalctl -u jarvis.service -n 50 --no-pager
    ```
 
-5. Terminate HTTPS in front of `127.0.0.1:7777` using Caddy (`deploy/Caddyfile`) or Nginx, then verify health and readiness:
+5. Configure firewall (`ufw`) and terminate HTTPS in front of `127.0.0.1:7777`:
+   ```bash
+   sudo ufw default deny incoming
+   sudo ufw default allow outgoing
+   sudo ufw allow 22/tcp
+   sudo ufw allow 80/tcp
+   sudo ufw allow 443/tcp
+   sudo ufw enable
+   ```
+   Use Caddy (`deploy/Caddyfile`, defaults to `127.0.0.1:7777` via `$JARVIS_UPSTREAM`; Docker Compose sets `JARVIS_UPSTREAM=jarvis:7777`) or Nginx (`scripts/setup_nginx_ssl.sh`), then verify health and readiness:
    ```bash
    curl -fsS http://127.0.0.1:7777/health
+   curl -fsS http://127.0.0.1:7777/ready
+   ```
+
+## Upgrade Procedure
+
+1. Create and verify a pre-upgrade encrypted backup (`sudo systemctl start jarvis-backup.service`).
+2. Pull the target release tag in `/opt/jarvis-os`, rebuild dependencies & `dashboard/dist`, and restart `jarvis.service`:
+   ```bash
+   cd /opt/jarvis-os
+   sudo -u jarvis ./scripts/deploy.sh --build-ui
    curl -fsS http://127.0.0.1:7777/ready
    ```
 

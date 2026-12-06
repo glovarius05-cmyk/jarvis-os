@@ -967,9 +967,10 @@ async def ws_voice_live(websocket: WebSocket) -> None:
     except WebSocketDisconnect:
         pass
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Gemini Live WS error: %s", exc)
+        safe_err = redact_text(str(exc), [api_key])
+        logger.warning("Gemini Live WS error: %s", safe_err)
         try:
-            await websocket.send_json({"type": "error", "message": f"Gemini Live error: {exc}"})
+            await websocket.send_json({"type": "error", "message": f"Gemini Live error: {safe_err}"})
         except Exception:  # noqa: BLE001
             pass
     finally:

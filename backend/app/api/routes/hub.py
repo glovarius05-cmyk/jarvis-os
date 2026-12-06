@@ -1259,13 +1259,16 @@ async def agensi_oauth_callback(
     error: str | None = None,
     container: AppContainer = Depends(get_container),
 ) -> Response:
+    import html
     from fastapi.responses import HTMLResponse
+    from app.security.redaction import redact_text
 
     if error:
+        safe_err = html.escape(redact_text(error), quote=True)
         return HTMLResponse(
             status_code=400,
             content=f"""<!DOCTYPE html><html><body style="background:#09090b;color:#f4f4f5;font-family:sans-serif;padding:40px;text-align:center;">
-            <h2 style="color:#f43f5e;">Ошибка авторизации Agensi</h2><p>{error}</p>
+            <h2 style="color:#f43f5e;">Ошибка авторизации Agensi</h2><p>{safe_err}</p>
             <p><a style="color:#f59e0b;" href="/#tab=hub">Вернуться в MCP Hub</a></p></body></html>""",
         )
 
@@ -1310,19 +1313,21 @@ async def agensi_oauth_callback(
                 },
             )
         except Exception as exc:
+            safe_exc = html.escape(redact_text(str(exc)), quote=True)
             return HTMLResponse(
                 status_code=502,
                 content=f"""<!DOCTYPE html><html><body style="background:#09090b;color:#f4f4f5;font-family:sans-serif;padding:40px;text-align:center;">
-                <h2 style="color:#f43f5e;">Ошибка связи с Agensi</h2><p>{exc}</p>
+                <h2 style="color:#f43f5e;">Ошибка связи с Agensi</h2><p>{safe_exc}</p>
                 <p><a style="color:#f59e0b;" href="/#tab=hub">Вернуться в MCP Hub</a></p></body></html>""",
             )
 
         if token_resp.status_code != 200:
+            safe_body = html.escape(redact_text(token_resp.text[:300]), quote=True)
             return HTMLResponse(
                 status_code=400,
                 content=f"""<!DOCTYPE html><html><body style="background:#09090b;color:#f4f4f5;font-family:sans-serif;padding:40px;text-align:center;">
                 <h2 style="color:#f43f5e;">Agensi отклонил запрос ({token_resp.status_code})</h2>
-                <p>{token_resp.text[:300]}</p>
+                <p>{safe_body}</p>
                 <p><a style="color:#f59e0b;" href="/#tab=hub">Вернуться в MCP Hub</a></p></body></html>""",
             )
 

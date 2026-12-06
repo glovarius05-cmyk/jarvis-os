@@ -138,10 +138,20 @@ async def upload_chat_file(
     brain: str | None = Form(default=None),
     container: AppContainer = Depends(get_container),
 ) -> dict:
-    raw_bytes = await file.read()
+    buf = bytearray()
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        if len(buf) + len(chunk) > MAX_UPLOAD_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File exceeds maximum allowed size of {MAX_UPLOAD_SIZE // (1024 * 1024)}MB",
+            )
+        buf.extend(chunk)
     filename = file.filename or "file"
     content_type = file.content_type or ""
-    return _process_uploaded_file(container, filename, raw_bytes, content_type, brain=brain)
+    return _process_uploaded_file(container, filename, bytes(buf), content_type, brain=brain)
 
 
 @router.post("/api/chat/upload-base64")
@@ -153,7 +163,14 @@ def upload_chat_file_base64(
         b64 = payload.content_base64
         if "," in b64:
             b64 = b64.split(",", 1)[1]
+        if len(b64) > int(MAX_UPLOAD_SIZE * 1.4):
+            raise HTTPException(
+                status_code=413,
+                detail=f"File exceeds maximum allowed size of {MAX_UPLOAD_SIZE // (1024 * 1024)}MB",
+            )
         raw_bytes = base64.b64decode(b64)
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Invalid base64 payload") from exc
     return _process_uploaded_file(container, payload.filename, raw_bytes, payload.content_type, brain=payload.brain)

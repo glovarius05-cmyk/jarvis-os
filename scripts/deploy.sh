@@ -6,7 +6,7 @@ set -euo pipefail
 
 APP_DIR="${JARVIS_APP_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 SERVICE_NAME="${JARVIS_SERVICE:-jarvis}"
-HEALTH_URL="${JARVIS_HEALTH_URL:-http://127.0.0.1:7777/api/health}"
+HEALTH_URL="${JARVIS_HEALTH_URL:-http://127.0.0.1:7777/ready}"
 BUILD_UI=false
 
 for arg in "$@"; do
@@ -35,8 +35,13 @@ fi
 
 if command -v systemctl >/dev/null 2>&1; then
   echo "==> Restarting systemd service '${SERVICE_NAME}'..."
-  sudo systemctl restart "${SERVICE_NAME}"
-  sudo systemctl is-active --quiet "${SERVICE_NAME}"
+  if [ "$(id -u)" -eq 0 ]; then
+    systemctl restart "${SERVICE_NAME}"
+    systemctl is-active --quiet "${SERVICE_NAME}"
+  else
+    sudo systemctl restart "${SERVICE_NAME}"
+    sudo systemctl is-active --quiet "${SERVICE_NAME}"
+  fi
 else
   echo "==> systemctl not found; skipping service restart."
 fi

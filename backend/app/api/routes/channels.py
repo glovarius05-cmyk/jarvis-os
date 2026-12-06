@@ -6,7 +6,7 @@ from typing import Literal
 
 from app.voice.language import localized_voices
 
-from fastapi import APIRouter, Depends, File, Response, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_container
@@ -14,6 +14,7 @@ from app.container import AppContainer
 from app.voice.tts import resolve_edge_voice_and_pitch, strip_markdown_for_tts, synthesize_edge_tts
 
 router = APIRouter(tags=["channels-voice"])
+MAX_STT_AUDIO_BYTES = 25 * 1024 * 1024  # 25 MB
 
 
 class TelegramConfigPayload(BaseModel):
@@ -170,9 +171,16 @@ async def voice_stt(
     file: UploadFile = File(...),
     container: AppContainer = Depends(get_container),
 ) -> dict[str, str]:
-    data = await file.read()
+    buf = bytearray()
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        if len(buf) + len(chunk) > MAX_STT_AUDIO_BYTES:
+            raise HTTPException(status_code=413, detail="Audio file too large (max 25 MB)")
+        buf.extend(chunk)
     return await _run_stt_bytes(
-        data,
+        bytes(buf),
         filename=file.filename or "audio.webm",
         language="ru",
         container=container,
@@ -185,15 +193,18 @@ async def voice_stt_base64(
     container: AppContainer = Depends(get_container),
 ) -> dict[str, str]:
     import base64
-    from fastapi import HTTPException
 
     raw_b64 = payload.audio_base64
     if "," in raw_b64:
         raw_b64 = raw_b64.split(",", 1)[1]
+    if len(raw_b64) > int(MAX_STT_AUDIO_BYTES * 1.4):
+        raise HTTPException(status_code=413, detail="Audio payload too large (max 25 MB)")
     try:
         data = base64.b64decode(raw_b64)
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Invalid base64 audio payload") from exc
+    if len(data) > MAX_STT_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Audio payload too large (max 25 MB)")
     return await _run_stt_bytes(
         data,
         filename=payload.filename,

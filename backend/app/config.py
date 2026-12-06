@@ -216,6 +216,18 @@ class SettingsStore:
         with self._lock:
             raw = self._read_raw()
             decrypted = self._secrets.decrypt_dict_fields(raw, SECRET_FIELDS)
+            if isinstance(decrypted.get("integrations"), dict):
+                integ_dec: dict[str, Any] = {}
+                for grp, cfg in decrypted["integrations"].items():
+                    if isinstance(cfg, dict):
+                        grp_copy = dict(cfg)
+                        sec = grp_copy.get("client_secret")
+                        if isinstance(sec, str) and sec:
+                            grp_copy["client_secret"] = self._secrets.decrypt(sec)
+                        integ_dec[grp] = grp_copy
+                    else:
+                        integ_dec[grp] = cfg
+                decrypted["integrations"] = integ_dec
             for field in SECRET_FIELDS:
                 if not decrypted.get(field):
                     env_val = os.getenv(field.upper(), "")
@@ -231,6 +243,16 @@ class SettingsStore:
         for key, value in decrypted.items():
             if key in SECRET_FIELDS:
                 configured_secrets[key] = bool(value)
+            elif key == "integrations" and isinstance(value, dict):
+                pub_integ: dict[str, Any] = {}
+                for grp, cfg in value.items():
+                    if isinstance(cfg, dict):
+                        grp_pub = {k: v for k, v in cfg.items() if k != "client_secret"}
+                        grp_pub["has_secret"] = bool(cfg.get("client_secret"))
+                        pub_integ[grp] = grp_pub
+                    else:
+                        pub_integ[grp] = cfg
+                public[key] = pub_integ
             else:
                 public[key] = value
         public["secrets_configured"] = configured_secrets
@@ -243,12 +265,32 @@ class SettingsStore:
             for key, value in patch.items():
                 if key == "secrets_configured":
                     continue
-                if isinstance(value, dict) and isinstance(current.get(key), dict):
+                if key == "integrations" and isinstance(value, dict) and isinstance(current.get("integrations"), dict):
+                    merged_integ = dict(current["integrations"])
+                    for grp, grp_val in value.items():
+                        if isinstance(grp_val, dict) and isinstance(merged_integ.get(grp), dict):
+                            merged_integ[grp] = {**merged_integ[grp], **grp_val}
+                        else:
+                            merged_integ[grp] = grp_val
+                    current["integrations"] = merged_integ
+                elif isinstance(value, dict) and isinstance(current.get(key), dict):
                     current[key] = {**current[key], **value}
                 else:
                     current[key] = value
 
             encrypted = self._secrets.encrypt_dict_fields(current, SECRET_FIELDS)
+            if isinstance(encrypted.get("integrations"), dict):
+                integ_enc: dict[str, Any] = {}
+                for grp, cfg in encrypted["integrations"].items():
+                    if isinstance(cfg, dict):
+                        grp_copy = dict(cfg)
+                        sec = grp_copy.get("client_secret")
+                        if isinstance(sec, str) and sec:
+                            grp_copy["client_secret"] = self._secrets.encrypt(sec)
+                        integ_enc[grp] = grp_copy
+                    else:
+                        integ_enc[grp] = cfg
+                encrypted["integrations"] = integ_enc
             self._path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self._path.with_suffix(".tmp")
             tmp.write_text(json.dumps(encrypted, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

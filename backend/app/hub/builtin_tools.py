@@ -14,7 +14,7 @@ import socket
 from dataclasses import dataclass
 from html import unescape
 from typing import Any, Awaitable, Callable
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import quote_plus, urljoin, urlparse
 
 import httpx
 
@@ -244,19 +244,33 @@ def build_builtin_tools(
         if not ok:
             return f"ERROR: {err}"
         try:
+            current_url = url
             async with httpx.AsyncClient(
                 timeout=15.0,
-                follow_redirects=True,
+                follow_redirects=False,
                 transport=http_transport,
                 headers={"User-Agent": "JarvisOS/0.1 (+self-hosted)"},
             ) as client:
-                resp = await client.get(url)
-                # Re-check final redirect target against SSRF
-                final_ok, final_err = is_safe_public_url(str(resp.url))
-                if not final_ok:
-                    return f"ERROR: Redirect blocked: {final_err}"
+                resp: httpx.Response | None = None
+                for _ in range(5):
+                    resp = await client.get(current_url)
+                    if resp.status_code in {301, 302, 303, 307, 308}:
+                        loc = resp.headers.get("location")
+                        if not loc:
+                            break
+                        next_url = urljoin(current_url, loc)
+                        next_ok, next_err = is_safe_public_url(next_url)
+                        if not next_ok:
+                            return f"ERROR: Redirect blocked: {next_err}"
+                        current_url = next_url
+                        continue
+                    break
+                if resp is None:
+                    return "ERROR: web_fetch failed: no response"
                 if resp.status_code >= 400:
                     return f"ERROR: HTTP {resp.status_code} fetching {url}"
+                if len(resp.content) > 2_000_000:
+                    return "ERROR: web_fetch response exceeded 2 MB limit"
                 ctype = (resp.headers.get("content-type") or "").lower()
                 text = resp.text
                 if "html" in ctype:

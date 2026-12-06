@@ -348,15 +348,25 @@ class VaultManager:
                 pass
             return self.get_git_remote_status(brain_name)
 
+        if (
+            clean_url.startswith("-")
+            or any(ch in clean_url for ch in ("\n", "\r", "\x00"))
+            or not (
+                clean_url.startswith(("https://", "http://", "ssh://"))
+                or re.match(r"^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9_./-]+$", clean_url)
+            )
+        ):
+            raise ValueError("Unsupported or unsafe Git remote URL (only https://, http://, ssh://, or git@host:path allowed)")
+
         set_res = subprocess.run(
-            ["git", "remote", "set-url", "origin", clean_url],
+            ["git", "remote", "set-url", "origin", "--", clean_url],
             cwd=root,
             capture_output=True,
             timeout=5.0,
         )
         if set_res.returncode != 0:
             subprocess.run(
-                ["git", "remote", "add", "origin", clean_url],
+                ["git", "remote", "add", "origin", "--", clean_url],
                 cwd=root,
                 capture_output=True,
                 timeout=5.0,

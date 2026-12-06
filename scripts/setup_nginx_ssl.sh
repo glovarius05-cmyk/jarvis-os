@@ -48,6 +48,11 @@ server {
 
     # Максимальный размер загружаемых файлов в Second Brain
     client_max_body_size 100M;
+    server_tokens off;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 
     location / {
         proxy_pass http://127.0.0.1:7777;

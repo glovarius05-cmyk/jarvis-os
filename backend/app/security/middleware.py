@@ -21,6 +21,7 @@ STATE_CHANGING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 AUTH_EXEMPT_PREFIXES = (
     "/api/health",
+    "/api/ready",
     "/api/version",
     "/api/auth/",
     "/robots.txt",

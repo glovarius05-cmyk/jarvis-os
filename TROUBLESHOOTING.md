@@ -17,3 +17,9 @@
 
 ## 5. `Budget limit exceeded`
 - Check `/api/system/diagnostics` or `UsageStore.get_spend()` / `get_extended_budget_limits()` and adjust daily, monthly, per-task, or per-agent USD limits in Settings.
+
+## 6. `413 Payload Too Large` on uploads or webhooks
+- `/api/chat/upload` enforces a 50 MB limit; `/api/voice/stt` enforces 25 MB; `/hooks/{hook_id}` enforces 256 KiB (`/hooks/bepaid/{account_id}` enforces 128 KiB). Reduce payload size or verify `client_max_body_size` in Nginx.
+
+## 7. `Too many failed login attempts` behind reverse proxy
+- Verify `JARVIS_TRUSTED_PROXIES` includes your reverse proxy IP (e.g., `127.0.0.1,::1`) and that Caddy/Nginx forwards `X-Forwarded-For` so rate limiting isolates individual client IPs rather than locking out `127.0.0.1`.

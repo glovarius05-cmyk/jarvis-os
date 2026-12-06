@@ -135,9 +135,13 @@ async def trigger_webhook(
     if hook is None:
         raise HTTPException(status_code=401, detail="Invalid webhook token or unknown webhook")
 
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 262_144:
+            raise HTTPException(status_code=413, detail="Webhook payload too large (max 256 KiB)")
+        body.extend(chunk)
     try:
-        raw_body = await request.body()
-        body_text = raw_body.decode("utf-8", errors="replace")
+        body_text = bytes(body).decode("utf-8", errors="replace")
         try:
             parsed = json.loads(body_text)
             payload_str = json.dumps(parsed, ensure_ascii=False, indent=2)

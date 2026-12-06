@@ -28,6 +28,17 @@ class EnableTotpPayload(BaseModel):
     secret: str = ""
 
 
+def _get_client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else "unknown"
+    if is_trusted_proxy(peer):
+        xff = (request.headers.get("x-forwarded-for") or "").strip()
+        if xff:
+            first = xff.split(",")[0].strip()
+            if first:
+                return first
+    return peer
+
+
 def _set_session_cookie(response: Response, request: Request, token: str) -> None:
     client_host = request.client.host if request.client else None
     forwarded_https = is_trusted_proxy(client_host) and request.headers.get("x-forwarded-proto") == "https"
@@ -77,7 +88,7 @@ def auth_login(
     response: Response,
     container: AppContainer = Depends(get_container),
 ) -> dict:
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _get_client_ip(request)
     try:
         token = container.auth.login(
             payload.username,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+import json
 import os
 from typing import Any
 
@@ -11,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_container
 from app.container import AppContainer
+from app.security.redaction import redact_text
 
 router = APIRouter(prefix="/api/integrations", tags=["integrations"])
 
@@ -208,15 +211,16 @@ async def oauth_callback(
     container: AppContainer = Depends(get_container),
 ) -> HTMLResponse:
     """Handle OAuth 2.0 browser redirect callback, state verification, and token exchange."""
+    safe_provider = html.escape(provider_id, quote=True)
     if error:
-        err_msg = error_description or error
+        err_msg = html.escape(redact_text(error_description or error), quote=True)
         return HTMLResponse(
             content=f"""
             <!DOCTYPE html>
             <html>
             <head><meta charset="utf-8"><title>OAuth Error</title></head>
             <body style="font-family: sans-serif; background: #09090b; color: #f43f5e; padding: 40px; text-align: center;">
-                <h2>Ошибка авторизации OAuth ({provider_id})</h2>
+                <h2>Ошибка авторизации OAuth ({safe_provider})</h2>
                 <p style="color: #a1a1aa;">{err_msg}</p>
                 <button onclick="window.close()" style="margin-top:20px; padding: 10px 20px; background: #27272a; color: #fff; border: 1px solid #3f3f46; border-radius: 8px; cursor: pointer;">Закрыть окно</button>
             </body>
@@ -238,7 +242,15 @@ async def oauth_callback(
             state=state,
         )
         account = res.get("account", {})
-        acc_ident = account.get("account_identifier", provider_id)
+        acc_ident_raw = str(account.get("account_identifier", provider_id))
+        safe_ident = html.escape(acc_ident_raw, quote=True)
+        post_msg_json = json.dumps(
+            {
+                "type": "integration_connected",
+                "provider_id": provider_id,
+                "account_identifier": acc_ident_raw,
+            }
+        ).replace("<", "\\u003c")
 
         # Return auto-closing popup window and postMessage to Dashboard
         return HTMLResponse(
@@ -249,13 +261,13 @@ async def oauth_callback(
             <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #09090b; color: #10b981; padding: 40px; text-align: center;">
                 <div style="display:inline-block; border: 1px solid #065f46; background: #064e3b20; border-radius: 12px; padding: 32px; max-width: 440px;">
                     <h2 style="margin: 0 0 12px 0; color: #34d399;">✓ Успешно подключено!</h2>
-                    <p style="color: #e4e4e7; font-size: 14px; margin-bottom: 24px;">Аккаунт <b>{acc_ident}</b> ({provider_id}) успешно авторизован в Jarvis OS.</p>
+                    <p style="color: #e4e4e7; font-size: 14px; margin-bottom: 24px;">Аккаунт <b>{safe_ident}</b> ({safe_provider}) успешно авторизован в Jarvis OS.</p>
                     <p style="color: #71717a; font-size: 12px;">Окно закроется автоматически через 2 секунды...</p>
                 </div>
                 <script>
                     try {{
                         if (window.opener) {{
-                            window.opener.postMessage({{ type: "integration_connected", provider_id: "{provider_id}", account_identifier: "{acc_ident}" }}, "*");
+                            window.opener.postMessage({post_msg_json}, window.location.origin);
                         }}
                     }} catch (e) {{}}
                     setTimeout(function() {{ window.close(); }}, 2000);
@@ -265,6 +277,7 @@ async def oauth_callback(
             """
         )
     except Exception as exc:
+        safe_exc = html.escape(redact_text(str(exc)), quote=True)
         return HTMLResponse(
             content=f"""
             <!DOCTYPE html>
@@ -272,7 +285,7 @@ async def oauth_callback(
             <head><meta charset="utf-8"><title>Connection Error</title></head>
             <body style="font-family: sans-serif; background: #09090b; color: #f43f5e; padding: 40px; text-align: center;">
                 <h2>Не удалось завершить авторизацию</h2>
-                <p style="color: #a1a1aa;">{exc}</p>
+                <p style="color: #a1a1aa;">{safe_exc}</p>
                 <button onclick="window.close()" style="margin-top:20px; padding: 10px 20px; background: #27272a; color: #fff; border: 1px solid #3f3f46; border-radius: 8px; cursor: pointer;">Закрыть</button>
             </body>
             </html>

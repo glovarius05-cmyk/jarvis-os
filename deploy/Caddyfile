@@ -13,7 +13,7 @@
         -Server
     }
 
-    reverse_proxy jarvis:7777 {
+    reverse_proxy {$JARVIS_UPSTREAM:127.0.0.1:7777} {
         header_up X-Forwarded-Proto {scheme}
         header_up X-Forwarded-For {remote_host}
     }
