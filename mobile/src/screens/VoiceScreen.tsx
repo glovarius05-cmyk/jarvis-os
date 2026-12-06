@@ -1,3 +1,4 @@
+import { translate } from "../utils/uiLanguage";
 import { Ionicons } from "@expo/vector-icons";
 import {
   RecordingPresets,
@@ -26,13 +27,16 @@ import {
   View,
 } from "react-native";
 import type { JarvisApiClient } from "../api/client";
+import appConfig from "../../app.json";
 import { PhoneActionSheet } from "../components/PhoneActionSheet";
+import type { AppLanguage } from "../utils/appLanguage";
 import { COLORS } from "../constants/theme";
 import { VOICE_CATALOG } from "../constants/voices";
 import { useVoicePlayer } from "../hooks/useVoicePlayer";
 import type { VoiceLiveWsEvent } from "../types/api";
 import { waitForVoiceForeground } from "../utils/voiceStartup";
 import type { PhoneCommandResult } from "../utils/androidPhoneCommand";
+import { pushLiveTranscript, type TranscriptLine } from "../utils/liveTranscriptRows";
 import { createLiveUserTurn } from "../utils/liveUserTurn";
 import { classifyLocalVoiceCommand, MEDIA_HOME, type LocalVoiceCommand, type MediaService } from "../utils/localVoiceCommand";
 import { searchSpotify, spotifySearchUrl, spotifyTrackUrl } from "../utils/spotifySearch";
@@ -55,20 +59,16 @@ interface Props {
   activeBrain: string;
   sessionId: string;
   selectedVoice: string;
+  dictationLanguage: AppLanguage;
   onSelectVoice: (voiceId: string) => void;
 }
 
-interface TranscriptLine {
-  id: string;
-  role: "user" | "assistant" | "tool" | "system";
-  text: string;
-}
-
-export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onSelectVoice }: Props) {
+export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onSelectVoice, dictationLanguage }: Props) {
+  const t = (label: string) => translate(dictationLanguage, label);
   const [mode, setMode] = useState<"live" | "turn">("live");
   const [liveConfigured, setLiveConfigured] = useState<boolean | null>(null);
   const [liveLaunchMessage, setLiveLaunchMessage] = useState<string | null>(null);
-  const [liveOpeningLabel, setLiveOpeningLabel] = useState("Подготовка микрофона…");
+  const [liveOpeningLabel, setLiveOpeningLabel] = useState(t("Подготовка микрофона…"));
   const [liveStatus, setLiveStatus] = useState<"idle" | "connecting" | "connected">("idle");
   const [muted, setMuted] = useState(false);
   const [liveSpeaking, setLiveSpeaking] = useState(false);
@@ -89,6 +89,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
 
   const wsRef = useRef<WebSocket | null>(null);
   const userTurn = useRef(createLiveUserTurn());
+  const transcriptTurn = useRef(0);
   const localActionOpen = useRef(false);
 
   useEffect(() => {
@@ -113,21 +114,13 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
   const audioWatch = useRef<ReturnType<typeof setInterval> | null>(null);
   const echoGuardUntilRef = useRef(0);
 
-  const { speakingId, speakText, playAudioBytes, stop: stopPlayback } = useVoicePlayer(client);
+  const { speakingId, speakText, playAudioBytes, stop: stopPlayback } = useVoicePlayer(client, dictationLanguage);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
   const appendLine = useCallback((role: TranscriptLine["role"], text: string) => {
     const clean = text.trim();
     if (!clean) return;
-    setLines((prev) => {
-      const last = prev[prev.length - 1];
-      if (last && (role === "user" || role === "assistant") && last.role === role) {
-        const updated = [...prev];
-        updated[updated.length - 1] = { ...last, text: `${last.text} ${clean}`.replace(/\s+/g, " ") };
-        return updated;
-      }
-      return [...prev.slice(-40), { id: `${Date.now()}_${Math.random()}`, role, text: clean }];
-    });
+    setLines(prev => [...prev.slice(-40), { id: String(Date.now()) + "_" + Math.random(), role, text: clean }]);
   }, []);
 
   const cancelLiveAudio = useCallback(() => {
@@ -157,7 +150,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
         const wavBytes = base64ToBytes(pcm16ChunksToWavBase64(chunks, rate));
         await playAudioBytes(wavBytes, `live_${Date.now()}.wav`, "gemini-live", { keepAudioMode: true });
       } catch {
-        if (playbackGeneration.current === generation) appendLine("system", "Не удалось воспроизвести ответ Gemini Live.");
+        if (playbackGeneration.current === generation) appendLine("system", t("Не удалось воспроизвести ответ Gemini Live."));
       } finally {
         if (playbackGeneration.current === generation) {
           isPlayingLiveRef.current = false;
@@ -210,6 +203,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
     const ws = wsRef.current;
     wsRef.current = null;
     userTurn.current.reset();
+    transcriptTurn.current += 1;
     try { micStream.stop(); } catch {}
     try {
       if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "stop" }));
@@ -228,7 +222,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
       appState.remove();
       disconnectLive();
     };
-  }, [disconnectLive]);
+  }, [disconnectLive, dictationLanguage]);
 
   const reportLiveStartFailure = (message: string) => {
     setLiveLaunchMessage(message);
@@ -244,7 +238,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
     connectingRef.current = true;
     const attempt = ++connectAttempt.current;
     setLiveLaunchMessage(null);
-    setLiveOpeningLabel("Подготовка микрофона…");
+    setLiveOpeningLabel(t("Подготовка микрофона…"));
     setLiveStatus("connecting");
     let ws: WebSocket;
     try {
@@ -252,40 +246,41 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
       const perm = await requestRecordingPermissionsAsync();
       if (connectAttempt.current !== attempt) return;
       if (!perm.granted) {
-        reportLiveStartFailure("Gemini Live нужен доступ к микрофону. Разрешите его в настройках Android.");
+        reportLiveStartFailure(t("Gemini Live нужен доступ к микрофону. Разрешите его в настройках Android."));
         return;
       }
       const foreground = await waitForVoiceForeground(AppState, 1600);
       if (connectAttempt.current !== attempt) return;
       permissionInFlight.current = false;
       if (!foreground) {
-        reportLiveStartFailure("Откройте Jarvis на экране и повторите запуск Gemini Live.");
+        reportLiveStartFailure(t("Откройте Jarvis на экране и повторите запуск Gemini Live."));
         return;
       }
-      setLiveOpeningLabel("Настраиваю звук…");
+      setLiveOpeningLabel(t("Настраиваю звук…"));
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       if (connectAttempt.current !== attempt) return;
-      setLiveOpeningLabel("Подключаюсь к Gemini Live…");
+      setLiveOpeningLabel(t("Подключаюсь к Gemini Live…"));
       void Promise.resolve().then(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)).catch(() => {});
       ws = client.openSocket("/ws/voice/live", {
         voice: selectedVoice,
+        language: dictationLanguage,
         session_id: sessionId,
         ...(livePcm ? { audio_delivery: "stream" } : {}),
       });
       wsRef.current = ws;
     } catch {
       if (connectAttempt.current !== attempt) return;
-      reportLiveStartFailure("Не удалось запустить звук или соединение Gemini Live. Повторите попытку.");
+      reportLiveStartFailure(t("Не удалось запустить звук или соединение Gemini Live. Повторите попытку."));
       return;
     }
     connectTimer.current = setTimeout(() => {
       if (wsRef.current !== ws) return;
-      reportLiveStartFailure("Gemini Live не ответил вовремя. Повторите попытку или выберите STT + TTS.");
+      reportLiveStartFailure(t("Gemini Live не ответил вовремя. Повторите попытку или выберите STT + TTS."));
     }, 15000);
     if (livePcm) audioWatch.current = setInterval(() => {
       const state = livePcm.status();
       if (state < 0) {
-        appendLine("system", "Android не смог воспроизвести звук Gemini Live. Повторите или выберите STT + TTS.");
+        appendLine("system", t("Android не смог воспроизвести звук Gemini Live. Повторите или выберите STT + TTS."));
         disconnectLive();
       } else if (state === 0 && isPlayingLiveRef.current) {
         isPlayingLiveRef.current = false;
@@ -303,11 +298,11 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
         const finalUserInput = userTurn.current.accept(msg);
         if (msg.type === "ready") {
           if (!connectingRef.current) return;
-          setLiveOpeningLabel("Запускаю микрофон…");
+          setLiveOpeningLabel(t("Запускаю микрофон…"));
           try {
             await micStream.start();
           } catch {
-            if (wsRef.current === ws) reportLiveStartFailure("Соединение открыто, но Android не запустил микрофон.");
+            if (wsRef.current === ws) reportLiveStartFailure(t("Соединение открыто, но Android не запустил микрофон."));
             return;
           }
           if (wsRef.current !== ws) {
@@ -318,12 +313,15 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
           connectTimer.current = null;
           connectingRef.current = false;
           setLiveStatus("connected");
-          appendLine("system", "Gemini Live подключён. Говорите...");
-        } else if (msg.type === "transcript" && msg.text) {
-          appendLine(msg.role === "user" ? "user" : "assistant", msg.text);
+          appendLine("system", t("Gemini Live подключён. Говорите..."));
+        } else if (msg.type === "transcript" && typeof msg.text === "string") {
+          if (msg.role === "user" || msg.role === "assistant") {
+            const role = msg.role, sequence = transcriptTurn.current, delta = msg.text;
+            setLines(prev => pushLiveTranscript(prev, sequence, role, delta));
+          }
         } else if (msg.type === "tool" && msg.name) {
           if (msg.status === "running") {
-            appendLine("tool", `Инструмент: ${msg.name}...`);
+            appendLine("tool", `${t("Инструмент:")} ${msg.name}...`);
           }
         } else if (msg.type === "audio" && msg.data) {
           if (skipCurrentReply.current) return;
@@ -344,22 +342,24 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
             pending.chunks.push(msg.data);
           }
         } else if (msg.type === "turn_complete") {
+          transcriptTurn.current += 1;
           lastTurnComplete.current = true;
           skipCurrentReply.current = false;
           const local = !localActionOpen.current && Platform.OS === "android" && finalUserInput &&
-            classifyLocalVoiceCommand(finalUserInput, true);
+            classifyLocalVoiceCommand(finalUserInput, true, dictationLanguage);
           if (local && finalUserInput) {
             localActionOpen.current = true;
             cancelLiveAudio();
             void applyLocalVoiceCommand(local, finalUserInput, "live").catch(() => {
               if (wsRef.current !== ws) return;
               localActionOpen.current = false;
-              appendLine("system", "Не удалось открыть действие. Повтори команду.");
+              appendLine("system", t("Не удалось открыть действие. Повтори команду."));
             });
           } else {
             flushLiveAudio();
           }
         } else if (msg.type === "interrupted") {
+          transcriptTurn.current += 1;
           skipCurrentReply.current = false;
           cancelLiveAudio();
         } else if (msg.type === "end_conversation") {
@@ -374,23 +374,23 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
           }
           if (wsRef.current === ws) disconnectLive();
         } else if (msg.type === "error") {
-          reportLiveStartFailure("Gemini Live вернул ошибку сервера. Повторите попытку или выберите STT + TTS.");
+          reportLiveStartFailure(t("Gemini Live вернул ошибку сервера. Повторите попытку или выберите STT + TTS."));
         }
       } catch {
         if (wsRef.current !== ws) return;
-        appendLine("system", "Ошибка звука Gemini Live. Повторите или выберите STT + TTS.");
+        appendLine("system", t("Ошибка звука Gemini Live. Повторите или выберите STT + TTS."));
         disconnectLive();
       }
     };
 
     ws.onerror = () => {
       if (wsRef.current !== ws) return;
-      reportLiveStartFailure("Не удалось открыть соединение Gemini Live. Проверьте сеть и повторите попытку.");
+      reportLiveStartFailure(t("Не удалось открыть соединение Gemini Live. Проверьте сеть и повторите попытку."));
     };
 
     ws.onclose = () => {
       if (wsRef.current !== ws) return;
-      reportLiveStartFailure("Соединение с Gemini Live закрыто. Нажмите «Начать разговор», чтобы подключиться снова.");
+      reportLiveStartFailure(t("Соединение с Gemini Live закрыто. Нажмите «Начать разговор», чтобы подключиться снова."));
     };
   };
 
@@ -416,13 +416,13 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
     try {
       const items = service === "Spotify"
         ? (await searchSpotify(client, query)).map(({ id, title, artist }) => ({ id, title, subtitle: artist }))
-        : (await searchYoutube(client, query, activeBrain, sessionId)).map(({ id, title, channel }) => ({ id, title, subtitle: channel }));
+        : (await searchYoutube(client, query, activeBrain, sessionId)).map(({ id, title, channel }) => ({ id, title: t(title), subtitle: channel }));
       if (mediaGeneration.current === generation) setMediaSheet({ state: "ready", query, service, items });
     } catch (error) {
       if (mediaGeneration.current === generation) {
         setMediaSheet({
           state: "error", query, service,
-          message: error instanceof Error ? error.message : "Поиск не удался.",
+          message: error instanceof Error ? t(error.message) : t("Поиск не удался."),
         });
       }
     } finally {
@@ -438,14 +438,15 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
     try {
       await Linking.openURL(url);
     } catch {
-      Alert.alert(service, "Не удалось открыть ссылку. Проверь, что на телефоне есть браузер.");
+      Alert.alert(service, t("Не удалось открыть ссылку. Проверь, что на телефоне есть браузер."));
     }
   };
 
   const applyLocalVoiceCommand = async (command: LocalVoiceCommand, text: string, source: "local" | "live") => {
     if (command.kind === "phone") {
+      if (source === "local") appendLine("user", text);
       closeMediaSearch();
-      appendLine("system", "Распознана команда телефона. Действие откроется после выбора.");
+      appendLine("system", t("Распознана команда телефона. Действие откроется после выбора."));
       setPhoneDraft(command.command);
     } else if (command.kind === "open") {
       if (source === "live") {
@@ -459,8 +460,8 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
     }
   };
 
-  const dispatchLocalVoiceInput = async (text: string): Promise<boolean> => {
-    const command = classifyLocalVoiceCommand(text, Platform.OS === "android");
+  const dispatchLocalVoiceInput = async (text: string, language = dictationLanguage): Promise<boolean> => {
+    const command = classifyLocalVoiceCommand(text, Platform.OS === "android", language);
     if (!command) return false;
     await applyLocalVoiceCommand(command, text, "local");
     return true;
@@ -481,31 +482,35 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
     }
   };
 
-  const runVoiceTurnText = async (transcript: string) => {
+  const runVoiceTurnText = async (transcript: string, language = dictationLanguage) => {
     setTurnBusy(true);
     try {
-      if (await dispatchLocalVoiceInput(transcript)) return;
+      if (await dispatchLocalVoiceInput(transcript, language)) return;
       appendLine("user", transcript);
       const res = await client.voiceTurn({
         transcript,
+        language,
         brain: activeBrain,
         session_id: sessionId || undefined,
       });
       appendLine("assistant", res.reply);
-      await speakText(res.reply, `turn_${Date.now()}`, selectedVoice);
+      await speakText(res.reply, `turn_${Date.now()}`, selectedVoice, language);
     } catch (e) {
-      appendLine("system", `Ошибка: ${e instanceof Error ? e.message : String(e)}`);
+      appendLine("system", `${t("Ошибка")}: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setTurnBusy(false);
     }
   };
 
+  const recordingLanguage = useRef<AppLanguage>(dictationLanguage);
+
   const toggleTurnRecord = async () => {
     if (turnBusy) return;
     if (!turnRecording) {
+      recordingLanguage.current = dictationLanguage;
       const perm = await requestRecordingPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert("Микрофон", "Разрешите доступ к микрофону в настройках.");
+        Alert.alert(t("Микрофон"), t("Разрешите доступ к микрофону в настройках."));
         return;
       }
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
@@ -522,17 +527,18 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
       await recorder.stop();
       await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
       const uri = recorder.uri;
-      if (!uri) throw new Error("Аудио не записано");
-      const transcript = await client.transcribeAudioFile(uri, "voice.m4a", "audio/mp4");
+      if (!uri) throw new Error(t("Аудио не записано"));
+      const language = recordingLanguage.current;
+      const transcript = await client.transcribeAudioFile(uri, "voice.m4a", "audio/mp4", language);
       const cleanTranscript = typeof transcript === "string" ? transcript.trim() : "";
       if (!cleanTranscript) {
-        appendLine("system", "Речь не распознана, попробуйте ещё раз");
+        appendLine("system", t("Речь не распознана, попробуйте ещё раз"));
         setTurnBusy(false);
         return;
       }
-      await runVoiceTurnText(cleanTranscript);
+      await runVoiceTurnText(cleanTranscript, language);
     } catch (e) {
-      appendLine("system", `Ошибка STT: ${e instanceof Error ? e.message : String(e)}`);
+      appendLine("system", `${t("Ошибка STT")}: ${e instanceof Error ? e.message : String(e)}`);
       setTurnBusy(false);
     }
   };
@@ -571,7 +577,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
         <Pressable onPress={() => setVoicePickerOpen(true)} style={styles.voiceBtn}>
           <Ionicons name="volume-high-outline" size={16} color={COLORS.amber} />
           <Text numberOfLines={1} style={styles.voiceBtnText}>
-            Голос: {currentVoice.label}
+            {t("Голос:")} {t(currentVoice.label)}
           </Text>
           <Ionicons name="chevron-down" size={16} color={COLORS.textMuted} />
         </Pressable>
@@ -580,9 +586,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
       {mode === "live" && liveConfigured === false && (
         <View style={styles.warnBox}>
           <Ionicons name="information-circle-outline" size={18} color={COLORS.amber} />
-          <Text style={styles.warnText}>
-            Gemini API ключ не настроен на сервере - переключитесь на вкладку «STT + Edge TTS» выше.
-          </Text>
+          <Text style={styles.warnText}>{t("Gemini API ключ не настроен на сервере - переключитесь на вкладку «STT + Edge TTS» выше.")}</Text>
         </View>
       )}
 
@@ -599,7 +603,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
             <Pressable
               onPress={() => { void startLive(); }}
               accessibilityRole="button"
-              accessibilityLabel={liveStatus === "idle" ? "Начать Gemini Live" : "Остановить Gemini Live"}
+              accessibilityLabel={liveStatus === "idle" ? t("Начать Gemini Live") : t("Остановить Gemini Live")}
               style={[
                 styles.orbButton,
                 liveStatus === "connected" && styles.orbLiveActive,
@@ -617,18 +621,18 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
               )}
             </Pressable>
             <Pressable accessibilityRole="button" onPress={() => { void startLive(); }} style={styles.liveAction}>
-              <Text style={styles.liveActionText}>{liveStatus === "idle" ? "Начать разговор" : "Остановить"}</Text>
+              <Text style={styles.liveActionText}>{liveStatus === "idle" ? t("Начать разговор") : t("Остановить")}</Text>
             </Pressable>
             <Text accessibilityLiveRegion="polite" style={styles.orbLabel}>
               {liveStatus === "idle"
-                ? "Голосовой режим Gemini Live"
+                ? t("Голосовой режим Gemini Live")
                 : liveStatus === "connecting"
                 ? liveOpeningLabel
                 : liveSpeaking || speakingId === "gemini-live"
-                ? "Jarvis отвечает..."
+                ? t("Jarvis отвечает...")
                 : muted
-                ? "Микрофон на паузе"
-                : "Слушаю вас в реальном времени..."}
+                ? t("Микрофон на паузе")
+                : t("Слушаю вас в реальном времени...")}
             </Text>
             {liveStatus === "connected" && (liveSpeaking || speakingId === "gemini-live") && (
               <Pressable onPress={() => {
@@ -637,13 +641,13 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
                 cancelLiveAudio();
               }} style={styles.muteBtn}>
                 <Ionicons name="pause" size={16} color={COLORS.text} />
-                <Text style={styles.muteText}>Перебить ответ</Text>
+                <Text style={styles.muteText}>{t("Перебить ответ")}</Text>
               </Pressable>
             )}
             {liveStatus === "connected" && (
               <Pressable onPress={() => setMuted((m) => !m)} style={styles.muteBtn}>
                 <Ionicons name={muted ? "mic-off" : "mic"} size={16} color={COLORS.text} />
-                <Text style={styles.muteText}>{muted ? "Включить микрофон" : "Пауза микрофона"}</Text>
+                <Text style={styles.muteText}>{muted ? t("Включить микрофон") : t("Пауза микрофона")}</Text>
               </Pressable>
             )}
           </>
@@ -669,12 +673,16 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
             </Pressable>
             <Text style={styles.orbLabel}>
               {turnRecording
-                ? "Идёт запись... Нажмите снова для отправки"
+                ? t("Идёт запись... Нажмите снова для отправки")
                 : turnBusy
-                ? "Распознаю и готовлю ответ..."
+                ? t("Распознаю и готовлю ответ...")
                 : speakingId
-                ? "Озвучиваю ответ... (нажмите микрофон чтобы задать новый)"
-                : "Скажи «Позвони Александру» или «Открой YouTube»"}
+                ? t("Озвучиваю ответ... (нажмите микрофон чтобы задать новый)")
+                : dictationLanguage === "pl"
+                ? "Mów po polsku"
+                : dictationLanguage === "en"
+                ? "Speak in English"
+                : t("Скажи «Позвони Александру» или «Открой YouTube»")}
             </Text>
           </>
         )}
@@ -687,9 +695,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
         style={styles.transcriptList}
         contentContainerStyle={styles.transcriptContent}
         ListEmptyComponent={
-          <Text style={styles.emptyTranscript}>
-            Здесь будет отображаться стенограмма вашего голосового диалога.
-          </Text>
+          <Text style={styles.emptyTranscript}>{t("Здесь будет отображаться стенограмма вашего голосового диалога.")}</Text>
         }
         renderItem={({ item }) => (
           <View
@@ -702,19 +708,25 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
           >
             <Text style={styles.lineRole}>
               {item.role === "user"
-                ? "Вы"
+                ? t("Вы")
                 : item.role === "assistant"
                 ? "Jarvis"
                 : item.role === "tool"
                 ? "MCP"
-                : "Система"}
+                : t("Система")}
             </Text>
             <Text selectable style={styles.lineText}>
-              {item.text}
+              {item.text.trim()}
             </Text>
           </View>
         )}
       />
+
+      {Platform.OS === "android" && (
+        <Text style={styles.buildLabel} accessibilityLabel={t("Версия Jarvis OS") + " " + appConfig.expo.version}>
+          Jarvis OS {appConfig.expo.version} · {t("Скажи «Позвони Александру» или «Открой YouTube»")}
+        </Text>
+      )}
 
       {/* Quick Text Input inside Voice Session */}
       <View style={styles.textRow}>
@@ -724,8 +736,8 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
           onSubmitEditing={handleSendTextToLive}
           placeholder={
             mode === "live"
-              ? "Написать в живую сессию..."
-              : "Спросить голосовой движок текстом..."
+              ? t("Написать в живую сессию...")
+              : t("Спросить голосовой движок текстом...")
           }
           placeholderTextColor={COLORS.textMuted}
           style={styles.textInput}
@@ -735,7 +747,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
         </Pressable>
       </View>
 
-      {phoneDraft && <PhoneActionSheet command={phoneDraft} onClose={() => setPhoneDraft(null)} />}
+      {phoneDraft && <PhoneActionSheet language={dictationLanguage} command={phoneDraft} onClose={() => setPhoneDraft(null)} />}
 
       <Modal visible={mediaSheet !== null} transparent animationType="slide" onRequestClose={closeMediaSearch}>
         <View style={styles.modalOverlay} accessibilityViewIsModal>
@@ -745,7 +757,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
                 ? <Image source={require("../../assets/spotify-wordmark.png")} style={{ width: 104, height: 38, marginVertical: 5 }}
                     resizeMode="contain" accessibilityLabel="Spotify" />
                 : <Text accessibilityRole="header" style={styles.modalTitle}>YouTube</Text>}
-              <Pressable accessibilityRole="button" accessibilityLabel="Закрыть результаты" onPress={closeMediaSearch}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("Закрыть результаты")} onPress={closeMediaSearch}>
                 <Ionicons name="close" size={22} color={COLORS.text} />
               </Pressable>
             </View>
@@ -754,18 +766,18 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
                 <Pressable accessibilityRole="button"
                   onPress={() => { const service = mediaSheet.service; closeMediaSearch(); void openMediaUrl(MEDIA_HOME[service], service); }}
                   style={styles.voiceRow}>
-                  <Text style={styles.voiceName}>Открыть {mediaSheet.service}</Text>
+                  <Text style={styles.voiceName}>{t("Открыть")} {mediaSheet.service}</Text>
                 </Pressable>
               )}
-              {mediaSheet?.state === "loading" && <Text style={styles.voiceHint}>Ищу…</Text>}
+              {mediaSheet?.state === "loading" && <Text style={styles.voiceHint}>{t("Ищу…")}</Text>}
               {mediaSheet?.state === "error" && <Text style={styles.voiceHint}>{mediaSheet.message}</Text>}
               {mediaSheet?.state === "ready" && (
                 <>
-                  <Text style={styles.voiceHint}>Запрос: {mediaSheet.query}</Text>
-                  {mediaSheet.items.length === 0 && <Text style={styles.voiceHint}>Ничего не найдено.</Text>}
+                  <Text style={styles.voiceHint}>{t("Запрос:")} {mediaSheet.query}</Text>
+                  {mediaSheet.items.length === 0 && <Text style={styles.voiceHint}>{t("Ничего не найдено.")}</Text>}
                   {mediaSheet.items.map((item) => (
                     <Pressable key={item.id} accessibilityRole="button"
-                      accessibilityLabel={"Открыть в " + mediaSheet.service + ": " + item.title}
+                      accessibilityLabel={t("Открыть в") + " " + mediaSheet.service + ": " + item.title}
                       onPress={() => {
                         const url = mediaSheet.service === "Spotify" ? spotifyTrackUrl(item.id) : youtubeWatchUrl(item.id);
                         void openMediaUrl(url, mediaSheet.service);
@@ -775,7 +787,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
                       <View style={{ flex: 1 }}>
                         <Text style={styles.voiceName}>{item.title}</Text>
                         {!!item.subtitle && <Text style={styles.voiceHint}>{item.subtitle}</Text>}
-                        <Text style={styles.voiceHint}>Открыть в {mediaSheet.service}</Text>
+                        <Text style={styles.voiceHint}>{t("Открыть в")} {mediaSheet.service}</Text>
                       </View>
                       <Ionicons name="open-outline" size={18} color={COLORS.text} />
                     </Pressable>
@@ -786,7 +798,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
                 <Pressable accessibilityRole="button"
                   onPress={() => { void openMediaUrl(mediaSearchLink, mediaSheet.service); }}
                   style={styles.voiceRow}>
-                  <Text style={styles.voiceName}>Открыть поиск в {mediaSheet.service}</Text>
+                  <Text style={styles.voiceName}>{t("Открыть поиск в")} {mediaSheet.service}</Text>
                 </Pressable>
               )}
             </ScrollView>
@@ -804,7 +816,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
         <View style={styles.modalOverlay}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHead}>
-              <Text style={styles.modalTitle}>Выбор голоса Jarvis (12 голосов)</Text>
+              <Text style={styles.modalTitle}>{t("Выбор голоса Jarvis (12 голосов)")}</Text>
               <Pressable onPress={() => setVoicePickerOpen(false)}>
                 <Ionicons name="close" size={22} color={COLORS.text} />
               </Pressable>
@@ -823,9 +835,9 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.voiceName, active && { color: COLORS.amber }]}>
-                        {v.label}
+                        {t(v.label)}
                       </Text>
-                      <Text style={styles.voiceHint}>{v.styleHint}</Text>
+                      <Text style={styles.voiceHint}>{t(v.styleHint)}</Text>
                     </View>
                     {active && <Ionicons name="checkmark-circle" size={20} color={COLORS.amber} />}
                   </Pressable>
@@ -921,6 +933,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderLight,
   },
   muteText: { color: COLORS.text, fontSize: 12, fontWeight: "600" },
+  buildLabel: { color: COLORS.textMuted, textAlign: "center", fontSize: 11, marginHorizontal: 10, marginBottom: 6 },
   transcriptList: { flex: 1 },
   transcriptContent: { padding: 12, gap: 8, paddingBottom: 16 },
   emptyTranscript: {

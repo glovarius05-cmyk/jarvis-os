@@ -74,3 +74,52 @@ test("completed command destinations are fixed and phone actions remain Android-
   assert.equal(classification("Открой example.invalid"), null);
   assert.equal(classification("как открыть YouTube?"), null);
 });
+
+test("STT and complete Gemini turns accept conversational command wording", () => {
+  for (const [pieces, kind, service] of [
+    [["Открой, пожалуйста, ", "Ютьюб."], "open", "YouTube"],
+    [["Найди, пожалуйста, ", "на Ютьюбе обзор Pixel."], "search", "YouTube"],
+    [["Включи Спотифай."], "open", "Spotify"],
+    [["Поищи Спотифай ", "Сплин."], "search", "Spotify"],
+    [["Позвони, ", "пожалуйста, Александру."], "phone", undefined],
+  ]) {
+    const phrase = pieces.join("");
+    const turn = createLiveUserTurn();
+    for (const part of pieces) assert.equal(turn.accept(transcript("user", part)), null);
+    const stt = classification(phrase);
+    assert.equal(stt.kind, kind);
+    assert.equal(stt.service, service);
+    assert.deepEqual(classification(turn.accept(completed)), stt);
+  }
+  assert.equal(classification("Как открыть Ютьюб?"), null);
+  assert.equal(classification("Открой, пожалуйста, example.invalid"), null);
+  assert.equal(classification("Позвони, пожалуйста, Александру", false), null);
+  assert.equal(classification("Подготовь SMS Александру: Позвони, пожалуйста, завтра").command.contact.message,
+    "Позвони, пожалуйста, завтра");
+});
+
+test("Gemini transcript rows keep syllable boundaries from raw deltas and separate turns", () => {
+  const { pushLiveTranscript } = load("liveTranscriptRows");
+  let rows = [];
+  rows = pushLiveTranscript(rows, 1, "user", "Поз");
+  rows = pushLiveTranscript(rows, 1, "assistant", "Да");
+  for (const delta of ["вони", " ", "Александ", "ру."]) rows = pushLiveTranscript(rows, 1, "user", delta);
+  rows = pushLiveTranscript(rows, 1, "assistant", ", хорошо.");
+  rows = pushLiveTranscript(rows, 2, "user", "Новая команда");
+  assert.deepEqual(JSON.parse(JSON.stringify(rows.map(row => row.text))), [
+    "Позвони Александру.", "Да, хорошо.", "Новая команда",
+  ]);
+});
+
+test("named dialing and media commands respect the selected language and use the existing allowlist", () => {
+  const en = classifyLocalVoiceCommand("Call Alex", true, "en");
+  assert.equal(en.kind, "phone");
+  assert.deepEqual(JSON.parse(JSON.stringify(en.command.contact)), { kind: "dial", name: "Alex" });
+  assert.equal(classifyLocalVoiceCommand("Zadzwoń do Aleksandra.", true, "pl").command.contact.name, "Aleksandra");
+  assert.equal(classifyLocalVoiceCommand("Otwórz YouTube.", true, "pl").service, "YouTube");
+  assert.equal(classifyLocalVoiceCommand("Find Coldplay on Spotify", true, "en").query, "Coldplay");
+  assert.equal(classifyLocalVoiceCommand("Call Alex", false, "en"), null);
+  assert.equal(classifyLocalVoiceCommand("Call Alex and then call Sam", true, "en"), null);
+  assert.equal(classifyLocalVoiceCommand("Don't call Alex", true, "en"), null);
+  assert.equal(classifyLocalVoiceCommand("Otwórz obcą stronę", true, "pl"), null);
+});

@@ -8,6 +8,8 @@ and resync from active_snapshot() on reconnect.
 
 from __future__ import annotations
 
+from app.voice.language import reply_instruction
+
 import asyncio
 import time
 from collections import deque
@@ -172,6 +174,7 @@ class ChatRuntime:
         provider: str = "",
         model: str = "",
         run_mode: str = "full",
+        language: str = "",
     ) -> ChatJob:
         text = (user_text or "").strip()
         if not text:
@@ -222,6 +225,7 @@ class ChatRuntime:
                     run_mode=normalized_mode,
                     cancel_event=cancel_event,
                     user_message_id=user_msg.id,
+                    language=language,
                 )
             ),
             cancel_event=cancel_event,
@@ -263,6 +267,7 @@ class ChatRuntime:
         run_mode: str,
         cancel_event: asyncio.Event,
         user_message_id: int,
+        language: str = "",
     ) -> None:
         trace_handle = (
             self._telemetry.start_trace(
@@ -338,6 +343,10 @@ class ChatRuntime:
                     tdesc = (t.get("description") or "").replace("\n", " ").strip()
                     tool_lines.append(f"- `{tname}`: {tdesc[:120]}")
                 system_prompt = f"{system_prompt}\n" + "\n".join(tool_lines)
+
+            instruction = reply_instruction(language)
+            if instruction:
+                system_prompt += "\n\n# Response language\n" + instruction
 
             req = EngineRequest(
                 session_id=session_id,

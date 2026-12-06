@@ -1,3 +1,4 @@
+import { translate } from "./src/utils/uiLanguage";
 import { Ionicons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -5,6 +6,7 @@ import { ActivityIndicator, Alert, AppState, Image, Modal, Pressable, StyleSheet
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { JarvisApiClient, JarvisApiError } from "./src/api/client";
 import { COLORS } from "./src/constants/theme";
+import { APP_LANGUAGES, LANGUAGE_LABELS, type AppLanguage } from "./src/utils/appLanguage";
 import { ChatScreen } from "./src/screens/ChatScreen";
 import { ServerSetupScreen } from "./src/screens/ServerSetupScreen";
 import { TasksScreen } from "./src/screens/TasksScreen";
@@ -12,9 +14,11 @@ import { VaultScreen } from "./src/screens/VaultScreen";
 import { VoiceScreen } from "./src/screens/VoiceScreen";
 import {
   clearServerToken,
+  loadAppLanguage,
   loadObsidianSyncConfig,
   loadSavedVoice,
   loadServerConfig,
+  saveAppLanguage,
   saveObsidianSyncConfig,
   saveServerConfig,
   saveVoice,
@@ -29,8 +33,9 @@ export default function App() {
   const [serverConfig, setServerConfig] = useState<ServerConfig | null>(null);
   const [showSetup, setShowSetup] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [lang, setLang] = useState<"ru" | "en" | "pl">("ru");
-
+  const [lang, setLang] = useState<AppLanguage>("ru");
+  const t = (label: string) => translate(lang, label);
+  const saveLanguageRef = useRef(Promise.resolve());
   const [tab, setTab] = useState<TabId>("chat");
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [brains, setBrains] = useState<BrainItem[]>([]);
@@ -76,12 +81,14 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const [savedCfg, savedVoice, savedSync] = await Promise.all([
+        const [savedCfg, savedVoice, savedSync, savedLang] = await Promise.all([
           loadServerConfig(),
           loadSavedVoice(),
           loadObsidianSyncConfig(),
+          loadAppLanguage(),
         ]);
         setSelectedVoice(savedVoice);
+        setLang(savedLang);
         if (savedSync) setSyncConfig(savedSync);
         if (savedCfg) {
           setServerConfig(savedCfg);
@@ -117,6 +124,11 @@ export default function App() {
     setActiveBrain(br.active_brain);
   };
 
+  const handleSelectLanguage = (code: AppLanguage) => {
+    setLang(code);
+    saveLanguageRef.current = saveLanguageRef.current.then(() => saveAppLanguage(code)).catch(() => {});
+  };
+
   const handleSelectVoice = async (voiceId: string) => {
     setSelectedVoice(voiceId);
     await saveVoice(voiceId);
@@ -142,20 +154,20 @@ export default function App() {
         }
         if (!silent) {
           Alert.alert(
-            "Синхронизация Obsidian",
-            `Загружено на сервер: ${res.uploaded}\nСкачано на телефон: ${res.downloaded}\nБез изменений: ${res.unchanged}${res.errors.length ? `\nОшибки (${res.errors.length}): ${res.errors[0]}` : ""}`
+            t("Синхронизация Obsidian"),
+            `${t("Загружено на сервер")}: ${res.uploaded}\n${t("Скачано на телефон")}: ${res.downloaded}\n${t("Без изменений")}: ${res.unchanged}${res.errors.length ? `\n${t("Ошибки")} (${res.errors.length}): ${res.errors[0]}` : ""}`
           );
         }
       } catch (e) {
         if (!silent) {
-          Alert.alert("Ошибка синхронизации", e instanceof Error ? e.message : String(e));
+          Alert.alert(t("Ошибка синхронизации"), e instanceof Error ? e.message : String(e));
         }
       } finally {
         syncInFlightRef.current = false;
         setSyncingVault(false);
       }
     },
-    [activeBrain, client, syncConfig]
+    [activeBrain, client, syncConfig, lang]
   );
 
   const handlePickSyncFolder = async () => {
@@ -175,7 +187,7 @@ export default function App() {
       await saveObsidianSyncConfig(nextCfg);
       await runObsidianSync(nextCfg, false);
     } catch (e) {
-      Alert.alert("Папка Obsidian", e instanceof Error ? e.message : String(e));
+      Alert.alert(t("Папка Obsidian"), e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -218,7 +230,7 @@ export default function App() {
         <View style={styles.center}>
           <StatusBar style="light" />
           <ActivityIndicator size="large" color={COLORS.amber} />
-          <Text style={styles.bootText}>Подключаюсь к Jarvis OS...</Text>
+          <Text style={styles.bootText}>{t("Подключаюсь к Jarvis OS...")}</Text>
         </View>
       </SafeAreaProvider>
     );
@@ -230,6 +242,8 @@ export default function App() {
         <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
           <StatusBar style="light" />
           <ServerSetupScreen
+            language={lang}
+            onSelectLanguage={handleSelectLanguage}
             initialUrl={serverConfig?.baseUrl}
             onAuthenticated={handleAuthenticated}
             onCancel={serverConfig ? () => setShowSetup(false) : undefined}
@@ -247,7 +261,7 @@ export default function App() {
           <Pressable
             onPress={() => setSettingsOpen(true)}
             style={styles.settingsBtn}
-            accessibilityLabel={lang === "ru" ? "Настройки" : lang === "pl" ? "Ustawienia" : "Settings"}
+            accessibilityLabel={t("Настройки")}
           >
             <Image source={require("./assets/icon.png")} style={styles.logoImg} />
             <Ionicons name="settings-outline" size={16} color={COLORS.textSecondary} />
@@ -266,21 +280,23 @@ export default function App() {
           <Pressable style={styles.modalBackdrop} onPress={() => setSettingsOpen(false)}>
             <Pressable style={styles.dropdownCard} onPress={(e) => e.stopPropagation()}>
               <Text style={styles.dropdownTitle}>
-                {lang === "ru" ? "Настройки" : lang === "pl" ? "Ustawienia" : "Settings"}
+                {t("Настройки")}
               </Text>
 
               <Text style={styles.dropdownSection}>
-                {lang === "ru" ? "Язык" : lang === "pl" ? "Język" : "Language"}
+                {t("Язык интерфейса, диктовки и ответов")}
               </Text>
               <View style={styles.langRow}>
-                {(["ru", "en", "pl"] as const).map((code) => (
+                {APP_LANGUAGES.map((code) => (
                   <Pressable
                     key={code}
-                    onPress={() => setLang(code)}
+                    onPress={() => handleSelectLanguage(code)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: lang === code }}
                     style={[styles.langPill, lang === code && styles.langPillActive]}
                   >
                     <Text style={[styles.langPillText, lang === code && styles.langPillTextActive]}>
-                      {code.toUpperCase()}
+                      {LANGUAGE_LABELS[code]}
                     </Text>
                   </Pressable>
                 ))}
@@ -295,7 +311,7 @@ export default function App() {
               >
                 <Ionicons name="server-outline" size={18} color={COLORS.amber} />
                 <Text style={styles.menuItemText}>
-                  {lang === "ru" ? "Сервер и токен" : lang === "pl" ? "Serwer i token" : "Server & Token"}
+                  {t("Сервер и токен")}
                 </Text>
               </Pressable>
 
@@ -312,7 +328,7 @@ export default function App() {
               >
                 <Ionicons name="sync-outline" size={18} color={COLORS.amber} />
                 <Text style={styles.menuItemText}>
-                  {lang === "ru" ? "Синхронизация Obsidian" : lang === "pl" ? "Synchronizacja Obsidian" : "Obsidian Sync"}
+                  {t("Синхронизация Obsidian")}
                 </Text>
               </Pressable>
             </Pressable>
@@ -329,6 +345,7 @@ export default function App() {
               defaultProvider={status?.model?.main_provider || "openrouter"}
               defaultModel={status?.model?.main_model || "openrouter/auto"}
               selectedVoice={selectedVoice}
+              dictationLanguage={lang}
               onChangeBrain={handleChangeBrain}
               onOpenServerSettings={() => setShowSetup(true)}
               onActiveSessionChange={setActiveSessionId}
@@ -340,11 +357,13 @@ export default function App() {
               activeBrain={activeBrain}
               sessionId={activeSessionId}
               selectedVoice={selectedVoice}
+              dictationLanguage={lang}
               onSelectVoice={handleSelectVoice}
             />
           )}
           {tab === "vault" && (
             <VaultScreen
+              language={lang}
               client={client}
               activeBrain={activeBrain}
               brains={brains}
@@ -358,16 +377,16 @@ export default function App() {
               onClearSyncFolder={handleClearSyncFolder}
             />
           )}
-          {tab === "tasks" && <TasksScreen client={client} activeBrain={activeBrain} />}
+          {tab === "tasks" && <TasksScreen language={lang} client={client} activeBrain={activeBrain} />}
         </View>
 
         <View style={styles.tabBar}>
           {(
             [
-              { id: "chat", label: "Чат", icon: "chatbubbles" },
-              { id: "voice", label: "Общение", icon: "headset" },
-              { id: "vault", label: "Заметки", icon: "library" },
-              { id: "tasks", label: "Задачи", icon: "checkbox" },
+              { id: "chat", label: t("Чат"), icon: "chatbubbles" },
+              { id: "voice", label: t("Общение"), icon: "headset" },
+              { id: "vault", label: t("Заметки"), icon: "library" },
+              { id: "tasks", label: t("Задачи"), icon: "checkbox" },
             ] as const
           ).map((item) => {
             const active = tab === item.id;

@@ -3,9 +3,10 @@ import { File, Paths } from "expo-file-system";
 import * as Speech from "expo-speech";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { JarvisApiClient } from "../api/client";
+import { SPEECH_LOCALES, type AppLanguage } from "../utils/appLanguage";
 import { isFemaleVoice } from "../utils/voiceHelpers";
 
-export function useVoicePlayer(client: JarvisApiClient | null) {
+export function useVoicePlayer(client: JarvisApiClient | null, language: AppLanguage = "ru") {
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const playerRef = useRef<AudioPlayer | null>(null);
   const tempFileRef = useRef<File | null>(null);
@@ -119,7 +120,7 @@ export function useVoicePlayer(client: JarvisApiClient | null) {
   );
 
   const speakText = useCallback(
-    async (text: string, itemId: string, voiceId?: string): Promise<void> => {
+    async (text: string, itemId: string, voiceId?: string, replyLanguage = language): Promise<void> => {
       if (!client || !text.trim()) return;
       if (speakingId === itemId) {
         stop();
@@ -128,7 +129,7 @@ export function useVoicePlayer(client: JarvisApiClient | null) {
 
       setSpeakingId(itemId);
       try {
-        const res = await client.synthesizeTtsBytes(text, voiceId);
+        const res = await client.synthesizeTtsBytes(text, voiceId, replyLanguage);
         if (res.bytes && res.bytes.length > 0) {
           await playAudioBytes(res.bytes, `tts_${Date.now()}.mp3`, itemId);
           return;
@@ -137,7 +138,7 @@ export function useVoicePlayer(client: JarvisApiClient | null) {
         const female = isFemaleVoice(voiceId || "");
         await new Promise<void>((resolve) => {
           Speech.speak(spoken, {
-            language: "ru-RU",
+            language: SPEECH_LOCALES[replyLanguage],
             pitch: female ? 1.1 : 0.94,
             rate: 1.0,
             onDone: () => {
@@ -158,7 +159,7 @@ export function useVoicePlayer(client: JarvisApiClient | null) {
         setSpeakingId(null);
       }
     },
-    [client, playAudioBytes, speakingId, stop]
+    [client, playAudioBytes, speakingId, stop, language]
   );
 
   return { speakingId, speakText, playAudioBytes, stop };

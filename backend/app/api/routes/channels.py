@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
+from app.voice.language import localized_voices
+
 from fastapi import APIRouter, Depends, File, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_container
 from app.container import AppContainer
-from app.voice.tts import strip_markdown_for_tts, synthesize_edge_tts
+from app.voice.tts import resolve_edge_voice_and_pitch, strip_markdown_for_tts, synthesize_edge_tts
 
 router = APIRouter(tags=["channels-voice"])
 
@@ -22,12 +26,14 @@ class VoiceTurnPayload(BaseModel):
     transcript: str = Field(..., min_length=1)
     session_id: str = ""
     brain: str | None = None
+    language: Literal['ru', 'en', 'pl'] | None = None
 
 
 class TTSPayload(BaseModel):
     text: str = Field(..., min_length=1)
     voice: str = ""
     rate: str = ""
+    language: Literal["ru", "en", "pl"] | None = None
 
 
 @router.get("/api/channels/telegram/status")
@@ -73,8 +79,10 @@ async def voice_turn(
         brain=brain,
         transcript=payload.transcript,
         session_id=payload.session_id,
+        **({'language': payload.language} if payload.language else {}),
     )
-    return result.to_dict()
+    # Existing Android APKs use reply; web clients use spoken_text and control fields.
+    return {**result.to_dict(), "reply": result.spoken_text}
 
 
 @router.post("/api/voice/tts")
@@ -86,9 +94,34 @@ async def voice_tts(
     voice = payload.voice or str(voice_cfg.get("tts_voice") or "ru-RU-DmitryNeural")
     rate = payload.rate or str(voice_cfg.get("tts_rate") or "+5%")
 
+    if payload.language:
+        resolved, _ = resolve_edge_voice_and_pitch(voice)
+        preferred, alternate = localized_voices(payload.language, resolved)
+        # Preserve voice timbre settings when the configured voice is already appropriate.
+        chosen = voice if preferred == resolved else preferred
+        audio, err = await synthesize_edge_tts(payload.text, voice=chosen, rate=rate)
+        if not audio and alternate:
+            audio, err = await synthesize_edge_tts(payload.text, voice=alternate, rate=rate)
+        if audio:
+            return Response(content=audio, media_type="audio/mpeg")
+        return {"fallback": "browser_speech_synthesis",
+                "spoken_text": strip_markdown_for_tts(payload.text), "reason": err}
+
     audio, err = await synthesize_edge_tts(payload.text, voice=voice, rate=rate)
-    if audio:
+    if audio and not err:
         return Response(content=audio, media_type="audio/mpeg")
+    if err == "No audio generated" or "no audio was received" in err.casefold():
+        # Edge occasionally returns no audio for a particular Russian voice/text pair.
+        # Prefer an entire reply in the alternate voice over silence or a cut-off MP3.
+        resolved_voice, _ = resolve_edge_voice_and_pitch(voice)
+        alternate = {
+            "ru-ru-dmitryneural": "ru-RU-SvetlanaNeural",
+            "ru-ru-svetlananeural": "ru-RU-DmitryNeural",
+        }.get(resolved_voice.casefold())
+        if alternate:
+            retry_audio, retry_err = await synthesize_edge_tts(payload.text, voice=alternate, rate=rate)
+            if retry_audio and not retry_err:
+                return Response(content=retry_audio, media_type="audio/mpeg")
     return {
         "fallback": "browser_speech_synthesis",
         "spoken_text": strip_markdown_for_tts(payload.text),
@@ -125,6 +158,7 @@ async def _run_stt_bytes(
             openai_key=openai_key,
             groq_key=groq_key,
             gemini_key=gemini_key,
+            prefer_ru_base=True,
         )
     except TypeError:
         text = await transcribe_audio_bytes(data, suffix=suffix, language=language)

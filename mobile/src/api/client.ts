@@ -1,3 +1,4 @@
+import type { AppLanguage } from "../utils/appLanguage";
 import { Platform } from "react-native";
 import type {
   AuthCredentialsPayload,
@@ -334,7 +335,7 @@ export class JarvisApiClient {
     body: JSON.stringify({ ...payload, action_id: "youtube_search_videos" }),
   });
 
-  voiceTurn = (payload: { transcript: string; brain?: string; session_id?: string }) =>
+  voiceTurn = (payload: { transcript: string; brain?: string; session_id?: string; language?: AppLanguage }) =>
     this.requestJson<{ transcript: string; reply: string; provider: string; model: string }>("/api/voice/turn", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -342,12 +343,13 @@ export class JarvisApiClient {
 
   synthesizeTtsBytes = async (
     text: string,
-    voice?: string
+    voice?: string,
+    language: AppLanguage = "ru",
   ): Promise<{ bytes?: Uint8Array; fallback?: string; spoken_text?: string }> => {
     const res = await fetch(`${this.baseUrl}/api/voice/tts`, {
       method: "POST",
       headers: this.authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ text, voice }),
+      body: JSON.stringify({ text, voice, language }),
     });
     if (!res.ok) {
       throw new JarvisApiError(res.status, `TTS HTTP ${res.status}`);
@@ -360,7 +362,7 @@ export class JarvisApiClient {
     return (await res.json()) as { fallback?: string; spoken_text?: string };
   };
 
-  transcribeAudioFile = async (uri: string, filename = "voice.m4a", mimeType = "audio/mp4"): Promise<string> => {
+  transcribeAudioFile = async (uri: string, filename = "voice.m4a", mimeType = "audio/mp4", language: AppLanguage = "ru"): Promise<string> => {
     try {
       const { File } = await import("expo-file-system");
       const file = new File(uri);
@@ -369,7 +371,7 @@ export class JarvisApiClient {
         const res64 = await fetch(`${this.baseUrl}/api/voice/stt-base64`, {
           method: "POST",
           headers: this.authHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({ audio_base64: b64, filename, language: "ru" }),
+          body: JSON.stringify({ audio_base64: b64, filename, language }),
         });
         if (res64.ok) {
           const data64 = (await res64.json()) as { text?: string };
@@ -384,6 +386,9 @@ export class JarvisApiClient {
       if (e instanceof JarvisApiError) throw e;
     }
 
+    if (language !== "ru") {
+      throw new Error(language === "pl" ? "Nie udało się przesłać nagrania do Jarvis." : "Could not send the recording to Jarvis.");
+    }
     const form = new FormData();
     form.append("file", {
       uri,

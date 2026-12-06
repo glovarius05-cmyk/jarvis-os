@@ -13,6 +13,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import wave
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,8 @@ from typing import Any
 import numpy as np
 
 _WHISPER_MODEL: Any = None
+_BASE_WHISPER_MODEL: Any = None
+_BASE_WHISPER_MODEL_LOCK = threading.Lock()
 FFMPEG_PATH = "/opt/homebrew/bin/ffmpeg" if Path("/opt/homebrew/bin/ffmpeg").exists() else "ffmpeg"
 
 
@@ -35,6 +38,20 @@ def _get_whisper_model() -> Any:
         # 'tiny' int8 runs in <0.5s on Apple Silicon / modern CPUs
         _WHISPER_MODEL = WhisperModel("tiny", device="cpu", compute_type="int8")
     return _WHISPER_MODEL
+
+
+def _is_polish(language: str | None) -> bool:
+    return (language or "").strip().lower().replace("_", "-") in {"pl", "pl-pl"}
+
+
+def _get_base_whisper_model() -> Any:
+    global _BASE_WHISPER_MODEL
+    with _BASE_WHISPER_MODEL_LOCK:
+        if _BASE_WHISPER_MODEL is None:
+            from faster_whisper import WhisperModel
+
+            _BASE_WHISPER_MODEL = WhisperModel("base", device="cpu", compute_type="int8", cpu_threads=2, local_files_only=True)
+    return _BASE_WHISPER_MODEL
 
 
 def _load_audio_as_float32(file_path: str) -> np.ndarray:
@@ -79,26 +96,30 @@ def _load_audio_as_float32(file_path: str) -> np.ndarray:
                 pass
 
 
-def _transcribe_sync(file_path: str, language: str = "ru") -> str:
+def _transcribe_sync(file_path: str, language: str = "ru", *, prefer_ru_base: bool = False) -> str:
     samples = _load_audio_as_float32(file_path)
     if len(samples) == 0:
         return ""
     try:
-        model = _get_whisper_model()
+        polish = _is_polish(language)
+        ru_base = prefer_ru_base and (language or "").strip().lower().replace("_", "-") in {"ru", "ru-ru"}
+        model = _get_base_whisper_model() if polish or ru_base else _get_whisper_model()
         segments, _info = model.transcribe(
             samples,
             beam_size=5,
-            language=language if language else None,
+            language="pl" if polish else "ru" if ru_base else language or None,
             vad_filter=True,
         )
+        if polish or ru_base:
+            return "".join(s.text for s in segments).strip()
         return " ".join(s.text.strip() for s in segments).strip()
     except Exception:
         return ""
 
 
-async def transcribe_audio_file(file_path: str, language: str = "ru") -> str:
+async def transcribe_audio_file(file_path: str, language: str = "ru", *, prefer_ru_base: bool = False) -> str:
     """Transcribe a local audio file asynchronously."""
-    return await asyncio.to_thread(_transcribe_sync, file_path, language)
+    return await asyncio.to_thread(_transcribe_sync, file_path, language, prefer_ru_base=prefer_ru_base)
 
 
 def _guess_audio_mime(filename: str) -> str:
@@ -218,6 +239,8 @@ async def transcribe_audio_bytes(
     openai_key: str = "",
     groq_key: str = "",
     gemini_key: str = "",
+    *,
+    prefer_ru_base: bool = False,
 ) -> str:
     """Transcribe in-memory audio bytes (.ogg from Telegram, .webm, or .m4a from mobile)."""
     if not data:
@@ -229,7 +252,9 @@ async def transcribe_audio_bytes(
             f.write(data)
             temp_input = f.name
         try:
-            local_text = await transcribe_audio_file(temp_input, language=language)
+            local_text = await transcribe_audio_file(
+                temp_input, language=language, **({"prefer_ru_base": True} if prefer_ru_base else {})
+            )
             if local_text:
                 return local_text
         except Exception:
@@ -240,6 +265,10 @@ async def transcribe_audio_bytes(
                     os.unlink(temp_input)
                 except OSError:
                     pass
+
+    # Polish dictation stays on the VPS even if no speech was recognized.
+    if _is_polish(language):
+        return ""
 
     # 2. Fall back to cloud Whisper / Gemini
     if groq_key or openai_key or gemini_key:

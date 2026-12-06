@@ -3,7 +3,10 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import type { ObsidianSyncConfig, ServerConfig } from "../types/api";
 
+import { normalizeAppLanguage, type AppLanguage } from "../utils/appLanguage";
+
 const KEYS = {
+  language: "jarvis_mobile_language",
   baseUrl: "jarvis_mobile_base_url",
   token: "jarvis_mobile_session_token",
   username: "jarvis_mobile_username",
@@ -61,6 +64,14 @@ export async function saveServerConfig(cfg: ServerConfig): Promise<void> {
 export async function clearServerToken(): Promise<void> {
   await deleteItem(KEYS.token);
   await deleteItem(KEYS.username);
+}
+
+export async function loadAppLanguage(): Promise<AppLanguage> {
+  return normalizeAppLanguage(await getItem(KEYS.language).catch(() => ""));
+}
+
+export async function saveAppLanguage(language: AppLanguage): Promise<void> {
+  await setItem(KEYS.language, language);
 }
 
 export async function loadSavedVoice(): Promise<string> {

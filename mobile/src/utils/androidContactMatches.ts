@@ -12,15 +12,44 @@ export function contactNameTokens(input: string): string[] {
   return input.normalize("NFC").toLowerCase().replace(/ё/g, "е").match(/\p{L}+/gu) || [];
 }
 
-/** Keep one conservative prefix for Android's local indexed name lookup. */
+// Fold common Russian grammatical endings and keep a small explicit nickname set.
 function nameStem(token: string): string {
   return /^[а-я]{4,}$/u.test(token) ? token.replace(/(?:ого|ему|ому|ой|ую|[аеёиуыюяйь])$/u, "") : token;
 }
+const ALIASES = [
+  ["александр", "саш", "сан", "шур"],
+  ["алексей", "алексе", "леш"],
+  ["владимир", "владзимир", "вов", "волод"],
+  ["дмитрий", "дмитри", "дим"],
+  ["михаил", "миш"],
+  ["николай", "никола", "кол"],
+  ["сергей", "серге", "сереж"],
+  ["евгений", "евгени", "жен"],
+  ["екатерин", "кат"],
+  ["елена", "елен", "лен"],
+  ["олег", "олеж"],
+  ["лев", "льв"],
+];
+
+function aliasesFor(token: string): string[] {
+  const stem = nameStem(token);
+  return ALIASES.find(group => group.includes(token) || group.includes(stem)) || [];
+}
 
 export function contactLookupFilters(name: string): string[] {
-  const first = contactNameTokens(name)[0];
-  if (!first || first.length < 2) return [];
-  return [...new Set([first, nameStem(first)])].filter((part) => part.length >= 2).slice(0, 2);
+  const tokens = contactNameTokens(name).filter(t => t.length >= 2).slice(0, 4);
+  const cores = tokens.flatMap(token => [token, nameStem(token)]);
+  const aliases = tokens.flatMap(aliasesFor);
+  return [...new Set([...cores, ...aliases])].filter(part => part.length >= 2 && part.length <= 75).slice(0, 8);
+}
+
+function tokenScore(query: string, name: string): number {
+  if (name === query) return 6;
+  const q = nameStem(query), n = nameStem(name);
+  if (q.length >= 3 && n === q) return 5;
+  if (aliasesFor(query).some(alias => aliasesFor(name).includes(alias))) return 3;
+  if (query.length >= 3 && name.startsWith(query)) return 2;
+  return 0;
 }
 
 function label(value: unknown, max: number): string {
@@ -41,11 +70,7 @@ export function rankContactNumbers(name: string, raw: unknown): AndroidContactNu
     const key = contactId + ":" + phone;
     if (seen.has(key)) continue;
     const tokens = contactNameTokens(displayName);
-    const scores = query.map((q) => Math.max(0, ...tokens.map((token) =>
-      token === q ? 4 :
-        nameStem(q).length >= 3 && nameStem(q) === nameStem(token) ? 3 :
-        q.length >= 3 && token.startsWith(q) ? 1 : 0,
-    )));
+    const scores = query.map(q => Math.max(0, ...tokens.map(token => tokenScore(q, token))));
     if (scores.some((score) => score === 0)) continue;
     seen.add(key);
     matches.push({ score: scores.reduce((sum, score) => sum + score, 0),

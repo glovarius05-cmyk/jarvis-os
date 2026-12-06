@@ -1,3 +1,4 @@
+import type { AppLanguage } from "./appLanguage";
 import { parsePhoneCommand, type PhoneCommandResult } from "./androidPhoneCommand";
 import { mobileVoiceInput } from "./mobileVoiceInput";
 import { parseSpotifyCommand } from "./spotifySearch";
@@ -13,13 +14,42 @@ export type LocalVoiceCommand =
   | { kind: "open"; service: MediaService }
   | { kind: "search"; service: MediaService; query: string };
 
-export function classifyLocalVoiceCommand(text: string, isAndroid: boolean): LocalVoiceCommand | null {
-  const input = mobileVoiceInput(text);
+// Map only explicit, selected-language command heads; the existing Android parser
+// still validates the full action, number/name and draft. Never touch dictated content.
+function canonicalCommand(text: string, language: AppLanguage): string {
+  if (language === "ru") return text;
+  const match = language === "pl"
+    ? /^(otwórz|uruchom|znajdź|wyszukaj|zadzwoń\s+do|zadzwoń\s+pod\s+numer)\s+(.+)$/iu.exec(text)
+    : /^(open|launch|find|search(?:\s+for)?|call|dial)\s+(.+)$/iu.exec(text);
+  if (!match) return text;
+  const head = match[1].toLowerCase();
+  const rest = match[2];
+  if (/^(?:call|dial|zadzwoń)/u.test(head)) {
+    if (/\b(?:and then|then|or|a następnie|a potem|lub)\b/iu.test(rest)) return text;
+    return "позвони " + rest;
+  }
+  if (/^(?:open|launch|otwórz|uruchom)$/u.test(head)) {
+    if (/^(?:youtube|spotify)$/iu.test(rest)) return "открой " + rest;
+    if (/^(?:camera|aparat)$/iu.test(rest)) return "открой камеру";
+    if (/^(?:wi-fi(?:\s+settings)?|ustawienia\s+wi-fi)$/iu.test(rest)) return "открой Wi-Fi";
+    return text;
+  }
+  const direct = /^(?:(?:on|in|na|w)\s+)?(youtube|spotify)\s*[:—-]?\s+(.+)$/iu.exec(rest);
+  const reversed = /^(.+?)\s+(?:on|in|na|w)\s+(youtube|spotify)$/iu.exec(rest);
+  if (direct) return "найди в " + direct[1] + " " + direct[2];
+  if (reversed) return "найди в " + reversed[2] + " " + reversed[1];
+  return text;
+}
+
+export function classifyLocalVoiceCommand(
+  text: string, isAndroid: boolean, language: AppLanguage = "ru",
+): LocalVoiceCommand | null {
+  const input = canonicalCommand(mobileVoiceInput(text), language);
   if (!input || /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(input)) return null;
   const phone = isAndroid ? parsePhoneCommand(input) : null;
   if (phone) return { kind: "phone", command: phone };
   if (isOpenYoutubeCommand(input)) return { kind: "open", service: "YouTube" };
-  if (/^(?:открой|запусти|покажи)\s+(?:приложение\s+)?(?:spotify|спотифай|спотифи)$/iu.test(input)) {
+  if (/^(?:открой|запусти|включи|покажи)\s+(?:приложение\s+)?(?:spotify|спотифай|спотифи)$/iu.test(input)) {
     return { kind: "open", service: "Spotify" };
   }
   const spotify = parseSpotifyCommand(input);

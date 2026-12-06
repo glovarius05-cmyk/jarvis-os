@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
-import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.MediaStore
 import android.provider.Settings
@@ -16,6 +15,8 @@ import com.facebook.react.common.LifecycleState
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.text.Normalizer
+import java.util.Locale
 
 class PhoneActionsModule : Module() {
   override fun definition() = ModuleDefinition {
@@ -24,32 +25,35 @@ class PhoneActionsModule : Module() {
     AsyncFunction("lookupContactNumbers") { filters: List<String> ->
       val context = checkNotNull(appContext.reactContext)
       check(context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
-      require(filters.size in 1..2 && filters.all { it.matches(NAME_FILTER) })
+      require(filters.size in 1..8 && filters.all { it.matches(NAME_FILTER) })
+      val needles = filters.map(::foldName).distinct()
       val columns = arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME, Phone.NUMBER, Phone.TYPE, Phone.LABEL)
-      val result = linkedMapOf<String, Map<String, String>>()
-      for (filter in filters) {
-        // Use Android's local name index, not enterprise or remote-directory contacts.
-        val uri = Phone.CONTENT_FILTER_URI.buildUpon().appendPath(filter)
-          .appendQueryParameter(ContactsContract.DIRECTORY_PARAM_KEY, ContactsContract.Directory.DEFAULT.toString())
-          .appendQueryParameter(Phone.SEARCH_PHONE_NUMBER_KEY, "false")
-          .appendQueryParameter(Phone.SEARCH_DISPLAY_NAME_KEY, "true")
-          .build()
-        val cursor = checkNotNull(context.contentResolver.query(uri, columns, null, null, null))
-        cursor.use {
-          var examined = 0
-          while (examined++ < 120 && it.moveToNext()) {
-            val id = it.getLong(0).toString()
-            val name = it.getString(1)?.trim().orEmpty()
-            val raw = it.getString(2).orEmpty().trim()
-            if (!raw.matches(FORMATTED_PHONE) || name.isEmpty()) continue
-            val phone = raw.replace(PHONE_SEPARATORS, "")
-            if (!phone.matches(PHONE_NUMBER)) continue
-            val label = Phone.getTypeLabel(context.resources, it.getInt(3), it.getString(4)).toString()
-            result.putIfAbsent("$id:$phone", mapOf("contactId" to id, "name" to name, "phone" to phone, "label" to label))
+      // Query local phone rows directly. Android's FILTER_URI may drop inflected Cyrillic
+      // names or use a vendor-specific index; the private address book stays on-device.
+      val result = linkedMapOf<String, Pair<Int, Map<String, String>>>()
+      val cursor = checkNotNull(context.contentResolver.query(Phone.CONTENT_URI, columns, null, null, null))
+      cursor.use {
+        var examined = 0
+        while (examined++ < 20000 && it.moveToNext()) {
+          val id = it.getLong(0).toString()
+          val name = it.getString(1)?.trim().orEmpty()
+          val raw = it.getString(2).orEmpty().trim()
+          if (!raw.matches(FORMATTED_PHONE) || name.isEmpty()) continue
+          val phone = raw.replace(PHONE_SEPARATORS, "")
+          if (!phone.matches(PHONE_NUMBER)) continue
+          val tokens = NAME_TOKEN.findAll(foldName(name)).map { x -> x.value }.toList()
+          var score = 0
+          for (needle in needles) {
+            score += when { tokens.any { token -> token == needle } -> 3
+              tokens.any { token -> token.startsWith(needle) } -> 1
+              else -> 0 }
           }
+          if (score == 0) continue
+          val label = runCatching { Phone.getTypeLabel(context.resources, it.getInt(3), it.getString(4)).toString() }.getOrDefault("")
+          result.putIfAbsent("$id:$phone", score to mapOf("contactId" to id, "name" to name, "phone" to phone, "label" to label))
         }
       }
-      result.values.toList()
+      result.values.sortedByDescending { it.first }.take(240).map { it.second }
     }
 
     AsyncFunction("openCamera") { ->
@@ -95,7 +99,11 @@ class PhoneActionsModule : Module() {
     }
   }
 
+  private fun foldName(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT).replace('ё', 'е')
+
   private companion object {
+    val NAME_TOKEN = Regex("""\p{L}+""")
     val NAME_FILTER = Regex("""\p{L}{2,75}""")
     val FORMATTED_PHONE = Regex("""\+?[0-9() .\s-]{7,30}""")
     val PHONE_SEPARATORS = Regex("""[() .\s-]""")

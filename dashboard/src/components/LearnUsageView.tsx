@@ -1,3 +1,4 @@
+import { useUiLabels } from "../i18n/ui";
 import { useCallback, useEffect, useState } from "react";
 import {
   BarChart3,
@@ -16,6 +17,7 @@ import { api, type ApprovalItem, type ExperienceItem } from "../api/client";
 import { StateView, StatusBadge } from "./ui";
 
 export function LearnUsageView() {
+  const ui = useUiLabels();
   const [commits, setCommits] = useState<
     { sha: string; short_sha: string; date: string; message: string; is_learning: boolean }[]
   >([]);
@@ -138,7 +140,7 @@ export function LearnUsageView() {
     <div className="mx-auto max-w-5xl space-y-6 p-8">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-4">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Self-Learning & Usage</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">{ui("Self-Learning & Usage")}</h2>
           <p className="text-sm text-zinc-400">
             Read-only extraction fork -&gt; secret/injection scan -&gt; trusted promote() -&gt; 1-click Git rollback.
           </p>
@@ -149,15 +151,13 @@ export function LearnUsageView() {
             disabled={running}
             className="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-500"
           >
-            Dry Run
-          </button>
+            {ui("Dry Run")}</button>
           <button
             onClick={() => void handleLearn(false)}
             disabled={running}
             className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-400"
           >
-            <Sparkles className="h-3.5 w-3.5" /> Learn Now
-          </button>
+            <Sparkles className="h-3.5 w-3.5" /> {ui("Learn Now")}</button>
         </div>
       </header>
 
@@ -194,18 +194,17 @@ export function LearnUsageView() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
-            <span>Self-Healing Memory (Experience & Patch Database)</span>
+            <span>{ui("Self-Healing Memory (Experience & Patch Database)")}</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-400">
-              {expStats?.total_solutions ?? 0} Remembered Solutions
-            </span>
+              {expStats?.total_solutions ?? 0} {ui("Remembered Solutions")}</span>
             <button
               onClick={() => setShowAddForm(!showAddForm)}
               className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700 hover:text-white"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>{showAddForm ? "Cancel" : "Add Fix"}</span>
+              <span>{showAddForm ? ui("Cancel") : ui("Add Fix")}</span>
             </button>
           </div>
         </div>
@@ -218,7 +217,7 @@ export function LearnUsageView() {
         {/* Add Fix Form */}
         {showAddForm && (
           <form onSubmit={handleRecordFix} className="space-y-3 rounded-lg border border-zinc-700/80 bg-zinc-950 p-4">
-            <p className="text-xs font-semibold text-zinc-200">Record a New Error Solution</p>
+            <p className="text-xs font-semibold text-zinc-200">{ui("Record a New Error Solution")}</p>
             <div className="space-y-2">
               <input
                 type="text"
@@ -228,7 +227,7 @@ export function LearnUsageView() {
                 className="w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-xs text-zinc-100 outline-none focus:border-amber-500"
               />
               <textarea
-                placeholder="Error text / traceback message..."
+                placeholder={ui("Error text / traceback message...")}
                 value={newError}
                 onChange={(e) => setNewError(e.target.value)}
                 rows={2}
@@ -236,7 +235,7 @@ export function LearnUsageView() {
                 className="w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-xs text-zinc-100 outline-none focus:border-amber-500"
               />
               <textarea
-                placeholder="Solution / patch / command that fixes this error..."
+                placeholder={ui("Solution / patch / command that fixes this error...")}
                 value={newPatch}
                 onChange={(e) => setNewPatch(e.target.value)}
                 rows={3}
@@ -250,14 +249,13 @@ export function LearnUsageView() {
                 onClick={() => setShowAddForm(false)}
                 className="rounded px-3 py-1 text-xs text-zinc-400 hover:text-zinc-200"
               >
-                Cancel
-              </button>
+                {ui("Cancel")}</button>
               <button
                 type="submit"
                 disabled={isSubmitting}
                 className="rounded bg-emerald-600 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
               >
-                {isSubmitting ? "Saving..." : "Save Solution"}
+                {isSubmitting ? ui("Saving...") : ui("Save Solution")}
               </button>
             </div>
           </form>
@@ -269,7 +267,7 @@ export function LearnUsageView() {
             <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
             <input
               type="text"
-              placeholder="Search past solutions by error keyword, command or exception..."
+              placeholder={ui("Search past solutions by error keyword, command or exception...")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -283,8 +281,7 @@ export function LearnUsageView() {
             onClick={() => void handleSearchExperience()}
             className="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 hover:text-white"
           >
-            Search
-          </button>
+            {ui("Search")}</button>
         </div>
 
         {/* Solutions List */}
@@ -346,7 +343,7 @@ export function LearnUsageView() {
                       <button
                         onClick={() => void handleDeleteExperience(exp.id)}
                         className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-rose-400"
-                        title="Delete solution"
+                        title={ui("Delete solution")}
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
@@ -373,7 +370,7 @@ export function LearnUsageView() {
       <section className="space-y-2.5">
         <div className="flex items-center gap-2 text-sm font-semibold text-zinc-200">
           <Brain className="h-4 w-4 text-amber-400" />
-          <span>Brain Git History ({isGit ? "Git safety net ON" : "No Git"})</span>
+          <span>{ui("Brain Git History (")}{isGit ? "Git safety net ON" : ui("No Git")})</span>
         </div>
         <div className="space-y-2">
           {commits.map((c) => (
@@ -391,8 +388,7 @@ export function LearnUsageView() {
                   onClick={() => void handleRollback(c.sha)}
                   className="inline-flex items-center gap-1 rounded border border-zinc-700 px-2.5 py-1 text-xs text-zinc-200 hover:border-rose-500 hover:text-rose-300"
                 >
-                  <RotateCcw className="h-3 w-3" /> Rollback
-                </button>
+                  <RotateCcw className="h-3 w-3" /> {ui("Rollback")}</button>
               )}
             </div>
           ))}
@@ -400,11 +396,11 @@ export function LearnUsageView() {
       </section>
 
       {/* System Health, Approvals History & Backups (GOLD UI Kit) */}
-      <section className="space-y-3" aria-label="System Health and Approvals">
+      <section className="space-y-3" aria-label={ui("System Health and Approvals")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-j-text">
             <ShieldCheck className="h-4 w-4 text-j-accent" aria-hidden="true" />
-            <span>System Health, Approvals & Backups</span>
+            <span>{ui("System Health, Approvals & Backups")}</span>
           </div>
           <button
             type="button"
@@ -424,7 +420,7 @@ export function LearnUsageView() {
             }}
             className="rounded-lg border border-j-border bg-j-surface px-3 py-1.5 text-xs font-medium text-j-text hover:border-j-brand disabled:opacity-50"
           >
-            {backupBusy ? "Creating backup..." : "Create Backup"}
+            {backupBusy ? ui("Creating backup...") : ui("Create Backup")}
           </button>
         </div>
 
@@ -435,41 +431,41 @@ export function LearnUsageView() {
         {diagError ? (
           <StateView
             kind="error"
-            title="Diagnostics unavailable"
+            title={ui("Diagnostics unavailable")}
             description={diagError}
             actionLabel="Retry"
             onAction={() => void refresh()}
           />
         ) : !diagnostics ? (
-          <StateView kind="loading" title="Loading system diagnostics..." />
+          <StateView kind="loading" title={ui("Loading system diagnostics...")} />
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-j-border bg-j-surface/70 p-3 text-xs space-y-1">
-              <div className="text-j-muted">Readiness</div>
+              <div className="text-j-muted">{ui("Readiness")}</div>
               <StatusBadge status={diagnostics.ok ? "ready" : "degraded"} />
               <div className="text-j-muted pt-1">v{diagnostics.version}</div>
             </div>
             <div className="rounded-xl border border-j-border bg-j-surface/70 p-3 text-xs space-y-1">
-              <div className="text-j-muted">Queue / Events</div>
+              <div className="text-j-muted">{ui("Queue / Events")}</div>
               <div className="text-j-text font-medium">
                 Ready: {diagnostics.queue.ready_depth} · Running: {diagnostics.queue.running_depth}
               </div>
               <div className="text-j-muted">DLQ: {diagnostics.events.dlq}</div>
             </div>
             <div className="rounded-xl border border-j-border bg-j-surface/70 p-3 text-xs space-y-1">
-              <div className="text-j-muted">Models & Budget</div>
+              <div className="text-j-muted">{ui("Models & Budget")}</div>
               <div className="text-j-text font-medium">
-                Latency: {diagnostics.models.avg_model_latency_ms} ms
+                {ui("Latency:")} {diagnostics.models.avg_model_latency_ms} ms
               </div>
               <div className="text-j-muted">
                 Today: ${diagnostics.budget.spend.daily_usd.toFixed(4)}
               </div>
             </div>
             <div className="rounded-xl border border-j-border bg-j-surface/70 p-3 text-xs space-y-1">
-              <div className="text-j-muted">Backups</div>
-              <div className="text-j-text font-medium">Archives: {diagnostics.backups.count}</div>
+              <div className="text-j-muted">{ui("Backups")}</div>
+              <div className="text-j-text font-medium">{ui("Archives:")} {diagnostics.backups.count}</div>
               <div className="text-j-muted truncate">
-                {diagnostics.backups.latest ? diagnostics.backups.latest.name : "None yet"}
+                {diagnostics.backups.latest ? diagnostics.backups.latest.name : ui("None yet")}
               </div>
             </div>
           </div>
@@ -478,7 +474,7 @@ export function LearnUsageView() {
         {approvalHistory.length === 0 ? (
           <StateView
             kind="empty"
-            title="No approval history yet"
+            title={ui("No approval history yet")}
             description="Sensitive tool requests and owner decisions will appear here."
           />
         ) : (

@@ -51,6 +51,18 @@ Direct host execution on a dedicated Linux server (via `systemd`, without Docker
 ./run.sh --no-install     # start server without reinstalling or rebuilding
 ```
 
+## RU / EN / PL voice and dictation
+
+On Android and in the web dashboard, select Russian, English, or Polish in the language settings. Start a new conversation after changing the language. The web dashboard offers Gemini Live and a separate **STT + TTS** mode. Dictation and spoken replies use the selected language. The setting is stored independently on each client.
+
+Install `ffmpeg` on the host. The browser and APK dictation endpoints use local faster-whisper `base` for Russian and Polish; the existing English recognizer is unchanged. For a fresh host, cache the `base` model once under the same user and Hugging Face cache path as the running service, before accepting voice requests:
+
+```bash
+sudo -H -u jarvis /opt/jarvis-os/.venv/bin/python -c 'from faster_whisper import WhisperModel; WhisperModel("base", device="cpu", compute_type="int8")'
+```
+
+This downloads model weights only; no recording is needed. Polish dictation does not send recordings to a cloud STT fallback, even if the cache is missing. Gemini Live is a separate Google-hosted conversation mode. In STT + TTS mode, the configured chat provider generates the reply and Edge TTS synthesizes it.
+
 ## OAuth Integrations (Google & Zoom)
 
 - OAuth Client ID and Client Secret can be configured in the Jarvis UI (`SettingsStore`) or via environment variables (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `ZOOM_CLIENT_ID` / `ZOOM_CLIENT_SECRET`). Jarvis uses the same configuration source for initial connection and automatic token refresh.

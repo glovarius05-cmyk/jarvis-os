@@ -4,7 +4,7 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
 const MAX_QUERY_LENGTH = 120;
 
 export function parseSpotifyCommand(text: string): string | null {
-  const match = /^(?:найди|поищи|включи|покажи)(?:\s+(?:песню|трек|музыку))?\s+(?:в|на)\s+(?:spotify|спотифай|спотифи)(?:\s*[:—-]\s*|\s+)(.+)$/iu.exec(text.trim());
+  const match = /^(?:найди|поищи|включи|покажи)(?:\s+(?:песню|трек|музыку))?\s+(?:(?:в|на)\s+)?(?:spotify|спотифай|спотифи)(?:\s*[:—-]\s*|\s+)(.+)$/iu.exec(text.trim());
   return match ? match[1].trim() : null;
 }
 

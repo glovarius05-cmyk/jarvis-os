@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from app.voice.language import reply_instruction
+
 import asyncio
+import base64
+import binascii
 from datetime import datetime, timedelta, timezone
 import json
 import logging
@@ -30,6 +34,55 @@ GEMINI_LIVE_WS_BASE = (
     "wss://generativelanguage.googleapis.com/ws/"
     "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 )
+
+
+# The legacy Expo APK starts a new WAV player after 64 WebSocket audio messages.
+# Keep typical answers in one message, without changing low-latency web playback.
+_LEGACY_PCM_LIMIT = 3 * 1024 * 1024
+
+
+class _LegacyMobileAudio:
+    def __init__(self) -> None:
+        self.pcm = bytearray()
+        self.rate = 24000
+        self.streaming = False
+
+    def _take(self) -> dict[str, Any] | None:
+        if not self.pcm:
+            return None
+        packet = {"type": "audio", "data": base64.b64encode(self.pcm).decode("ascii"), "rate": self.rate}
+        self.pcm.clear()
+        return packet
+
+    def reset(self) -> None:
+        self.pcm.clear()
+        self.streaming = False
+
+    def finish(self) -> dict[str, Any] | None:
+        packet = self._take()
+        self.reset()
+        return packet
+
+    def add(self, frame: dict[str, Any]) -> list[dict[str, Any]]:
+        if self.streaming:
+            return [frame]
+        try:
+            data = base64.b64decode(frame["data"], validate=True)
+        except (binascii.Error, TypeError, ValueError):
+            return []
+        if not data or len(data) % 2:
+            return []
+        rate = frame["rate"]
+        if self.pcm and rate != self.rate:
+            # The APK cannot mix sample rates inside one WAV. Gemini normally sends 24 kHz.
+            return []
+        if len(self.pcm) + len(data) > _LEGACY_PCM_LIMIT:
+            prefix = self._take()
+            self.streaming = True
+            return [prefix, frame] if prefix is not None else [frame]
+        self.rate = rate
+        self.pcm.extend(data)
+        return []
 
 
 def _resolve_gemini_key(container: AppContainer) -> str:
@@ -110,6 +163,7 @@ def _build_live_system_instruction(
     brain: str,
     voice_name: str = "Charon",
     with_tools: bool = True,
+    language: str = "",
 ) -> str:
     now_utc = datetime.now(timezone.utc)
     now_msk = now_utc.astimezone(timezone(timedelta(hours=3)))
@@ -123,7 +177,7 @@ def _build_live_system_instruction(
         persona_line,
         f"Текущая дата и время: {now_msk.strftime('%Y-%m-%d %H:%M')} (MSK, UTC+3) / {now_utc.strftime('%Y-%m-%d %H:%M')} UTC.",
         "Отвечай естественно, кратко и по делу (1-3 предложения, если пользователь не просит подробностей).",
-        "Говори на языке пользователя (обычно на русском).",
+        reply_instruction(language) or "Говори на языке пользователя (обычно на русском).",
     ]
     if with_tools:
         parts.extend(
@@ -600,6 +654,7 @@ async def ws_voice_live(websocket: WebSocket) -> None:
         return
 
     session_id = str(websocket.query_params.get("session_id") or "").strip()
+    language = str(websocket.query_params.get("language") or "")
     saved_voice = str((container.settings.load().get("voice") or {}).get("tts_voice") or "")
     requested_voice = str(websocket.query_params.get("voice") or saved_voice or "Charon").strip()
     voice_name = _resolve_live_voice(requested_voice)
@@ -625,6 +680,31 @@ async def ws_voice_live(websocket: WebSocket) -> None:
     )
     ws_url = f"{GEMINI_LIVE_WS_BASE}?key={quote(api_key, safe='')}"
 
+    # The APK can connect without a query token; its WebSocket uses Android's
+    # OkHttp/Dalvik stack. This selects playback only, after normal authentication.
+    native_android = bool(re.match(r"(?:okhttp|dalvik)/", websocket.headers.get("user-agent", "").strip(), re.I))
+    legacy_mobile = (
+        (native_android or bool(websocket.query_params.get("token")))
+        and "mode" not in websocket.query_params
+        and websocket.query_params.get("audio_delivery") != "stream"
+    )
+    mobile_audio = _LegacyMobileAudio() if legacy_mobile else None
+    batched_replies = 0
+    mobile_interruptions = 0
+    if native_android:
+        logger.info("Voice Live Android connected audio_delivery=%s", "turn" if legacy_mobile else "stream")
+
+    async def _finish_mobile_audio() -> bool:
+        nonlocal batched_replies
+        if mobile_audio is None:
+            return False
+        had_streamed = mobile_audio.streaming
+        packet = mobile_audio.finish()
+        if packet is not None:
+            await websocket.send_json(packet)
+            batched_replies += 1
+        return packet is not None or had_streamed
+
     user_buf: list[str] = []
     assistant_buf: list[str] = []
 
@@ -646,6 +726,8 @@ async def ws_voice_live(websocket: WebSocket) -> None:
     try:
         setup_complete = False
         for with_tools in (True, False):
+            if mobile_audio is not None:
+                mobile_audio.reset()
             setup_complete = False
             tool_pending = False
             system_prompt = _build_live_system_instruction(
@@ -653,6 +735,7 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                 active_brain,
                 voice_name=voice_name,
                 with_tools=with_tools,
+                language=language,
             )
             async with websockets.connect(ws_url, max_size=8 * 1024 * 1024) as gemini_ws:
                 setup_inner: dict[str, Any] = {
@@ -724,7 +807,8 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                             break
 
                 async def _gemini_to_browser() -> None:
-                    nonlocal setup_complete, tool_pending
+                    nonlocal setup_complete, tool_pending, mobile_interruptions
+                    mobile_playback_started = False
                     async for raw in gemini_ws:
                         data = json.loads(raw)
                         if "setupComplete" in data:
@@ -759,6 +843,7 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                                         sorted(redact_payload(fc_args).keys()),
                                     )
                                     if fc_name == "end_voice_conversation":
+                                        await _finish_mobile_audio()
                                         _flush_transcripts()
                                         await websocket.send_json({"type": "end_conversation", "reason": "tool_call"})
                                         return
@@ -805,7 +890,11 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                         if not isinstance(sc, dict):
                             continue
 
-                        if sc.get("interrupted"):
+                        interrupted = bool(sc.get("interrupted"))
+                        if interrupted:
+                            if mobile_audio is not None:
+                                mobile_interruptions += 1
+                                mobile_audio.reset()
                             _flush_transcripts()
                             await websocket.send_json({"type": "interrupted"})
 
@@ -815,6 +904,8 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                             user_buf.append(txt)
                             await websocket.send_json({"type": "transcript", "role": "user", "text": txt})
                             if _is_voice_stop_phrase("".join(user_buf)):
+                                if mobile_audio is not None:
+                                    mobile_audio.reset()
                                 _flush_transcripts()
                                 await websocket.send_json({"type": "end_conversation", "reason": "voice_stop"})
                                 return
@@ -826,7 +917,7 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                             await websocket.send_json({"type": "transcript", "role": "assistant", "text": txt})
 
                         mt = sc.get("modelTurn")
-                        if isinstance(mt, dict):
+                        if isinstance(mt, dict) and not (interrupted and mobile_audio is not None):
                             for part in mt.get("parts") or []:
                                 inline = part.get("inlineData") if isinstance(part, dict) else None
                                 if isinstance(inline, dict) and inline.get("data"):
@@ -837,17 +928,24 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                                             rate = int(mime.split("rate=")[1].split(";")[0])
                                         except ValueError:
                                             rate = 24000
-                                    await websocket.send_json(
-                                        {
-                                            "type": "audio",
-                                            "data": inline["data"],
-                                            "rate": rate,
-                                        }
-                                    )
+                                    frame = {"type": "audio", "data": inline["data"], "rate": rate}
+                                    if mobile_audio is None:
+                                        await websocket.send_json(frame)
+                                    else:
+                                        for packet in mobile_audio.add(frame):
+                                            await websocket.send_json(packet)
 
                         if sc.get("turnComplete"):
+                            has_tail = await _finish_mobile_audio()
                             _flush_transcripts()
+                            if not mobile_playback_started or has_tail:
+                                await websocket.send_json({"type": "turn_complete"})
+                            mobile_playback_started = False
+                        elif sc.get("generationComplete") and await _finish_mobile_audio():
+                            # Native player starts at this existing marker. Gemini can delay
+                            # turnComplete until the expected real-time playback duration.
                             await websocket.send_json({"type": "turn_complete"})
+                            mobile_playback_started = True
 
                 try:
                     t_in = asyncio.create_task(_browser_to_gemini())
@@ -876,3 +974,8 @@ async def ws_voice_live(websocket: WebSocket) -> None:
             pass
     finally:
         _flush_transcripts()
+        if native_android:
+            logger.info(
+                "Voice Live Android finished batched_replies=%d interruptions=%d",
+                batched_replies, mobile_interruptions,
+            )

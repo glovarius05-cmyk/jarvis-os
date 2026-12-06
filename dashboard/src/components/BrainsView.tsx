@@ -1,3 +1,4 @@
+import { useUiLabels } from "../i18n/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Brain,
@@ -43,6 +44,7 @@ const GROUP_COLORS: Record<string, string> = {
 };
 
 export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t }: BrainsViewProps) {
+  const ui = useUiLabels();
   const [newBrain, setNewBrain] = useState("");
   const [graph, setGraph] = useState<GraphResponse | null>(null);
   const [leftMode, setLeftMode] = useState<"tree" | "graph">("tree");
@@ -327,7 +329,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
           <div className="mb-3 flex items-center justify-between gap-2 text-sm font-semibold text-zinc-200">
             <span className="flex items-center gap-2">
               <Network className="h-4 w-4 text-amber-400" />
-              <span>Knowledge Graph &amp; Hybrid Search</span>
+              <span>{ui("Knowledge Graph & Hybrid Search")}</span>
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -362,10 +364,10 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                 href={api.getBrainZipUrl(activeBrain)}
                 download={`jarvis_brain_${activeBrain.replace(/\s+/g, "_")}.zip`}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-300 hover:bg-amber-500/20 hover:text-amber-200 transition"
-                title="Скачать весь архив файлов и базы знаний из облака VPS (ZIP)"
+                title={ui("Скачать весь архив файлов и базы знаний из облака VPS (ZIP)")}
               >
                 <FolderDown className="h-3 w-3 text-amber-400" />
-                <span>Скачать всё (ZIP)</span>
+                <span>{ui("Скачать всё (ZIP)")}</span>
               </a>
             </div>
           </div>
@@ -390,11 +392,11 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
               type="text"
               value={searchQuery}
               onChange={(e) => void handleSearch(e.target.value)}
-              placeholder="Поиск по заметкам (BM25 + Semantic RAG)..."
+              placeholder={ui("Поиск по заметкам (BM25 + Semantic RAG)...")}
               className="w-full rounded-lg border border-zinc-700 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-amber-500"
             />
             {isSearching && (
-              <span className="absolute right-3 top-2 text-[10px] text-zinc-500">Searching...</span>
+              <span className="absolute right-3 top-2 text-[10px] text-zinc-500">{ui("Searching...")}</span>
             )}
           </div>
 
@@ -430,7 +432,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                 }`}
               >
                 <Folder className="h-3 w-3" />
-                <span>Папки ({cloudFiles.length})</span>
+                <span>{ui("Папки (")}{cloudFiles.length})</span>
               </button>
               <button
                 type="button"
@@ -442,7 +444,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                 }`}
               >
                 <Network className="h-3 w-3" />
-                <span>Граф</span>
+                <span>{ui("Граф")}</span>
               </button>
             </div>
           </div>
@@ -450,7 +452,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
           {leftMode === "tree" ? (
             <div className="h-80 space-y-1.5 overflow-y-auto rounded-lg border border-zinc-800/80 bg-zinc-950/90 p-2.5">
               {groupedFiles.length === 0 ? (
-                <div className="py-10 text-center text-xs text-zinc-500">Файлов пока нет</div>
+                <div className="py-10 text-center text-xs text-zinc-500">{ui("Файлов пока нет")}</div>
               ) : (
                 groupedFiles.map(([folder, files]) => {
                   const isCollapsed = Boolean(collapsedFolders[folder]);
@@ -619,7 +621,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                   }`}
                 >
                   <Eye className="h-3 w-3" />
-                  <span>Превью</span>
+                  <span>{ui("Превью")}</span>
                 </button>
                 <button
                   type="button"
@@ -631,7 +633,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                   }`}
                 >
                   <Pencil className="h-3 w-3" />
-                  <span>Редактор</span>
+                  <span>{ui("Редактор")}</span>
                 </button>
               </div>
               {onDiscussInChat && (
@@ -639,34 +641,34 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                   type="button"
                   onClick={() => onDiscussInChat(selectedPath, editorContent)}
                   className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 transition"
-                  title="Обсудить этот документ с Jarvis в чате"
+                  title={ui("Обсудить этот документ с Jarvis в чате")}
                 >
                   <MessageSquare className="h-3.5 w-3.5" />
-                  <span>В чат</span>
+                  <span>{ui("В чат")}</span>
                 </button>
               )}
               <a
                 href={api.getBrainRawUrl(selectedPath, true)}
                 download={selectedPath.split("/").pop() || "file.md"}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-700 hover:text-white transition"
-                title="Скачать этот файл из облака VPS на компьютер"
+                title={ui("Скачать этот файл из облака VPS на компьютер")}
               >
                 <Download className="h-3.5 w-3.5 text-sky-400" />
-                <span>Скачать</span>
+                <span>{ui("Скачать")}</span>
               </a>
               <button
                 onClick={() => void handleSaveFile()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1 text-xs font-medium text-zinc-950 hover:bg-amber-400"
               >
                 <Save className="h-3.5 w-3.5" />
-                <span>{savedNotice ? "Saved" : "Save"}</span>
+                <span>{savedNotice ? ui("Saved") : ui("Save")}</span>
               </button>
             </div>
           </div>
 
           {selectedPath === "memory/CHARACTER.md" && (
             <div className="mb-2.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-zinc-800/80 bg-zinc-950/80 p-2 text-xs">
-              <span className="text-zinc-400 font-medium mr-1">Templates:</span>
+              <span className="text-zinc-400 font-medium mr-1">{ui("Templates:")}</span>
               <button
                 type="button"
                 onClick={() => void handleApplyTemplate("default")}
@@ -724,7 +726,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
                 <Cloud className="h-5 w-5 text-sky-400" />
-                <h3 className="font-semibold text-zinc-100">Second Brain Cloud Git Sync</h3>
+                <h3 className="font-semibold text-zinc-100">{ui("Second Brain Cloud Git Sync")}</h3>
               </div>
               <button
                 onClick={() => setShowRemoteModal(false)}
@@ -737,8 +739,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
             <div className="mt-4 space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  Remote Git Origin URL (GitHub / GitLab)
-                </label>
+                  {ui("Remote Git Origin URL (GitHub / GitLab)")}</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -751,31 +752,30 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                     onClick={() => void handleSaveRemoteUrl()}
                     className="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-sky-500"
                   >
-                    Save
-                  </button>
+                    {ui("Save")}</button>
                 </div>
               </div>
 
               {gitRemote && (
                 <div className="rounded-lg border border-zinc-800 bg-zinc-950/70 p-3 text-xs space-y-1.5 text-zinc-400">
                   <div className="flex justify-between">
-                    <span>Active Brain:</span>
+                    <span>{ui("Active Brain:")}</span>
                     <span className="font-medium text-zinc-200">{activeBrain}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Branch:</span>
+                    <span>{ui("Branch:")}</span>
                     <span className="font-mono text-zinc-300">{gitRemote.branch || "main"}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Status:</span>
+                    <span>{ui("Status:")}</span>
                     <span className={gitRemote.clean ? "text-emerald-400" : "text-amber-400"}>
                       {gitRemote.clean ? "Working tree clean" : "Uncommitted local notes"}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Sync State:</span>
+                    <span>{ui("Sync State:")}</span>
                     <span className="text-zinc-300 font-mono">
-                      Ahead: {gitRemote.ahead} | Behind: {gitRemote.behind}
+                      {ui("Ahead:")} {gitRemote.ahead} | Behind: {gitRemote.behind}
                     </span>
                   </div>
                 </div>
@@ -794,16 +794,14 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                   onClick={() => void handleGitSync("pull")}
                   className="flex-1 rounded-lg border border-zinc-700 bg-zinc-800 py-2 text-xs font-medium text-zinc-200 hover:border-sky-500 disabled:opacity-40"
                 >
-                  Pull (Rebase)
-                </button>
+                  {ui("Pull (Rebase)")}</button>
                 <button
                   type="button"
                   disabled={!gitRemote?.configured || isGitSyncing}
                   onClick={() => void handleGitSync("push")}
                   className="flex-1 rounded-lg border border-zinc-700 bg-zinc-800 py-2 text-xs font-medium text-zinc-200 hover:border-sky-500 disabled:opacity-40"
                 >
-                  Push
-                </button>
+                  {ui("Push")}</button>
                 <button
                   type="button"
                   disabled={!gitRemote?.configured || isGitSyncing}

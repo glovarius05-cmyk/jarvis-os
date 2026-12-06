@@ -1,3 +1,4 @@
+import { useUiLabels } from "../i18n/ui";
 import { useCallback, useEffect, useState } from "react";
 import {
   Bell,
@@ -27,6 +28,7 @@ import { MarkdownText } from "./MarkdownText";
 type WorkTab = "kanban" | "loops" | "reminders" | "inbox";
 
 export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
+  const ui = useUiLabels();
   const [tab, setTab] = useState<WorkTab>("kanban");
   const [autoEnabled, setAutoEnabled] = useState(false);
   const [tasks, setTasks] = useState<KanbanTaskInfo[]>([]);
@@ -156,10 +158,9 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
     <div className="mx-auto max-w-5xl space-y-6 p-8">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-4">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Autonomous Work & Inbox</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">{ui("Autonomous Work & Inbox")}</h2>
           <p className="text-sm text-zinc-400">
-            Background Kanban queue, Multi-Loop runner, 5-field Cron reminders, and unified results Inbox.
-          </p>
+            {ui("Background Kanban queue, Multi-Loop runner, 5-field Cron reminders, and unified results Inbox.")}</p>
         </div>
         <button
           onClick={() => void api.toggleKanbanAuto(!autoEnabled).then(refresh)}
@@ -169,7 +170,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
               : "border-zinc-700 bg-zinc-900 text-zinc-300"
           }`}
         >
-          Auto-Orchestration: {autoEnabled ? "ON" : "OFF"}
+          {ui("Auto-Orchestration:")} {autoEnabled ? ui("ON") : ui("OFF")}
         </button>
       </header>
 
@@ -188,7 +189,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
-              <span>{item.label}</span>
+              <span>{ui(item.label)}</span>
               <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">
                 {item.count}
               </span>
@@ -210,7 +211,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
               <input
                 value={taskTitle}
                 onChange={(e) => setTaskTitle(e.target.value)}
-                placeholder="Assign a goal to Jarvis..."
+                placeholder={ui("Assign a goal to Jarvis...")}
                 required
                 className="flex-1 min-w-[220px] rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-100"
               />
@@ -218,8 +219,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                 type="submit"
                 className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-400"
               >
-                <Plus className="h-3.5 w-3.5" /> Add Task
-              </button>
+                <Plus className="h-3.5 w-3.5" /> {ui("Add Task")}</button>
               <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
                 <button
                   type="button"
@@ -229,10 +229,10 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                       ? "bg-amber-500/20 text-amber-300 font-medium"
                       : "text-zinc-400 hover:text-zinc-200"
                   }`}
-                  title="Вид колонок Канбана"
+                  title={ui("Вид колонок Канбана")}
                 >
                   <Columns3 className="h-3.5 w-3.5" />
-                  <span>Колонки</span>
+                  <span>{ui("Колонки")}</span>
                 </button>
                 <button
                   type="button"
@@ -242,17 +242,17 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                       ? "bg-amber-500/20 text-amber-300 font-medium"
                       : "text-zinc-400 hover:text-zinc-200"
                   }`}
-                  title="Вид списком"
+                  title={ui("Вид списком")}
                 >
                   <LayoutList className="h-3.5 w-3.5" />
-                  <span>Список</span>
+                  <span>{ui("Список")}</span>
                 </button>
               </div>
             </div>
             <input
               value={taskDesc}
               onChange={(e) => setTaskDesc(e.target.value)}
-              placeholder="Optional details / acceptance hints..."
+              placeholder={ui("Optional details / acceptance hints...")}
               className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300"
             />
           </form>
@@ -292,7 +292,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                   <div className="mb-3 flex items-center justify-between border-b border-zinc-800/80 pb-2">
                     <span className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
                       <span className={`h-2 w-2 rounded-full ${col.dot}`} />
-                      {col.title}
+                      {ui(col.title)}
                     </span>
                     <span className="rounded-full bg-zinc-800 px-2 py-0.5 font-mono text-[10px] text-zinc-400">
                       {col.items.length}
@@ -301,8 +301,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                   <div className="flex-1 space-y-2.5 overflow-y-auto">
                     {col.items.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-zinc-800/80 py-8 text-center text-[11px] text-zinc-600">
-                        Пусто
-                      </div>
+                        {ui("Пусто")}</div>
                     ) : (
                       col.items.map((task) => (
                         <div
@@ -315,7 +314,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                               <button
                                 onClick={() => void api.cancelTask(task.id).then(refresh)}
                                 className="shrink-0 rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-rose-400"
-                                title="Отменить задачу"
+                                title={ui("Отменить задачу")}
                               >
                                 <X className="h-3.5 w-3.5" />
                               </button>
@@ -324,7 +323,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-zinc-500">
                             <span>{task.id}</span>
                             <span>·</span>
-                            <span>попыток: {task.attempts}</span>
+                            <span>{ui("попыток:")} {task.attempts}</span>
                           </div>
                           {task.block_reason && (
                             <p className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-2 text-[11px] text-amber-300 line-clamp-3">
@@ -336,7 +335,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                               <input
                                 value={answers[task.id] ?? ""}
                                 onChange={(e) => setAnswers((p) => ({ ...p, [task.id]: e.target.value }))}
-                                placeholder="Ответьте для разблокировки..."
+                                placeholder={ui("Ответьте для разблокировки...")}
                                 className="w-full rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100"
                               />
                               <div className="flex gap-1.5">
@@ -349,8 +348,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                                   }
                                   className="flex-1 rounded bg-amber-500 px-2 py-1 text-[11px] font-medium text-zinc-950 hover:bg-amber-400"
                                 >
-                                  Answer
-                                </button>
+                                  {ui("Answer")}</button>
                                 <button
                                   onClick={() =>
                                     void api.answerTask(task.id, "Retry task execution").then(() => {
@@ -360,8 +358,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                                   }
                                   className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-300 hover:bg-amber-500/20"
                                 >
-                                  Повторить
-                                </button>
+                                  {ui("Повторить")}</button>
                               </div>
                             </div>
                           )}
@@ -382,7 +379,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                                 ) : (
                                   <Play className="h-3 w-3" />
                                 )}
-                                <span>Run</span>
+                                <span>{ui("Run")}</span>
                               </button>
                             )}
                             {task.status === "review" && (
@@ -390,8 +387,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                                 onClick={() => void api.acceptTask(task.id).then(refresh)}
                                 className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] text-emerald-300 hover:bg-emerald-500/30"
                               >
-                                <Check className="h-3 w-3" /> Accept
-                              </button>
+                                <Check className="h-3 w-3" /> {ui("Accept")}</button>
                             )}
                             {task.result && (
                               <button
@@ -400,7 +396,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                                 className="ml-auto inline-flex items-center gap-1 rounded-lg border border-zinc-700/80 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-300 hover:border-amber-500/40 hover:text-amber-300 transition"
                               >
                                 <FileText className="h-3 w-3" />
-                                <span>Отчёт</span>
+                                <span>{ui("Отчёт")}</span>
                               </button>
                             )}
                           </div>
@@ -432,16 +428,14 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                         disabled={busyId === task.id}
                         className="inline-flex items-center gap-1 rounded bg-amber-500 px-2.5 py-1 text-xs font-medium text-zinc-950 hover:bg-amber-400"
                       >
-                        <Play className="h-3 w-3" /> Run
-                      </button>
+                        <Play className="h-3 w-3" /> {ui("Run")}</button>
                     )}
                     {task.status === "review" && (
                       <button
                         onClick={() => void api.acceptTask(task.id).then(refresh)}
                         className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2.5 py-1 text-xs text-emerald-300"
                       >
-                        <Check className="h-3 w-3" /> Accept
-                      </button>
+                        <Check className="h-3 w-3" /> {ui("Accept")}</button>
                     )}
                     {task.status !== "done" && task.status !== "cancelled" && (
                       <button
@@ -455,14 +449,14 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                 </div>
 
                 {task.block_reason && (
-                  <p className="text-xs text-amber-300">Note: {task.block_reason}</p>
+                  <p className="text-xs text-amber-300">{ui("Note:")} {task.block_reason}</p>
                 )}
                 {task.status === "blocked" && (
                   <div className="flex gap-2">
                     <input
                       value={answers[task.id] ?? ""}
                       onChange={(e) => setAnswers((p) => ({ ...p, [task.id]: e.target.value }))}
-                      placeholder="Reply to unblock this task..."
+                      placeholder={ui("Reply to unblock this task...")}
                       className="flex-1 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100"
                     />
                     <button
@@ -474,8 +468,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                       }
                       className="rounded bg-amber-500 px-3 py-1 text-xs font-medium text-zinc-950 hover:bg-amber-400"
                     >
-                      Answer
-                    </button>
+                      {ui("Answer")}</button>
                     <button
                       onClick={() =>
                         void api.answerTask(task.id, "Retry task execution").then(() => {
@@ -484,10 +477,9 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                         })
                       }
                       className="rounded border border-amber-500/50 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 hover:bg-amber-500/20"
-                      title="Разблокировать и перезапустить задачу"
+                      title={ui("Разблокировать и перезапустить задачу")}
                     >
-                      Повторить
-                    </button>
+                      {ui("Повторить")}</button>
                   </div>
                 )}
                 {task.result && (
@@ -516,7 +508,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
               <input
                 value={loopName}
                 onChange={(e) => setLoopName(e.target.value)}
-                placeholder="Loop name"
+                placeholder={ui("Loop name")}
                 required
                 className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100"
               />
@@ -532,7 +524,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
               rows={2}
               value={loopPrompt}
               onChange={(e) => setLoopPrompt(e.target.value)}
-              placeholder="What one concrete unit of work should this loop perform?"
+              placeholder={ui("What one concrete unit of work should this loop perform?")}
               required
               className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100"
             />
@@ -540,8 +532,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
               type="submit"
               className="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-400"
             >
-              Create Loop (starts disabled)
-            </button>
+              {ui("Create Loop (starts disabled)")}</button>
           </form>
 
           <div className="space-y-2.5">
@@ -550,7 +541,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                 <div>
                   <h3 className="text-sm font-semibold text-zinc-100">{lp.name}</h3>
                   <p className="text-xs text-zinc-400">
-                    Every {lp.interval_min}m · mode={lp.mode} · runs today: {lp.state.runs_today}
+                    {ui("Every")} {lp.interval_min}m · mode={lp.mode} · runs today: {lp.state.runs_today}
                   </p>
                   {lp.state.auto_paused_reason && (
                     <p className="mt-1 text-xs text-rose-300">{lp.state.auto_paused_reason}</p>
@@ -561,15 +552,14 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                     onClick={() => void api.runLoopNow(lp.slug).then(refresh)}
                     className="inline-flex items-center gap-1 rounded border border-zinc-700 px-2.5 py-1 text-xs text-zinc-200 hover:border-amber-500"
                   >
-                    <Play className="h-3 w-3" /> Run
-                  </button>
+                    <Play className="h-3 w-3" /> {ui("Run")}</button>
                   <button
                     onClick={() => void api.toggleLoop(lp.slug, !lp.enabled).then(refresh)}
                     className={`rounded px-2.5 py-1 text-xs font-medium ${
                       lp.enabled ? "bg-emerald-500/20 text-emerald-300" : "bg-zinc-800 text-zinc-400"
                     }`}
                   >
-                    {lp.enabled ? "ON" : "OFF"}
+                    {lp.enabled ? ui("ON") : ui("OFF")}
                   </button>
                 </div>
               </div>
@@ -585,7 +575,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
               <input
                 value={remName}
                 onChange={(e) => setRemName(e.target.value)}
-                placeholder="Reminder name"
+                placeholder={ui("Reminder name")}
                 required
                 className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100"
               />
@@ -600,7 +590,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
             <input
               value={remPrompt}
               onChange={(e) => setRemPrompt(e.target.value)}
-              placeholder="Instruction or reminder text..."
+              placeholder={ui("Instruction or reminder text...")}
               required
               className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100"
             />
@@ -608,8 +598,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
               type="submit"
               className="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-400"
             >
-              Add Reminder
-            </button>
+              {ui("Add Reminder")}</button>
           </form>
 
           <div className="space-y-2">
@@ -626,11 +615,11 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                     type="button"
                     onClick={() => void handleRunReminder(r.id)}
                     disabled={busyId === r.id}
-                    title="Запустить напоминание прямо сейчас (Тест)"
+                    title={ui("Запустить напоминание прямо сейчас (Тест)")}
                     className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs text-zinc-200 hover:border-amber-500 hover:text-amber-300 disabled:opacity-50 transition"
                   >
                     <Play className="h-3 w-3" />
-                    <span>{busyId === r.id ? "Запуск..." : "Тест"}</span>
+                    <span>{busyId === r.id ? ui("Запуск...") : ui("Тест")}</span>
                   </button>
                   <button
                     type="button"
@@ -653,11 +642,11 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
               onClick={() => void api.markInboxRead().then(refresh)}
               className="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-500"
             >
-              Mark all read ({unreadCount})
+              {ui("Mark all read (")}{unreadCount})
             </button>
           )}
           {inbox.length === 0 ? (
-            <p className="text-sm text-zinc-400">Inbox is empty.</p>
+            <p className="text-sm text-zinc-400">{ui("Inbox is empty.")}</p>
           ) : (
             inbox.map((item) => (
               <div
@@ -706,7 +695,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                   className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700"
                 >
                   {copiedTask ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                  <span>{copiedTask ? "Скопировано" : "Копировать"}</span>
+                  <span>{copiedTask ? ui("Скопировано") : ui("Копировать")}</span>
                 </button>
                 <button
                   type="button"
@@ -720,7 +709,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
             <div className="flex-1 overflow-y-auto p-5">
               {selectedTask.description && (
                 <div className="mb-4 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 text-xs text-zinc-400">
-                  <span className="font-semibold text-zinc-300">Описание: </span>
+                  <span className="font-semibold text-zinc-300">{ui("Описание:")} </span>
                   {selectedTask.description}
                 </div>
               )}

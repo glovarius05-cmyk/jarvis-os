@@ -1,0 +1,2352 @@
+{
+  "Открыть меню": {
+    "ru": "Открыть меню",
+    "en": "Open menu",
+    "pl": "Otwórz menu"
+  },
+  "Быстрый поиск": {
+    "ru": "Быстрый поиск",
+    "en": "Quick search",
+    "pl": "Szybkie wyszukiwanie"
+  },
+  "Свернуть боковое меню": {
+    "ru": "Свернуть боковое меню",
+    "en": "Collapse sidebar",
+    "pl": "Zwiń panel boczny"
+  },
+  "Развернуть боковое меню": {
+    "ru": "Развернуть боковое меню",
+    "en": "Expand sidebar",
+    "pl": "Rozwiń panel boczny"
+  },
+  "Быстрый поиск (Cmd+K)": {
+    "ru": "Быстрый поиск (Cmd+K)",
+    "en": "Quick search (Cmd+K)",
+    "pl": "Szybkie wyszukiwanie (Cmd+K)"
+  },
+  "Быстрый поиск...": {
+    "ru": "Быстрый поиск...",
+    "en": "Quick search...",
+    "pl": "Szukaj..."
+  },
+  "Закрыть историю чатов": {
+    "ru": "Закрыть историю чатов",
+    "en": "Close chat history",
+    "pl": "Zamknij historię czatów"
+  },
+  "История чатов": {
+    "ru": "История чатов",
+    "en": "Chat history",
+    "pl": "Historia czatów"
+  },
+  "Delete": {
+    "ru": "Удалить",
+    "en": "Delete",
+    "pl": "Usuń"
+  },
+  "✎ Custom model / Ввести вручную...": {
+    "ru": "✎ Custom model / Ввести вручную...",
+    "en": "✎ Enter model manually...",
+    "pl": "✎ Wpisz model ręcznie..."
+  },
+  "Режим работы и координации моделей": {
+    "ru": "Режим работы и координации моделей",
+    "en": "Model operation and coordination mode",
+    "pl": "Tryb działania i koordynacji modeli"
+  },
+  "⚡ Режим: Full (MCP)": {
+    "ru": "⚡ Режим: Full (MCP)",
+    "en": "⚡ Full mode (MCP)",
+    "pl": "⚡ Tryb pełny (MCP)"
+  },
+  "🛡️ Режим: Auto (Safe)": {
+    "ru": "🛡️ Режим: Auto (Safe)",
+    "en": "🛡️ Auto mode (Safe)",
+    "pl": "🛡️ Tryb automatyczny (bezpieczny)"
+  },
+  "👁️ Режим: Suggest": {
+    "ru": "👁️ Режим: Suggest",
+    "en": "👁️ Suggest mode",
+    "pl": "👁️ Tryb sugestii"
+  },
+  "Голос Jarvis (работает и в Gemini Live, и в обычной озвучке)": {
+    "ru": "Голос Jarvis (работает и в Gemini Live, и в обычной озвучке)",
+    "en": "Jarvis voice (Gemini Live and text-to-speech)",
+    "pl": "Głos Jarvisa (Gemini Live i synteza mowy)"
+  },
+  "Копировать текст ответа": {
+    "ru": "Копировать текст ответа",
+    "en": "Copy reply",
+    "pl": "Kopiuj odpowiedź"
+  },
+  "Скопировано": {
+    "ru": "Скопировано",
+    "en": "Copied",
+    "pl": "Skopiowano"
+  },
+  "Копировать": {
+    "ru": "Копировать",
+    "en": "Copy",
+    "pl": "Kopiuj"
+  },
+  "Открыть в боковой панели артефакта": {
+    "ru": "Открыть в боковой панели артефакта",
+    "en": "Open in artifact sidebar",
+    "pl": "Otwórz w panelu artefaktu"
+  },
+  "Панель": {
+    "ru": "Панель",
+    "en": "Panel",
+    "pl": "Panel"
+  },
+  "Голос": {
+    "ru": "Голос",
+    "en": "Voice",
+    "pl": "Głos"
+  },
+  "Скачать текст ответа в .md на компьютер": {
+    "ru": "Скачать текст ответа в .md на компьютер",
+    "en": "Download reply as Markdown",
+    "pl": "Pobierz odpowiedź jako Markdown"
+  },
+  "Скачать": {
+    "ru": "Скачать",
+    "en": "Download",
+    "pl": "Pobierz"
+  },
+  "Озвучивание ответа (": {
+    "ru": "Озвучивание ответа (",
+    "en": "Speaking reply (",
+    "pl": "Odczytywanie odpowiedzi ("
+  },
+  "Запрос подтверждения (Human-in-the-Loop)": {
+    "ru": "Запрос подтверждения (Human-in-the-Loop)",
+    "en": "Approval required",
+    "pl": "Wymagane zatwierdzenie"
+  },
+  "Отклонить": {
+    "ru": "Отклонить",
+    "en": "Deny",
+    "pl": "Odrzuć"
+  },
+  "Разрешить выполнение": {
+    "ru": "Разрешить выполнение",
+    "en": "Approve action",
+    "pl": "Zatwierdź działanie"
+  },
+  "Фраза:": {
+    "ru": "Фраза:",
+    "en": "Phrase:",
+    "pl": "Fraza:"
+  },
+  "Жду кодовую фразу:": {
+    "ru": "Жду кодовую фразу:",
+    "en": "Waiting for the wake phrase:",
+    "pl": "Oczekiwanie na frazę aktywującą:"
+  },
+  "· Слышу: «": {
+    "ru": "· Слышу: «",
+    "en": "· Heard: «",
+    "pl": "· Rozpoznano: «"
+  },
+  "Спросить ещё": {
+    "ru": "Спросить ещё",
+    "en": "Ask another question",
+    "pl": "Zadaj kolejne pytanie"
+  },
+  "Завершить": {
+    "ru": "Завершить",
+    "en": "End",
+    "pl": "Zakończ"
+  },
+  "Удалить файл": {
+    "ru": "Удалить файл",
+    "en": "Remove file",
+    "pl": "Usuń plik"
+  },
+  "символов · Markdown Артефакт": {
+    "ru": "символов · Markdown Артефакт",
+    "en": "characters · Markdown artifact",
+    "pl": "znaków · artefakt Markdown"
+  },
+  "Сохранить заметку во Второй мозг (wiki/notes)": {
+    "ru": "Сохранить заметку во Второй мозг (wiki/notes)",
+    "en": "Save note to Second Brain (wiki/notes)",
+    "pl": "Zapisz notatkę w Drugim Mózgu (wiki/notes)"
+  },
+  "Скачать .md": {
+    "ru": "Скачать .md",
+    "en": "Download .md",
+    "pl": "Pobierz .md"
+  },
+  "Закрыть панель": {
+    "ru": "Закрыть панель",
+    "en": "Close panel",
+    "pl": "Zamknij panel"
+  },
+  "Поиск разделов, чатов, задач и заметок...": {
+    "ru": "Поиск разделов, чатов, задач и заметок...",
+    "en": "Search pages, chats, tasks, and notes...",
+    "pl": "Szukaj sekcji, czatów, zadań i notatek..."
+  },
+  "Ничего не найдено": {
+    "ru": "Ничего не найдено",
+    "en": "Nothing found",
+    "pl": "Brak wyników"
+  },
+  "↑↓ навигация · Enter открыть · Esc закрыть": {
+    "ru": "↑↓ навигация · Enter открыть · Esc закрыть",
+    "en": "↑↓ navigate · Enter open · Esc close",
+    "pl": "↑↓ nawigacja · Enter otwórz · Esc zamknij"
+  },
+  "Knowledge Graph & Hybrid Search": {
+    "ru": "Граф знаний и гибридный поиск",
+    "en": "Knowledge Graph & Hybrid Search",
+    "pl": "Graf wiedzy i wyszukiwanie hybrydowe"
+  },
+  "Скачать весь архив файлов и базы знаний из облака VPS (ZIP)": {
+    "ru": "Скачать весь архив файлов и базы знаний из облака VPS (ZIP)",
+    "en": "Download the entire VPS archive (ZIP)",
+    "pl": "Pobierz całe archiwum z VPS (ZIP)"
+  },
+  "Скачать всё (ZIP)": {
+    "ru": "Скачать всё (ZIP)",
+    "en": "Download all (ZIP)",
+    "pl": "Pobierz wszystko (ZIP)"
+  },
+  "Поиск по заметкам (BM25 + Semantic RAG)...": {
+    "ru": "Поиск по заметкам (BM25 + Semantic RAG)...",
+    "en": "Search notes (BM25 + Semantic RAG)...",
+    "pl": "Szukaj notatek (BM25 + Semantic RAG)..."
+  },
+  "Searching...": {
+    "ru": "Поиск…",
+    "en": "Searching...",
+    "pl": "Wyszukiwanie…"
+  },
+  "Папки (": {
+    "ru": "Папки (",
+    "en": "Folders (",
+    "pl": "Foldery ("
+  },
+  "Граф": {
+    "ru": "Граф",
+    "en": "Graph",
+    "pl": "Graf"
+  },
+  "Файлов пока нет": {
+    "ru": "Файлов пока нет",
+    "en": "No files yet",
+    "pl": "Nie ma jeszcze plików"
+  },
+  "Превью": {
+    "ru": "Превью",
+    "en": "Preview",
+    "pl": "Podgląd"
+  },
+  "Редактор": {
+    "ru": "Редактор",
+    "en": "Editor",
+    "pl": "Edytor"
+  },
+  "Обсудить этот документ с Jarvis в чате": {
+    "ru": "Обсудить этот документ с Jarvis в чате",
+    "en": "Discuss this document with Jarvis in chat",
+    "pl": "Omów ten dokument z Jarvisem na czacie"
+  },
+  "В чат": {
+    "ru": "В чат",
+    "en": "Open in chat",
+    "pl": "Otwórz na czacie"
+  },
+  "Скачать этот файл из облака VPS на компьютер": {
+    "ru": "Скачать этот файл из облака VPS на компьютер",
+    "en": "Download this file from the VPS",
+    "pl": "Pobierz ten plik z VPS"
+  },
+  "Templates:": {
+    "ru": "Шаблоны:",
+    "en": "Templates:",
+    "pl": "Szablony:"
+  },
+  "Second Brain Cloud Git Sync": {
+    "ru": "Облачная синхронизация Второго мозга через Git",
+    "en": "Second Brain Cloud Git Sync",
+    "pl": "Synchronizacja Drugiego Mózgu przez Git"
+  },
+  "Remote Git Origin URL (GitHub / GitLab)": {
+    "ru": "URL удалённого репозитория Git (GitHub / GitLab)",
+    "en": "Remote Git Origin URL (GitHub / GitLab)",
+    "pl": "Adres zdalnego repozytorium Git (GitHub / GitLab)"
+  },
+  "Save": {
+    "ru": "Сохранить",
+    "en": "Save",
+    "pl": "Zapisz"
+  },
+  "Active Brain:": {
+    "ru": "Активный мозг:",
+    "en": "Active Brain:",
+    "pl": "Aktywny mózg:"
+  },
+  "Branch:": {
+    "ru": "Ветка:",
+    "en": "Branch:",
+    "pl": "Gałąź:"
+  },
+  "Status:": {
+    "ru": "Статус:",
+    "en": "Status:",
+    "pl": "Stan:"
+  },
+  "Sync State:": {
+    "ru": "Состояние синхронизации:",
+    "en": "Sync State:",
+    "pl": "Stan synchronizacji:"
+  },
+  "Ahead:": {
+    "ru": "Впереди:",
+    "en": "Ahead:",
+    "pl": "Do przodu:"
+  },
+  "Pull (Rebase)": {
+    "ru": "Получить изменения (rebase)",
+    "en": "Pull (Rebase)",
+    "pl": "Pobierz zmiany (rebase)"
+  },
+  "Push": {
+    "ru": "Отправить изменения",
+    "en": "Push",
+    "pl": "Wyślij zmiany"
+  },
+  "Telegram Bot & Voice V2": {
+    "ru": "Бот Telegram и голос V2",
+    "en": "Telegram Bot & Voice V2",
+    "pl": "Bot Telegram i głos V2"
+  },
+  "Owner Telegram Bot": {
+    "ru": "Бот владельца в Telegram",
+    "en": "Owner Telegram Bot",
+    "pl": "Bot właściciela w Telegramie"
+  },
+  "Bot Token from @BotFather (stored Fernet-encrypted)": {
+    "ru": "Токен бота от @BotFather (хранится зашифрованным Fernet)",
+    "en": "Bot Token from @BotFather (stored Fernet-encrypted)",
+    "pl": "Token bota od @BotFather (szyfrowany przez Fernet)"
+  },
+  "Allowed Owner Chat IDs (comma-separated whitelist)": {
+    "ru": "Разрешённые ID чатов владельцев (через запятую)",
+    "en": "Allowed Owner Chat IDs (comma-separated whitelist)",
+    "pl": "Dozwolone identyfikatory czatów właściciela (oddzielone przecinkami)"
+  },
+  "Enable Telegram background long-polling & Inbox report delivery": {
+    "ru": "Включить фоновый опрос Telegram и доставку отчётов во входящие",
+    "en": "Enable Telegram background long-polling & Inbox report delivery",
+    "pl": "Włącz odpytywanie Telegrama w tle i dostarczanie raportów do skrzynki"
+  },
+  "Save Telegram": {
+    "ru": "Сохранить настройки Telegram",
+    "en": "Save Telegram",
+    "pl": "Zapisz ustawienia Telegrama"
+  },
+  "Test Bot (`getMe`)": {
+    "ru": "Проверить бота (`getMe`)",
+    "en": "Test Bot (`getMe`)",
+    "pl": "Sprawdź bota (`getMe`)"
+  },
+  "Saved": {
+    "ru": "Сохранено",
+    "en": "Saved",
+    "pl": "Zapisano"
+  },
+  "Save Voice Settings": {
+    "ru": "Сохранить настройки голоса",
+    "en": "Save Voice Settings",
+    "pl": "Zapisz ustawienia głosu"
+  },
+  "Say or type a voice utterance...": {
+    "ru": "Произнеси или введи фразу…",
+    "en": "Say or type a voice utterance...",
+    "pl": "Powiedz lub wpisz zdanie…"
+  },
+  "Speak Turn": {
+    "ru": "Озвучить ответ",
+    "en": "Speak Turn",
+    "pl": "Odczytaj odpowiedź"
+  },
+  "Подключен": {
+    "ru": "Подключен",
+    "en": "Connected",
+    "pl": "Połączono"
+  },
+  "Токен истек": {
+    "ru": "Токен истек",
+    "en": "Token expired",
+    "pl": "Token wygasł"
+  },
+  "Нужен вход": {
+    "ru": "Нужен вход",
+    "en": "Sign-in required",
+    "pl": "Wymagane logowanie"
+  },
+  "Ошибка": {
+    "ru": "Ошибка",
+    "en": "Error",
+    "pl": "Błąd"
+  },
+  "Интеграции и подключения": {
+    "ru": "Интеграции и подключения",
+    "en": "Integrations and connections",
+    "pl": "Integracje i połączenia"
+  },
+  "Провайдеры и аккаунты (": {
+    "ru": "Провайдеры и аккаунты (",
+    "en": "Providers and accounts (",
+    "pl": "Dostawcy i konta ("
+  },
+  "Инспектор инструментов (": {
+    "ru": "Инспектор инструментов (",
+    "en": "Tool inspector (",
+    "pl": "Inspektor narzędzi ("
+  },
+  "Журнал операций (": {
+    "ru": "Журнал операций (",
+    "en": "Operation log (",
+    "pl": "Dziennik operacji ("
+  },
+  "Поиск сервиса (Gmail, Calendar, Slack, Drive...)": {
+    "ru": "Поиск сервиса (Gmail, Calendar, Slack, Drive...)",
+    "en": "Find a service (Gmail, Calendar, Slack, Drive...)",
+    "pl": "Znajdź usługę (Gmail, Calendar, Slack, Drive...)"
+  },
+  "Скоро": {
+    "ru": "Скоро",
+    "en": "Coming soon",
+    "pl": "Wkrótce"
+  },
+  "акк.": {
+    "ru": "акк.",
+    "en": "accounts",
+    "pl": "konta"
+  },
+  "Не подключен": {
+    "ru": "Не подключен",
+    "en": "Not connected",
+    "pl": "Niepołączono"
+  },
+  "Действия:": {
+    "ru": "Действия:",
+    "en": "Actions:",
+    "pl": "Działania:"
+  },
+  "Подключенные аккаунты:": {
+    "ru": "Подключенные аккаунты:",
+    "en": "Connected accounts:",
+    "pl": "Połączone konta:"
+  },
+  "Проверить реальное подключение к сервису": {
+    "ru": "Проверить реальное подключение к сервису",
+    "en": "Test the live service connection",
+    "pl": "Sprawdź połączenie z usługą"
+  },
+  "Тест": {
+    "ru": "Тест",
+    "en": "Test",
+    "pl": "Test"
+  },
+  "Обновить OAuth токены": {
+    "ru": "Обновить OAuth токены",
+    "en": "Refresh OAuth tokens",
+    "pl": "Odśwież tokeny OAuth"
+  },
+  "Re-auth": {
+    "ru": "Повторный вход",
+    "en": "Re-auth",
+    "pl": "Zaloguj ponownie"
+  },
+  "Обновить API-ключ / токен": {
+    "ru": "Обновить API-ключ / токен",
+    "en": "Update API key or token",
+    "pl": "Zaktualizuj klucz API lub token"
+  },
+  "Токен": {
+    "ru": "Токен",
+    "en": "Token",
+    "pl": "Token"
+  },
+  "Отключить аккаунт": {
+    "ru": "Отключить аккаунт",
+    "en": "Disconnect account",
+    "pl": "Odłącz konto"
+  },
+  "Запланировано в дорожной карте Jarvis OS": {
+    "ru": "Запланировано в дорожной карте Jarvis OS",
+    "en": "Planned for Jarvis OS",
+    "pl": "Zaplanowane w Jarvis OS"
+  },
+  "Поиск инструментов (поиск писем, создание событий, отправка сообщений...)": {
+    "ru": "Поиск инструментов (поиск писем, создание событий, отправка сообщений...)",
+    "en": "Find tools (search mail, create events, send messages...)",
+    "pl": "Znajdź narzędzia (wyszukiwanie poczty, tworzenie wydarzeń, wysyłanie wiadomości...)"
+  },
+  "Все провайдеры": {
+    "ru": "Все провайдеры",
+    "en": "All providers",
+    "pl": "Wszyscy dostawcy"
+  },
+  "Параметры вызова:": {
+    "ru": "Параметры вызова:",
+    "en": "Call parameters:",
+    "pl": "Parametry wywołania:"
+  },
+  "Действие не требует аргументов": {
+    "ru": "Действие не требует аргументов",
+    "en": "This action takes no arguments",
+    "pl": "To działanie nie wymaga argumentów"
+  },
+  "Поле": {
+    "ru": "Поле",
+    "en": "Field",
+    "pl": "Pole"
+  },
+  "Тип": {
+    "ru": "Тип",
+    "en": "Type",
+    "pl": "Typ"
+  },
+  "Обязательное": {
+    "ru": "Обязательное",
+    "en": "Required",
+    "pl": "Wymagane"
+  },
+  "Да": {
+    "ru": "Да",
+    "en": "Yes",
+    "pl": "Tak"
+  },
+  "Нет": {
+    "ru": "Нет",
+    "en": "No",
+    "pl": "Nie"
+  },
+  "Тестовый запуск инструмента:": {
+    "ru": "Тестовый запуск инструмента:",
+    "en": "Test tool run:",
+    "pl": "Testowe uruchomienie narzędzia:"
+  },
+  "От имени какого аккаунта запустить:": {
+    "ru": "От имени какого аккаунта запустить:",
+    "en": "Run using account:",
+    "pl": "Uruchom z konta:"
+  },
+  "Автоматический выбор аккаунта": {
+    "ru": "Автоматический выбор аккаунта",
+    "en": "Choose account automatically",
+    "pl": "Wybierz konto automatycznie"
+  },
+  "Аргументы (JSON):": {
+    "ru": "Аргументы (JSON):",
+    "en": "Arguments (JSON):",
+    "pl": "Argumenty (JSON):"
+  },
+  "Выберите инструмент из списка слева для просмотра схемы параметров и тестирования.": {
+    "ru": "Выберите инструмент из списка слева для просмотра схемы параметров и тестирования.",
+    "en": "Choose a tool on the left to see its parameters and test it.",
+    "pl": "Wybierz narzędzie po lewej, aby zobaczyć jego parametry i je przetestować."
+  },
+  "История выполненных операций через подсистему Jarvis Integration Engine:": {
+    "ru": "История выполненных операций через подсистему Jarvis Integration Engine:",
+    "en": "Operations performed through Jarvis Integration Engine:",
+    "pl": "Operacje wykonane za pomocą Jarvis Integration Engine:"
+  },
+  "Всего записей:": {
+    "ru": "Всего записей:",
+    "en": "Total entries:",
+    "pl": "Liczba wpisów:"
+  },
+  "Записи в журнале отсутствуют. Выполните действие инструмента или обратитесь к ассистенту в чате.": {
+    "ru": "Записи в журнале отсутствуют. Выполните действие инструмента или обратитесь к ассистенту в чате.",
+    "en": "No log entries. Run a tool or ask the chat assistant.",
+    "pl": "Brak wpisów. Uruchom narzędzie lub zapytaj asystenta na czacie."
+  },
+  "Время": {
+    "ru": "Время",
+    "en": "Time",
+    "pl": "Czas"
+  },
+  "Инструмент": {
+    "ru": "Инструмент",
+    "en": "Tool",
+    "pl": "Narzędzie"
+  },
+  "Провайдер": {
+    "ru": "Провайдер",
+    "en": "Provider",
+    "pl": "Dostawca"
+  },
+  "Уровень риска": {
+    "ru": "Уровень риска",
+    "en": "Risk level",
+    "pl": "Poziom ryzyka"
+  },
+  "Статус": {
+    "ru": "Статус",
+    "en": "Status",
+    "pl": "Stan"
+  },
+  "Время (мс)": {
+    "ru": "Время (мс)",
+    "en": "Time (ms)",
+    "pl": "Czas (ms)"
+  },
+  "Детали": {
+    "ru": "Детали",
+    "en": "Details",
+    "pl": "Szczegóły"
+  },
+  "Смотреть": {
+    "ru": "Смотреть",
+    "en": "View",
+    "pl": "Wyświetl"
+  },
+  "Синхронизировать статус аккаунтов с Composio": {
+    "ru": "Синхронизировать статус аккаунтов с Composio",
+    "en": "Sync account status with Composio",
+    "pl": "Zsynchronizuj stan kont z Composio"
+  },
+  "Обнулить ключ Composio": {
+    "ru": "Обнулить ключ Composio",
+    "en": "Reset Composio key",
+    "pl": "Zresetuj klucz Composio"
+  },
+  "Сбросить ключ": {
+    "ru": "Сбросить ключ",
+    "en": "Reset key",
+    "pl": "Zresetuj klucz"
+  },
+  "Текущий ключ в системе:": {
+    "ru": "Текущий ключ в системе:",
+    "en": "Current system key:",
+    "pl": "Obecny klucz w systemie:"
+  },
+  "Отмена": {
+    "ru": "Отмена",
+    "en": "Cancel",
+    "pl": "Anuluj"
+  },
+  "Изменить": {
+    "ru": "Изменить",
+    "en": "Edit",
+    "pl": "Edytuj"
+  },
+  "Отключить": {
+    "ru": "Отключить",
+    "en": "Disconnect",
+    "pl": "Odłącz"
+  },
+  "Connected": {
+    "ru": "Подключён",
+    "en": "Connected",
+    "pl": "Połączono"
+  },
+  "Disconnected": {
+    "ru": "Не подключён",
+    "en": "Disconnected",
+    "pl": "Niepołączono"
+  },
+  "Copy Config": {
+    "ru": "Копировать конфигурацию",
+    "en": "Copy Config",
+    "pl": "Kopiuj konfigurację"
+  },
+  "Copied!": {
+    "ru": "Скопировано!",
+    "en": "Copied!",
+    "pl": "Skopiowano!"
+  },
+  "Add External MCP Server": {
+    "ru": "Добавить внешний MCP-сервер",
+    "en": "Add External MCP Server",
+    "pl": "Dodaj zewnętrzny serwer MCP"
+  },
+  "ID соединения": {
+    "ru": "ID соединения",
+    "en": "Connection ID",
+    "pl": "Identyfikator połączenia"
+  },
+  "Display Name": {
+    "ru": "Отображаемое имя",
+    "en": "Display Name",
+    "pl": "Wyświetlana nazwa"
+  },
+  "Display name": {
+    "ru": "Отображаемое имя",
+    "en": "Display name",
+    "pl": "Wyświetlana nazwa"
+  },
+  "Протокол": {
+    "ru": "Протокол",
+    "en": "Protocol",
+    "pl": "Protokół"
+  },
+  "Режим доступа": {
+    "ru": "Режим доступа",
+    "en": "Access mode",
+    "pl": "Tryb dostępu"
+  },
+  "URL адрес MCP-сервера": {
+    "ru": "URL адрес MCP-сервера",
+    "en": "MCP server URL",
+    "pl": "Adres URL serwera MCP"
+  },
+  "Header Type": {
+    "ru": "Тип заголовка",
+    "en": "Header Type",
+    "pl": "Typ nagłówka"
+  },
+  "API Key / Token (Fernet-encrypted)": {
+    "ru": "API-ключ или токен (шифруется Fernet)",
+    "en": "API Key / Token (Fernet-encrypted)",
+    "pl": "Klucz API lub token (szyfrowany przez Fernet)"
+  },
+  "Enter API key or leave blank...": {
+    "ru": "Введи API-ключ или оставь поле пустым…",
+    "en": "Enter API key or leave blank...",
+    "pl": "Wpisz klucz API lub pozostaw pole puste…"
+  },
+  "Space-separated args": {
+    "ru": "Аргументы через пробел",
+    "en": "Space-separated args",
+    "pl": "Argumenty oddzielone spacjami"
+  },
+  "Save Connection": {
+    "ru": "Сохранить подключение",
+    "en": "Save Connection",
+    "pl": "Zapisz połączenie"
+  },
+  "Авторизация Agensi (OAuth 2.0 PKCE)": {
+    "ru": "Авторизация Agensi (OAuth 2.0 PKCE)",
+    "en": "Sign in to Agensi (OAuth 2.0 PKCE)",
+    "pl": "Zaloguj się do Agensi (OAuth 2.0 PKCE)"
+  },
+  "Авторизован (OAuth активен)": {
+    "ru": "Авторизован (OAuth активен)",
+    "en": "Signed in (OAuth active)",
+    "pl": "Zalogowano (OAuth aktywny)"
+  },
+  "Сбросить": {
+    "ru": "Сбросить",
+    "en": "Reset",
+    "pl": "Zresetuj"
+  },
+  "Публичный каталог": {
+    "ru": "Публичный каталог",
+    "en": "Public catalog",
+    "pl": "Katalog publiczny"
+  },
+  "Способ 1. Вход в Agensi": {
+    "ru": "Способ 1. Вход в Agensi",
+    "en": "Option 1. Sign in to Agensi",
+    "pl": "Opcja 1. Zaloguj się do Agensi"
+  },
+  "Способ 2. Подтверждение ссылки / кода": {
+    "ru": "Способ 2. Подтверждение ссылки / кода",
+    "en": "Option 2. Confirm link or code",
+    "pl": "Opcja 2. Potwierdź link lub kod"
+  },
+  "Вставьте URL с code=... или сам код": {
+    "ru": "Вставьте URL с code=... или сам код",
+    "en": "Paste the URL with code=... or the code itself",
+    "pl": "Wklej adres URL z code=... lub sam kod"
+  },
+  "No tool calls recorded yet.": {
+    "ru": "Вызовов инструментов пока нет.",
+    "en": "No tool calls recorded yet.",
+    "pl": "Nie zarejestrowano jeszcze wywołań narzędzi."
+  },
+  "Подключение": {
+    "ru": "Подключение",
+    "en": "Connection",
+    "pl": "Połączenie"
+  },
+  "Изменить ключи": {
+    "ru": "Изменить ключи",
+    "en": "Edit keys",
+    "pl": "Edytuj klucze"
+  },
+  "Настройка OAuth ключей (": {
+    "ru": "Настройка OAuth ключей (",
+    "en": "OAuth key settings (",
+    "pl": "Ustawienia kluczy OAuth ("
+  },
+  "Скрыть": {
+    "ru": "Скрыть",
+    "en": "Hide",
+    "pl": "Ukryj"
+  },
+  "Разрешенный URI перенаправления (Redirect URI):": {
+    "ru": "Разрешенный URI перенаправления (Redirect URI):",
+    "en": "Authorized redirect URI:",
+    "pl": "Autoryzowany URI przekierowania:"
+  },
+  "Скопировать Redirect URI": {
+    "ru": "Скопировать Redirect URI",
+    "en": "Copy redirect URI",
+    "pl": "Kopiuj URI przekierowania"
+  },
+  "Добавьте этот адрес в Google Cloud Console в раздел «Разрешенные URI перенаправления».": {
+    "ru": "Добавьте этот адрес в Google Cloud Console в раздел «Разрешенные URI перенаправления».",
+    "en": "Add this address to Authorized redirect URIs in Google Cloud Console.",
+    "pl": "Dodaj ten adres do Autoryzowanych URI przekierowania w Google Cloud Console."
+  },
+  "Публичный RSA-ключ bePaid": {
+    "ru": "Публичный RSA-ключ bePaid",
+    "en": "bePaid public RSA key",
+    "pl": "Publiczny klucz RSA bePaid"
+  },
+  "Код услуги ЕРИП (для оплаты через ЕРИП)": {
+    "ru": "Код услуги ЕРИП (для оплаты через ЕРИП)",
+    "en": "ERIP service code (for ERIP payments)",
+    "pl": "Kod usługi ERIP (do płatności przez ERIP)"
+  },
+  "Название / Метка аккаунта (для удобства):": {
+    "ru": "Название / Метка аккаунта (для удобства):",
+    "en": "Account name or label:",
+    "pl": "Nazwa lub etykieta konta:"
+  },
+  "Вы можете подключить несколько аккаунтов одного провайдера (например, рабочий и личный).": {
+    "ru": "Вы можете подключить несколько аккаунтов одного провайдера (например, рабочий и личный).",
+    "en": "You can connect multiple accounts from one provider, for example personal and work accounts.",
+    "pl": "Możesz połączyć kilka kont u jednego dostawcy, na przykład prywatne i służbowe."
+  },
+  "Вызов:": {
+    "ru": "Вызов:",
+    "en": "Call:",
+    "pl": "Wywołanie:"
+  },
+  "Время выполнения:": {
+    "ru": "Время выполнения:",
+    "en": "Execution time:",
+    "pl": "Czas wykonania:"
+  },
+  "Сессия:": {
+    "ru": "Сессия:",
+    "en": "Session:",
+    "pl": "Sesja:"
+  },
+  "Очищенные аргументы (Safe Summary):": {
+    "ru": "Очищенные аргументы (Safe Summary):",
+    "en": "Sanitized arguments (safe summary):",
+    "pl": "Oczyszczone argumenty (bezpieczne podsumowanie):"
+  },
+  "Ошибка / Причина отказа:": {
+    "ru": "Ошибка / Причина отказа:",
+    "en": "Error or denial reason:",
+    "pl": "Błąd lub powód odmowy:"
+  },
+  "Результат:": {
+    "ru": "Результат:",
+    "en": "Result:",
+    "pl": "Wynik:"
+  },
+  "Закрыть": {
+    "ru": "Закрыть",
+    "en": "Close",
+    "pl": "Zamknij"
+  },
+  "Повторить": {
+    "ru": "Повторить",
+    "en": "Retry",
+    "pl": "Ponów"
+  },
+  "Скачать файл на компьютер": {
+    "ru": "Скачать файл на компьютер",
+    "en": "Download file",
+    "pl": "Pobierz plik"
+  },
+  "Маркетплейсы · MCP Hub": {
+    "ru": "Маркетплейсы · MCP Hub",
+    "en": "Marketplaces · MCP Hub",
+    "pl": "Platformy handlowe · MCP Hub"
+  },
+  "Встроенный поиск по веб-индексу, только чтение. Аккаунт не нужен. Цены, наличие и уведомления не проверяются.": {
+    "ru": "Встроенный поиск по веб-индексу, только чтение. Аккаунт не нужен. Цены, наличие и уведомления не проверяются.",
+    "en": "Read-only web index search. No account required. Prices, availability, and alerts are not checked.",
+    "pl": "Wyszukiwanie w indeksie sieciowym tylko do odczytu. Konto nie jest wymagane. Ceny, dostępność i powiadomienia nie są sprawdzane."
+  },
+  "Не удалось загрузить список маркетплейсов.": {
+    "ru": "Не удалось загрузить список маркетплейсов.",
+    "en": "Could not load marketplaces.",
+    "pl": "Nie udało się załadować platform handlowych."
+  },
+  "Загрузка…": {
+    "ru": "Загрузка…",
+    "en": "Loading…",
+    "pl": "Ładowanie…"
+  },
+  "Встроенных маркетплейсов нет.": {
+    "ru": "Встроенных маркетплейсов нет.",
+    "en": "No built-in marketplaces.",
+    "pl": "Brak wbudowanych platform handlowych."
+  },
+  "Проверить поиск": {
+    "ru": "Проверить поиск",
+    "en": "Test search",
+    "pl": "Sprawdź wyszukiwanie"
+  },
+  "Подписка ChatGPT Plus / Pro (Codex CLI):": {
+    "ru": "Подписка ChatGPT Plus / Pro (Codex CLI):",
+    "en": "ChatGPT Plus / Pro subscription (Codex CLI):",
+    "pl": "Subskrypcja ChatGPT Plus / Pro (Codex CLI):"
+  },
+  "Если вы используете официальную утилиту": {
+    "ru": "Если вы используете официальную утилиту",
+    "en": "If you're using the official",
+    "pl": "Jeśli używasz oficjalnego narzędzia"
+  },
+  "по подписке ChatGPT, API-ключ не требуется. Авторизация выполняется в терминале сервера командой": {
+    "ru": "по подписке ChatGPT, API-ключ не требуется. Авторизация выполняется в терминале сервера командой",
+    "en": "with a ChatGPT subscription, no API key is required. Sign in on your server terminal with",
+    "pl": "z subskrypcją ChatGPT, klucz API nie jest potrzebny. Zaloguj się w terminalu serwera poleceniem"
+  },
+  "Back": {
+    "ru": "Назад",
+    "en": "Back",
+    "pl": "Wstecz"
+  },
+  "Next": {
+    "ru": "Далее",
+    "en": "Next",
+    "pl": "Dalej"
+  },
+  "Skip wizard": {
+    "ru": "Пропустить настройку",
+    "en": "Skip wizard",
+    "pl": "Pomiń konfigurację"
+  },
+  "Ready": {
+    "ru": "Готово",
+    "en": "Ready",
+    "pl": "Gotowe"
+  },
+  "Run": {
+    "ru": "Запустить",
+    "en": "Run",
+    "pl": "Uruchom"
+  },
+  "Studio": {
+    "ru": "Студия",
+    "en": "Studio",
+    "pl": "Studio"
+  },
+  "New Specialist Agent": {
+    "ru": "Новый агент-специалист",
+    "en": "New Specialist Agent",
+    "pl": "Nowy agent specjalista"
+  },
+  "Name": {
+    "ru": "Имя",
+    "en": "Name",
+    "pl": "Nazwa"
+  },
+  "One-line role": {
+    "ru": "Роль в одной строке",
+    "en": "One-line role",
+    "pl": "Rola w jednym zdaniu"
+  },
+  "Save Agent": {
+    "ru": "Сохранить агента",
+    "en": "Save Agent",
+    "pl": "Zapisz agenta"
+  },
+  "Workflow input...": {
+    "ru": "Ввод для сценария…",
+    "en": "Workflow input...",
+    "pl": "Dane wejściowe przepływu…"
+  },
+  "Recent Workflow Runs": {
+    "ru": "Последние запуски сценариев",
+    "en": "Recent Workflow Runs",
+    "pl": "Ostatnie uruchomienia przepływu"
+  },
+  "Autonomous Work & Inbox": {
+    "ru": "Автономная работа и входящие",
+    "en": "Autonomous Work & Inbox",
+    "pl": "Praca autonomiczna i skrzynka"
+  },
+  "Assign a goal to Jarvis...": {
+    "ru": "Назначить цель Jarvis…",
+    "en": "Assign a goal to Jarvis...",
+    "pl": "Wyznacz cel dla Jarvisa…"
+  },
+  "Add Task": {
+    "ru": "Добавить задачу",
+    "en": "Add Task",
+    "pl": "Dodaj zadanie"
+  },
+  "Вид колонок Канбана": {
+    "ru": "Вид колонок Канбана",
+    "en": "Kanban columns",
+    "pl": "Kolumny Kanban"
+  },
+  "Колонки": {
+    "ru": "Колонки",
+    "en": "Columns",
+    "pl": "Kolumny"
+  },
+  "Вид списком": {
+    "ru": "Вид списком",
+    "en": "List view",
+    "pl": "Widok listy"
+  },
+  "Список": {
+    "ru": "Список",
+    "en": "List",
+    "pl": "Lista"
+  },
+  "Пусто": {
+    "ru": "Пусто",
+    "en": "Empty",
+    "pl": "Pusto"
+  },
+  "Отменить задачу": {
+    "ru": "Отменить задачу",
+    "en": "Cancel task",
+    "pl": "Anuluj zadanie"
+  },
+  "попыток:": {
+    "ru": "попыток:",
+    "en": "attempts:",
+    "pl": "próby:"
+  },
+  "Ответьте для разблокировки...": {
+    "ru": "Ответьте для разблокировки...",
+    "en": "Reply to unblock...",
+    "pl": "Odpowiedz, aby odblokować…"
+  },
+  "Answer": {
+    "ru": "Ответить",
+    "en": "Answer",
+    "pl": "Odpowiedz"
+  },
+  "Accept": {
+    "ru": "Принять",
+    "en": "Accept",
+    "pl": "Zaakceptuj"
+  },
+  "Отчёт": {
+    "ru": "Отчёт",
+    "en": "Report",
+    "pl": "Raport"
+  },
+  "Разблокировать и перезапустить задачу": {
+    "ru": "Разблокировать и перезапустить задачу",
+    "en": "Unblock and retry task",
+    "pl": "Odblokuj i ponów zadanie"
+  },
+  "Loop name": {
+    "ru": "Название цикла",
+    "en": "Loop name",
+    "pl": "Nazwa pętli"
+  },
+  "Create Loop (starts disabled)": {
+    "ru": "Создать цикл (изначально выключен)",
+    "en": "Create Loop (starts disabled)",
+    "pl": "Utwórz pętlę (początkowo wyłączona)"
+  },
+  "Reminder name": {
+    "ru": "Название напоминания",
+    "en": "Reminder name",
+    "pl": "Nazwa przypomnienia"
+  },
+  "Add Reminder": {
+    "ru": "Добавить напоминание",
+    "en": "Add Reminder",
+    "pl": "Dodaj przypomnienie"
+  },
+  "Запустить напоминание прямо сейчас (Тест)": {
+    "ru": "Запустить напоминание прямо сейчас (Тест)",
+    "en": "Run reminder now (test)",
+    "pl": "Uruchom przypomnienie teraz (test)"
+  },
+  "Mark all read (": {
+    "ru": "Прочитать все (",
+    "en": "Mark all read (",
+    "pl": "Oznacz wszystkie jako przeczytane ("
+  },
+  "Inbox is empty.": {
+    "ru": "Входящие пусты.",
+    "en": "Inbox is empty.",
+    "pl": "Skrzynka jest pusta."
+  },
+  "Описание:": {
+    "ru": "Описание:",
+    "en": "Description:",
+    "pl": "Opis:"
+  },
+  "Dry Run": {
+    "ru": "Пробный запуск",
+    "en": "Dry Run",
+    "pl": "Uruchomienie próbne"
+  },
+  "Learn Now": {
+    "ru": "Обучить сейчас",
+    "en": "Learn Now",
+    "pl": "Ucz teraz"
+  },
+  "Cancel": {
+    "ru": "Отмена",
+    "en": "Cancel",
+    "pl": "Anuluj"
+  },
+  "Search": {
+    "ru": "Поиск",
+    "en": "Search",
+    "pl": "Szukaj"
+  },
+  "Rollback": {
+    "ru": "Откатить",
+    "en": "Rollback",
+    "pl": "Wycofaj"
+  },
+  "Backups": {
+    "ru": "Резервные копии",
+    "en": "Backups",
+    "pl": "Kopie zapasowe"
+  },
+  "Archives:": {
+    "ru": "Архивы:",
+    "en": "Archives:",
+    "pl": "Archiwa:"
+  },
+  "Readiness": {
+    "ru": "Готовность",
+    "en": "Readiness",
+    "pl": "Gotowość"
+  },
+  "Owner Shell Terminal": {
+    "ru": "Терминал владельца",
+    "en": "Owner Shell Terminal",
+    "pl": "Terminal właściciela"
+  },
+  "Webhook name (e.g. Stripe Alert)": {
+    "ru": "Название вебхука (например, Stripe Alert)",
+    "en": "Webhook name (e.g. Stripe Alert)",
+    "pl": "Nazwa webhooka (np. Stripe Alert)"
+  },
+  "Create Hook": {
+    "ru": "Создать вебхук",
+    "en": "Create Hook",
+    "pl": "Utwórz webhook"
+  },
+  "Two-Factor Authentication (TOTP)": {
+    "ru": "Двухфакторная аутентификация (TOTP)",
+    "en": "Two-Factor Authentication (TOTP)",
+    "pl": "Uwierzytelnianie dwuskładnikowe (TOTP)"
+  },
+  "Generate 2FA Secret": {
+    "ru": "Создать секрет 2FA",
+    "en": "Generate 2FA Secret",
+    "pl": "Wygeneruj sekret 2FA"
+  },
+  "6-digit code": {
+    "ru": "Шестизначный код",
+    "en": "6-digit code",
+    "pl": "Kod 6-cyfrowy"
+  },
+  "Verify & Enable": {
+    "ru": "Проверить и включить",
+    "en": "Verify & Enable",
+    "pl": "Sprawdź i włącz"
+  },
+  "Live Voice": {
+    "ru": "Голосовой разговор",
+    "en": "Live Voice",
+    "pl": "Rozmowa głosowa"
+  },
+  "Закрыть голосовой диалог": {
+    "ru": "Закрыть голосовой диалог",
+    "en": "Close voice chat",
+    "pl": "Zamknij rozmowę głosową"
+  },
+  "Вы говорите:": {
+    "ru": "Вы говорите:",
+    "en": "You are speaking:",
+    "pl": "Mówisz:"
+  },
+  "Вы сказали:": {
+    "ru": "Вы сказали:",
+    "en": "You said:",
+    "pl": "Powiedziano:"
+  },
+  "Джарвис:": {
+    "ru": "Джарвис:",
+    "en": "Jarvis:",
+    "pl": "Jarvis:"
+  },
+  "Перебить": {
+    "ru": "Перебить",
+    "en": "Interrupt",
+    "pl": "Przerwij"
+  },
+  "Завершить звонок": {
+    "ru": "Завершить звонок",
+    "en": "End call",
+    "pl": "Zakończ połączenie"
+  },
+  "Auto-Speak enabled": {
+    "ru": "Автоозвучка включена",
+    "en": "Auto-Speak enabled",
+    "pl": "Automatyczne odczytywanie włączone"
+  },
+  "Auto-Speak disabled": {
+    "ru": "Автоозвучка выключена",
+    "en": "Auto-Speak disabled",
+    "pl": "Automatyczne odczytywanie wyłączone"
+  },
+  "Готово": {
+    "ru": "Готово",
+    "en": "Done",
+    "pl": "Gotowe"
+  },
+  "Выкл": {
+    "ru": "Выкл",
+    "en": "Off",
+    "pl": "Wył."
+  },
+  "Gemini Live: подключение...": {
+    "ru": "Gemini Live: подключение...",
+    "en": "Gemini Live: connecting…",
+    "pl": "Gemini Live: łączenie…"
+  },
+  "Gemini Live: Jarvis отвечает...": {
+    "ru": "Gemini Live: Jarvis отвечает...",
+    "en": "Gemini Live: Jarvis is responding…",
+    "pl": "Gemini Live: Jarvis odpowiada…"
+  },
+  "Режим Вопрос-Ответ: слушаю вас...": {
+    "ru": "Режим Вопрос-Ответ: слушаю вас...",
+    "en": "Q&A mode: listening…",
+    "pl": "Tryb pytań i odpowiedzi: słucham…"
+  },
+  "Режим Вопрос-Ответ: Jarvis думает...": {
+    "ru": "Режим Вопрос-Ответ: Jarvis думает...",
+    "en": "Q&A mode: Jarvis is thinking…",
+    "pl": "Tryb pytań i odpowiedzi: Jarvis myśli…"
+  },
+  "Режим Вопрос-Ответ: Jarvis отвечает...": {
+    "ru": "Режим Вопрос-Ответ: Jarvis отвечает...",
+    "en": "Q&A mode: Jarvis is responding…",
+    "pl": "Tryb pytań i odpowiedzi: Jarvis odpowiada…"
+  },
+  "Режим Вопрос-Ответ активен": {
+    "ru": "Режим Вопрос-Ответ активен",
+    "en": "Q&A mode is on",
+    "pl": "Tryb pytań i odpowiedzi jest włączony"
+  },
+  "Остановить режим Вопрос-Ответ": {
+    "ru": "Остановить режим Вопрос-Ответ",
+    "en": "Stop Q&A mode",
+    "pl": "Zakończ tryb pytań i odpowiedzi"
+  },
+  "Gemini Live: голосовой диалог в реальном времени": {
+    "ru": "Gemini Live: голосовой диалог в реальном времени",
+    "en": "Gemini Live: real-time voice chat",
+    "pl": "Gemini Live: rozmowa głosowa w czasie rzeczywistym"
+  },
+  "Голосовой режим Вопрос-Ответ с Jarvis": {
+    "ru": "Голосовой режим Вопрос-Ответ с Jarvis",
+    "en": "Voice Q&A with Jarvis",
+    "pl": "Głosowe pytania i odpowiedzi z Jarvisem"
+  },
+  "Исходник": {
+    "ru": "Исходник",
+    "en": "Source",
+    "pl": "Źródło"
+  },
+  "В мозг": {
+    "ru": "В мозг",
+    "en": "Save to Brain",
+    "pl": "Zapisz w Mózgu"
+  },
+  "Обновление...": {
+    "ru": "Обновление...",
+    "en": "Refreshing…",
+    "pl": "Odświeżanie…"
+  },
+  "Обновить": {
+    "ru": "Обновить",
+    "en": "Refresh",
+    "pl": "Odśwież"
+  },
+  "Добавить еще один аккаунт": {
+    "ru": "Добавить еще один аккаунт",
+    "en": "Add another account",
+    "pl": "Dodaj kolejne konto"
+  },
+  "Подключить через OAuth 2.0": {
+    "ru": "Подключить через OAuth 2.0",
+    "en": "Connect with OAuth 2.0",
+    "pl": "Połącz przez OAuth 2.0"
+  },
+  "Подключить Telegram-бота": {
+    "ru": "Подключить Telegram-бота",
+    "en": "Connect a Telegram bot",
+    "pl": "Połącz bota Telegram"
+  },
+  "Подключить по API-ключу": {
+    "ru": "Подключить по API-ключу",
+    "en": "Connect with an API key",
+    "pl": "Połącz za pomocą klucza API"
+  },
+  "Выполнение запроса...": {
+    "ru": "Выполнение запроса...",
+    "en": "Running request…",
+    "pl": "Wykonywanie żądania…"
+  },
+  "Выполнить действие": {
+    "ru": "Выполнить действие",
+    "en": "Run action",
+    "pl": "Wykonaj działanie"
+  },
+  "✓ Результат вызова:": {
+    "ru": "✓ Результат вызова:",
+    "en": "✓ Call result:",
+    "pl": "✓ Wynik wywołania:"
+  },
+  "⚠ Ошибка выполнения:": {
+    "ru": "⚠ Ошибка выполнения:",
+    "en": "⚠ Execution error:",
+    "pl": "⚠ Błąd wykonania:"
+  },
+  "Синхронизация...": {
+    "ru": "Синхронизация...",
+    "en": "Syncing…",
+    "pl": "Synchronizacja…"
+  },
+  "Синхронизировать": {
+    "ru": "Синхронизировать",
+    "en": "Sync",
+    "pl": "Synchronizuj"
+  },
+  "Saving...": {
+    "ru": "Сохранение…",
+    "en": "Saving...",
+    "pl": "Zapisywanie…"
+  },
+  "Save Key": {
+    "ru": "Сохранить ключ",
+    "en": "Save Key",
+    "pl": "Zapisz klucz"
+  },
+  "Сохранить": {
+    "ru": "Сохранить",
+    "en": "Save",
+    "pl": "Zapisz"
+  },
+  "Email не указан": {
+    "ru": "Email не указан",
+    "en": "Email not provided",
+    "pl": "Nie podano adresu e-mail"
+  },
+  "Connecting...": {
+    "ru": "Подключение…",
+    "en": "Connecting...",
+    "pl": "Łączenie…"
+  },
+  "Reconnect": {
+    "ru": "Подключить заново",
+    "en": "Reconnect",
+    "pl": "Połącz ponownie"
+  },
+  "Connect": {
+    "ru": "Подключить",
+    "en": "Connect",
+    "pl": "Połącz"
+  },
+  "Testing...": {
+    "ru": "Проверка…",
+    "en": "Testing...",
+    "pl": "Sprawdzanie…"
+  },
+  "Test Connection": {
+    "ru": "Проверить подключение",
+    "en": "Test Connection",
+    "pl": "Sprawdź połączenie"
+  },
+  "Re-auth Agensi": {
+    "ru": "Войти в Agensi заново",
+    "en": "Re-auth Agensi",
+    "pl": "Zaloguj się ponownie do Agensi"
+  },
+  "Sign in via Agensi OAuth": {
+    "ru": "Войти через Agensi OAuth",
+    "en": "Sign in via Agensi OAuth",
+    "pl": "Zaloguj się przez Agensi OAuth"
+  },
+  "Подготовка...": {
+    "ru": "Подготовка...",
+    "en": "Preparing…",
+    "pl": "Przygotowywanie…"
+  },
+  "Войти в Agensi (OAuth)": {
+    "ru": "Войти в Agensi (OAuth)",
+    "en": "Sign in to Agensi (OAuth)",
+    "pl": "Zaloguj się do Agensi (OAuth)"
+  },
+  "Привязка...": {
+    "ru": "Привязка...",
+    "en": "Linking…",
+    "pl": "Łączenie…"
+  },
+  "Привязать": {
+    "ru": "Привязать",
+    "en": "Link",
+    "pl": "Połącz"
+  },
+  "Скопировано!": {
+    "ru": "Скопировано!",
+    "en": "Copied!",
+    "pl": "Skopiowano!"
+  },
+  "(сохранен, введите для обновления)": {
+    "ru": "(сохранен, введите для обновления)",
+    "en": "(saved; enter a value to update)",
+    "pl": "(zapisany; wpisz wartość, aby zaktualizować)"
+  },
+  "Введите Client Secret": {
+    "ru": "Введите Client Secret",
+    "en": "Enter the Client Secret",
+    "pl": "Wpisz Client Secret"
+  },
+  "Сохранение...": {
+    "ru": "Сохранение...",
+    "en": "Saving…",
+    "pl": "Zapisywanie…"
+  },
+  "Сохранить ключи": {
+    "ru": "Сохранить ключи",
+    "en": "Save keys",
+    "pl": "Zapisz klucze"
+  },
+  "Укажите токен Telegram-бота (его можно создать или скопировать у @BotFather в Telegram). Токен шифруется через Fernet AES и хранится локально на вашем сервере.": {
+    "ru": "Укажите токен Telegram-бота (его можно создать или скопировать у @BotFather в Telegram). Токен шифруется через Fernet AES и хранится локально на вашем сервере.",
+    "en": "Enter the Telegram bot token from @BotFather. The token is encrypted with Fernet AES and stored on your server.",
+    "pl": "Wpisz token bota Telegram otrzymany od @BotFather. Token jest szyfrowany przez Fernet AES i przechowywany na Twoim serwerze."
+  },
+  "Telegram Bot Token:": {
+    "ru": "Токен бота Telegram:",
+    "en": "Telegram Bot Token:",
+    "pl": "Token bota Telegram:"
+  },
+  "API Key / Токен доступа:": {
+    "ru": "API Key / Токен доступа:",
+    "en": "API key or access token:",
+    "pl": "Klucz API lub token dostępu:"
+  },
+  "Оставьте пустым для использования сохраненного токена": {
+    "ru": "Оставьте пустым для использования сохраненного токена",
+    "en": "Leave empty to use the saved token",
+    "pl": "Pozostaw puste, aby użyć zapisanego tokena"
+  },
+  "Введите API-ключ или Bearer токен...": {
+    "ru": "Введите API-ключ или Bearer токен...",
+    "en": "Enter an API key or bearer token…",
+    "pl": "Wpisz klucz API lub token Bearer…"
+  },
+  "Открытие...": {
+    "ru": "Открытие...",
+    "en": "Opening…",
+    "pl": "Otwieranie…"
+  },
+  "Перейти к авторизации OAuth": {
+    "ru": "Перейти к авторизации OAuth",
+    "en": "Continue to OAuth sign-in",
+    "pl": "Przejdź do logowania OAuth"
+  },
+  "Проверка...": {
+    "ru": "Проверка...",
+    "en": "Checking…",
+    "pl": "Sprawdzanie…"
+  },
+  "Проверить и подключить": {
+    "ru": "Проверить и подключить",
+    "en": "Test and connect",
+    "pl": "Sprawdź i połącz"
+  },
+  "Запуск...": {
+    "ru": "Запуск...",
+    "en": "Starting…",
+    "pl": "Uruchamianie…"
+  },
+  "ON": {
+    "ru": "ВКЛ",
+    "en": "ON",
+    "pl": "WŁ."
+  },
+  "OFF": {
+    "ru": "ВЫКЛ",
+    "en": "OFF",
+    "pl": "WYŁ."
+  },
+  "Enabled": {
+    "ru": "Включено",
+    "en": "Enabled",
+    "pl": "Włączono"
+  },
+  "Disabled": {
+    "ru": "Выключено",
+    "en": "Disabled",
+    "pl": "Wyłączono"
+  },
+  "Add Fix": {
+    "ru": "Добавить исправление",
+    "en": "Add Fix",
+    "pl": "Dodaj poprawkę"
+  },
+  "Save Solution": {
+    "ru": "Сохранить решение",
+    "en": "Save Solution",
+    "pl": "Zapisz rozwiązanie"
+  },
+  "No Git": {
+    "ru": "Без Git",
+    "en": "No Git",
+    "pl": "Brak Git"
+  },
+  "Creating backup...": {
+    "ru": "Создаю резервную копию…",
+    "en": "Creating backup...",
+    "pl": "Tworzenie kopii zapasowej…"
+  },
+  "Create Backup": {
+    "ru": "Создать резервную копию",
+    "en": "Create Backup",
+    "pl": "Utwórz kopię zapasową"
+  },
+  "None yet": {
+    "ru": "Пока нет",
+    "en": "None yet",
+    "pl": "Jeszcze brak"
+  },
+  "Опубликовать": {
+    "ru": "Опубликовать",
+    "en": "Publish",
+    "pl": "Opublikuj"
+  },
+  "In": {
+    "ru": "В",
+    "en": "In",
+    "pl": "W"
+  },
+  "Source": {
+    "ru": "Источник",
+    "en": "Source",
+    "pl": "Źródło"
+  },
+  "Requires": {
+    "ru": "Требует",
+    "en": "Requires",
+    "pl": "Wymaga"
+  },
+  "Tool": {
+    "ru": "Инструмент",
+    "en": "Tool",
+    "pl": "Narzędzie"
+  },
+  "Recent Audit Log (": {
+    "ru": "Недавний журнал аудита (",
+    "en": "Recent Audit Log (",
+    "pl": "Ostatni dziennik audytu ("
+  },
+  "Active Hub Tools (": {
+    "ru": "Активные инструменты Hub (",
+    "en": "Active Hub Tools (",
+    "pl": "Aktywne narzędzia Hub ("
+  },
+  "Connected MCP Servers (": {
+    "ru": "Подключённые MCP-серверы (",
+    "en": "Connected MCP Servers (",
+    "pl": "Połączone serwery MCP ("
+  },
+  "Agensi предоставляет бесплатный просмотр каталога (29 инструментов), но для выполнения навыков требует авторизацию в аккаунте Agensi.": {
+    "ru": "Agensi предоставляет бесплатный просмотр каталога (29 инструментов), но для выполнения навыков требует авторизацию в аккаунте Agensi.",
+    "en": "Agensi provides free catalog browsing (29 tools). Sign in to your Agensi account to run tools.",
+    "pl": "Agensi pozwala bezpłatnie przeglądać katalog (29 narzędzi). Aby uruchamiać narzędzia, zaloguj się do konta Agensi."
+  },
+  "Собственный шлюз интеграций Jarvis Integration Engine (OAuth 2.0 PKCE, Fernet AES) и MCP Hub": {
+    "ru": "Собственный шлюз интеграций Jarvis Integration Engine (OAuth 2.0 PKCE, Fernet AES) и MCP Hub",
+    "en": "Self-hosted Jarvis Integration Engine (OAuth 2.0 PKCE, Fernet AES) and MCP Hub",
+    "pl": "Własny Jarvis Integration Engine (OAuth 2.0 PKCE, Fernet AES) i MCP Hub"
+  },
+  "Preview mode: suggest (readonly)": {
+    "ru": "Предпросмотр: предложить (чтение)",
+    "en": "Preview mode: suggest (readonly)",
+    "pl": "Podgląd: sugestie (odczyt)"
+  },
+  "Preview mode: auto (safe)": {
+    "ru": "Предпросмотр: авто (безопасный)",
+    "en": "Preview mode: auto (safe)",
+    "pl": "Podgląd: automatyczny (bezpieczny)"
+  },
+  "Preview mode: full": {
+    "ru": "Предпросмотр: полный",
+    "en": "Preview mode: full",
+    "pl": "Podgląd: pełny"
+  },
+  "Внешний шлюз Composio Cloud. Используется опционально для публикации в соцсетях и дополнительных сервисов.": {
+    "ru": "Внешний шлюз Composio Cloud. Используется опционально для публикации в соцсетях и дополнительных сервисов.",
+    "en": "Optional external Composio Cloud gateway for social publishing and additional services.",
+    "pl": "Opcjonalna zewnętrzna brama Composio Cloud do publikowania w mediach społecznościowych i obsługi dodatkowych usług."
+  },
+  "Key Valid & Active": {
+    "ru": "Ключ активен",
+    "en": "Key Valid & Active",
+    "pl": "Klucz jest aktywny"
+  },
+  "Invalid API Key": {
+    "ru": "Недействительный API-ключ",
+    "en": "Invalid API Key",
+    "pl": "Nieprawidłowy klucz API"
+  },
+  "API Key Not Configured": {
+    "ru": "API-ключ не настроен",
+    "en": "API Key Not Configured",
+    "pl": "Nie skonfigurowano klucza API"
+  },
+  "Cloud Apps & Integrations via Composio (Gmail, Calendar, GitHub, Socials)": {
+    "ru": "Облачные приложения через Composio (Gmail, Календарь, GitHub, соцсети)",
+    "en": "Cloud Apps & Integrations via Composio (Gmail, Calendar, GitHub, Socials)",
+    "pl": "Aplikacje w chmurze przez Composio (Gmail, Kalendarz, GitHub, media społecznościowe)"
+  },
+  "Connect Jarvis OS to Cursor, VS Code & Claude Desktop (Stdio MCP)": {
+    "ru": "Подключите Jarvis OS к Cursor, VS Code и Claude Desktop (Stdio MCP)",
+    "en": "Connect Jarvis OS to Cursor, VS Code & Claude Desktop (Stdio MCP)",
+    "pl": "Połącz Jarvis OS z Cursor, VS Code i Claude Desktop (Stdio MCP)"
+  },
+  "Tools Live": {
+    "ru": "Инструменты активны",
+    "en": "Tools Live",
+    "pl": "Narzędzia aktywne"
+  },
+  "Recommended MCP Presets (": {
+    "ru": "Рекомендуемые шаблоны MCP (",
+    "en": "Recommended MCP Presets (",
+    "pl": "Zalecane ustawienia MCP ("
+  },
+  "Click any preset to prefill form": {
+    "ru": "Выберите шаблон, чтобы заполнить форму",
+    "en": "Click any preset to prefill form",
+    "pl": "Wybierz szablon, aby wypełnić formularz"
+  },
+  "Click to Fill": {
+    "ru": "Заполнить",
+    "en": "Click to Fill",
+    "pl": "Wypełnij"
+  },
+  "Key": {
+    "ru": "Ключ",
+    "en": "Key",
+    "pl": "Klucz"
+  },
+  "Active": {
+    "ru": "Активно",
+    "en": "Active",
+    "pl": "Aktywne"
+  },
+  "Command (e.g. npx)": {
+    "ru": "Команда (например, npx)",
+    "en": "Command (e.g. npx)",
+    "pl": "Polecenie (np. npx)"
+  },
+  "Verified (": {
+    "ru": "Проверено (",
+    "en": "Verified (",
+    "pl": "Zweryfikowano ("
+  },
+  "tools discovered)": {
+    "ru": "найдено инструментов)",
+    "en": "tools discovered)",
+    "pl": "znaleziono narzędzia)"
+  },
+  "Email или Username:": {
+    "ru": "Email или Username:",
+    "en": "Email or username:",
+    "pl": "E-mail lub nazwa użytkownika:"
+  },
+  "Проверить реальные подключения": {
+    "ru": "Проверить реальные подключения",
+    "en": "Test live connections",
+    "pl": "Sprawdź połączenia"
+  },
+  "Repair": {
+    "ru": "Восстановить",
+    "en": "Repair",
+    "pl": "Napraw"
+  },
+  "В очереди": {
+    "ru": "В очереди",
+    "en": "Queued",
+    "pl": "W kolejce"
+  },
+  "В работе": {
+    "ru": "В работе",
+    "en": "In progress",
+    "pl": "W toku"
+  },
+  "Ожидает / Проверка": {
+    "ru": "Ожидает / Проверка",
+    "en": "Waiting / review",
+    "pl": "Oczekuje / weryfikacja"
+  },
+  "Optional details / acceptance hints...": {
+    "ru": "Дополнительные детали и критерии готовности…",
+    "en": "Optional details / acceptance hints...",
+    "pl": "Dodatkowe szczegóły i kryteria odbioru…"
+  },
+  "Note:": {
+    "ru": "Заметка:",
+    "en": "Note:",
+    "pl": "Notatka:"
+  },
+  "Reply to unblock this task...": {
+    "ru": "Ответь, чтобы разблокировать задачу…",
+    "en": "Reply to unblock this task...",
+    "pl": "Odpowiedz, aby odblokować zadanie…"
+  },
+  "What one concrete unit of work should this loop perform?": {
+    "ru": "Какое конкретное действие должен выполнять цикл?",
+    "en": "What one concrete unit of work should this loop perform?",
+    "pl": "Jakie konkretne zadanie ma wykonywać pętla?"
+  },
+  "Instruction or reminder text...": {
+    "ru": "Инструкция или текст напоминания…",
+    "en": "Instruction or reminder text...",
+    "pl": "Instrukcja lub treść przypomnienia…"
+  },
+  "Auto-Orchestration:": {
+    "ru": "Автоматическая оркестрация:",
+    "en": "Auto-Orchestration:",
+    "pl": "Automatyczna orkiestracja:"
+  },
+  "Background Kanban queue, Multi-Loop runner, 5-field Cron reminders, and unified results Inbox.": {
+    "ru": "Фоновая очередь Kanban, циклы, напоминания Cron и общая папка результатов.",
+    "en": "Background Kanban queue, Multi-Loop runner, 5-field Cron reminders, and unified results Inbox.",
+    "pl": "Kolejka Kanban w tle, pętle, przypomnienia Cron i wspólna skrzynka wyników."
+  },
+  "Autonomous Work": {
+    "ru": "Автономная работа",
+    "en": "Autonomous Work",
+    "pl": "Praca autonomiczna"
+  },
+  "Every": {
+    "ru": "Каждые",
+    "en": "Every",
+    "pl": "Co"
+  },
+  "Extensible capabilities stored as plain Markdown & Python plugins without touching core code.": {
+    "ru": "Расширяемые функции в Markdown и плагинах Python без изменения основного кода.",
+    "en": "Extensible capabilities stored as plain Markdown & Python plugins without touching core code.",
+    "pl": "Rozszerzenia w Markdown i wtyczkach Python bez zmian w głównym kodzie."
+  },
+  "Tools:": {
+    "ru": "Инструменты:",
+    "en": "Tools:",
+    "pl": "Narzędzia:"
+  },
+  "slug (e.g. code-reviewer)": {
+    "ru": "Идентификатор (например, code-reviewer)",
+    "en": "slug (e.g. code-reviewer)",
+    "pl": "Identyfikator (np. code-reviewer)"
+  },
+  "Agent system prompt...": {
+    "ru": "Системный промпт агента…",
+    "en": "Agent system prompt...",
+    "pl": "Instrukcja systemowa agenta…"
+  },
+  "step(s)": {
+    "ru": "шагов",
+    "en": "step(s)",
+    "pl": "kroków"
+  },
+  "Self-Learning & Usage": {
+    "ru": "Самообучение и использование",
+    "en": "Self-Learning & Usage",
+    "pl": "Samouczenie i wykorzystanie"
+  },
+  "Self-Healing Memory (Experience & Patch Database)": {
+    "ru": "Память исправлений (опыт и база патчей)",
+    "en": "Self-Healing Memory (Experience & Patch Database)",
+    "pl": "Pamięć napraw (doświadczenia i baza poprawek)"
+  },
+  "Remembered Solutions": {
+    "ru": "Сохранённые решения",
+    "en": "Remembered Solutions",
+    "pl": "Zapamiętane rozwiązania"
+  },
+  "Record a New Error Solution": {
+    "ru": "Записать решение ошибки",
+    "en": "Record a New Error Solution",
+    "pl": "Zapisz rozwiązanie błędu"
+  },
+  "Error text / traceback message...": {
+    "ru": "Текст ошибки или трассировки…",
+    "en": "Error text / traceback message...",
+    "pl": "Treść błędu lub stos wywołań…"
+  },
+  "Solution / patch / command that fixes this error...": {
+    "ru": "Решение, патч или команда для исправления…",
+    "en": "Solution / patch / command that fixes this error...",
+    "pl": "Rozwiązanie, poprawka lub polecenie naprawcze…"
+  },
+  "Search past solutions by error keyword, command or exception...": {
+    "ru": "Поиск решений по ошибке, команде или исключению…",
+    "en": "Search past solutions by error keyword, command or exception...",
+    "pl": "Szukaj rozwiązań według błędu, polecenia lub wyjątku…"
+  },
+  "Delete solution": {
+    "ru": "Удалить решение",
+    "en": "Delete solution",
+    "pl": "Usuń rozwiązanie"
+  },
+  "Brain Git History (": {
+    "ru": "История Git мозга (",
+    "en": "Brain Git History (",
+    "pl": "Historia Git Mózgu ("
+  },
+  "System Health and Approvals": {
+    "ru": "Состояние системы и подтверждения",
+    "en": "System Health and Approvals",
+    "pl": "Stan systemu i zatwierdzenia"
+  },
+  "System Health, Approvals & Backups": {
+    "ru": "Состояние системы, подтверждения и резервные копии",
+    "en": "System Health, Approvals & Backups",
+    "pl": "Stan systemu, zatwierdzenia i kopie zapasowe"
+  },
+  "Diagnostics unavailable": {
+    "ru": "Диагностика недоступна",
+    "en": "Diagnostics unavailable",
+    "pl": "Diagnostyka niedostępna"
+  },
+  "Loading system diagnostics...": {
+    "ru": "Загрузка диагностики системы…",
+    "en": "Loading system diagnostics...",
+    "pl": "Ładowanie diagnostyki systemu…"
+  },
+  "Queue / Events": {
+    "ru": "Очередь и события",
+    "en": "Queue / Events",
+    "pl": "Kolejka i zdarzenia"
+  },
+  "Models & Budget": {
+    "ru": "Модели и бюджет",
+    "en": "Models & Budget",
+    "pl": "Modele i budżet"
+  },
+  "Latency:": {
+    "ru": "Задержка:",
+    "en": "Latency:",
+    "pl": "Opóźnienie:"
+  },
+  "No approval history yet": {
+    "ru": "Истории подтверждений пока нет",
+    "en": "No approval history yet",
+    "pl": "Brak historii zatwierdzeń"
+  },
+  "Code Terminal, Webhooks & 2FA": {
+    "ru": "Терминал, вебхуки и 2FA",
+    "en": "Code Terminal, Webhooks & 2FA",
+    "pl": "Terminal, webhooki i 2FA"
+  },
+  "Run fenced shell commands (auto-redacts secrets), manage SHA-256 webhook triggers, and configure 2FA TOTP.": {
+    "ru": "Запускайте команды с автоматической маскировкой секретов, управляйте вебхуками SHA-256 и настраивайте 2FA TOTP.",
+    "en": "Run fenced shell commands (auto-redacts secrets), manage SHA-256 webhook triggers, and configure 2FA TOTP.",
+    "pl": "Uruchamiaj polecenia z automatycznym ukrywaniem sekretów, zarządzaj webhookami SHA-256 i konfiguruj 2FA TOTP."
+  },
+  "Optional working directory (default: active Second Brain folder)": {
+    "ru": "Рабочий каталог (по умолчанию папка активного Второго мозга)",
+    "en": "Optional working directory (default: active Second Brain folder)",
+    "pl": "Katalog roboczy (domyślnie folder aktywnego Drugiego Mózgu)"
+  },
+  "Incoming Webhooks (SHA-256 Token Hash Only)": {
+    "ru": "Входящие вебхуки (только SHA-256-хеш токена)",
+    "en": "Incoming Webhooks (SHA-256 Token Hash Only)",
+    "pl": "Webhooki przychodzące (tylko skrót SHA-256 tokena)"
+  },
+  "Save this one-time token (only its hash is stored):": {
+    "ru": "Сохрани одноразовый токен (сохраняется только его хеш):",
+    "en": "Save this one-time token (only its hash is stored):",
+    "pl": "Zapisz jednorazowy token (przechowywany jest tylko jego skrót):"
+  },
+  "Add this Base32 secret to your authenticator app:": {
+    "ru": "Добавь секрет Base32 в приложение-аутентификатор:",
+    "en": "Add this Base32 secret to your authenticator app:",
+    "pl": "Dodaj sekret Base32 do aplikacji uwierzytelniającej:"
+  },
+  "Jarvis OS Setup Wizard": {
+    "ru": "Мастер настройки Jarvis OS",
+    "en": "Jarvis OS Setup Wizard",
+    "pl": "Kreator konfiguracji Jarvis OS"
+  },
+  "Step": {
+    "ru": "Шаг",
+    "en": "Step",
+    "pl": "Krok"
+  },
+  "of 3:": {
+    "ru": "из 3:",
+    "en": "of 3:",
+    "pl": "z 3:"
+  },
+  "Choose how Jarvis OS will process intelligence and conversational turns:": {
+    "ru": "Выбери, какая модель будет обрабатывать запросы Jarvis OS:",
+    "en": "Choose how Jarvis OS will process intelligence and conversational turns:",
+    "pl": "Wybierz model obsługujący zapytania Jarvis OS:"
+  },
+  "Detected": {
+    "ru": "Обнаружено",
+    "en": "Detected",
+    "pl": "Wykryto"
+  },
+  "Select Installed Ollama Model": {
+    "ru": "Выбери установленную модель Ollama",
+    "en": "Select Installed Ollama Model",
+    "pl": "Wybierz zainstalowany model Ollama"
+  },
+  "API Key (Optional if already in .env)": {
+    "ru": "API-ключ (не нужен, если уже есть в .env)",
+    "en": "API Key (Optional if already in .env)",
+    "pl": "Klucz API (opcjonalny, jeśli jest już w .env)"
+  },
+  "Setup Summary": {
+    "ru": "Итоги настройки",
+    "en": "Setup Summary",
+    "pl": "Podsumowanie konfiguracji"
+  },
+  "Primary Provider:": {
+    "ru": "Основной провайдер:",
+    "en": "Primary Provider:",
+    "pl": "Główny dostawca:"
+  },
+  "Persona Role:": {
+    "ru": "Роль персонажа:",
+    "en": "Persona Role:",
+    "pl": "Rola persony:"
+  },
+  "Second Brain Vault:": {
+    "ru": "Хранилище Второго мозга:",
+    "en": "Second Brain Vault:",
+    "pl": "Magazyn Drugiego Mózgu:"
+  },
+  "Tone:": {
+    "ru": "Тон:",
+    "en": "Tone:",
+    "pl": "Ton:"
+  },
+  "You can adjust model settings, connect additional MCP servers, or change brain characters anytime from the sidebar.": {
+    "ru": "Параметры моделей, MCP-серверы и характер Второго мозга можно изменить в боковом меню.",
+    "en": "You can adjust model settings, connect additional MCP servers, or change brain characters anytime from the sidebar.",
+    "pl": "Ustawienia modeli, serwery MCP i osobowość Drugiego Mózgu możesz zmienić w menu bocznym."
+  },
+  "Stop voice session": {
+    "ru": "Остановить голосовой сеанс",
+    "en": "Stop voice session",
+    "pl": "Zatrzymaj sesję głosową"
+  },
+  "Stop": {
+    "ru": "Стоп",
+    "en": "Stop",
+    "pl": "Zatrzymaj"
+  },
+  "Перезагрузить": {
+    "ru": "Перезагрузить",
+    "en": "Reload",
+    "pl": "Przeładuj"
+  },
+  "Интерфейс был изолирован во избежание сбоя всего приложения.": {
+    "ru": "Интерфейс был изолирован во избежание сбоя всего приложения.",
+    "en": "This view was isolated to keep the rest of the app running.",
+    "pl": "Ten widok odizolowano, aby pozostałe części aplikacji nadal działały."
+  },
+  "Проверить почту": {
+    "ru": "Проверить почту",
+    "en": "Check email",
+    "pl": "Sprawdź pocztę"
+  },
+  "Сводка новых и непрочитанных писем за сегодня": {
+    "ru": "Сводка новых и непрочитанных писем за сегодня",
+    "en": "Today's new and unread email summary",
+    "pl": "Podsumowanie nowych i nieprzeczytanych wiadomości z dziś"
+  },
+  "Встречи в Календаре": {
+    "ru": "Встречи в Календаре",
+    "en": "Calendar meetings",
+    "pl": "Spotkania w Kalendarzu"
+  },
+  "Расписание событий и напоминаний на неделю": {
+    "ru": "Расписание событий и напоминаний на неделю",
+    "en": "Events and reminders for the week",
+    "pl": "Wydarzenia i przypomnienia na tydzień"
+  },
+  "Репозитории GitHub": {
+    "ru": "Репозитории GitHub",
+    "en": "GitHub repositories",
+    "pl": "Repozytoria GitHub"
+  },
+  "Статус проектов, последние репозитории и issues": {
+    "ru": "Статус проектов, последние репозитории и issues",
+    "en": "Project status, recent repositories, and issues",
+    "pl": "Stan projektów, ostatnie repozytoria i zgłoszenia"
+  },
+  "Заметки Второго мозга": {
+    "ru": "Заметки Второго мозга",
+    "en": "Second Brain notes",
+    "pl": "Notatki Drugiego Mózgu"
+  },
+  "Обзор базы знаний, задач и ключевых фактов": {
+    "ru": "Обзор базы знаний, задач и ключевых фактов",
+    "en": "Overview of knowledge, tasks, and key facts",
+    "pl": "Przegląd wiedzy, zadań i kluczowych faktów"
+  },
+  "Раздел": {
+    "ru": "Раздел",
+    "en": "Page",
+    "pl": "Sekcja"
+  },
+  "Kanban": {
+    "ru": "Канбан",
+    "en": "Kanban",
+    "pl": "Kanban"
+  },
+  "Loops": {
+    "ru": "Циклы",
+    "en": "Loops",
+    "pl": "Pętle"
+  },
+  "Reminders": {
+    "ru": "Напоминания",
+    "en": "Reminders",
+    "pl": "Przypomnienia"
+  },
+  "Inbox": {
+    "ru": "Входящие",
+    "en": "Inbox",
+    "pl": "Skrzynka odbiorcza"
+  },
+  "Skills": {
+    "ru": "Навыки",
+    "en": "Skills",
+    "pl": "Umiejętności"
+  },
+  "Plugins": {
+    "ru": "Плагины",
+    "en": "Plugins",
+    "pl": "Wtyczki"
+  },
+  "Agents": {
+    "ru": "Агенты",
+    "en": "Agents",
+    "pl": "Agenci"
+  },
+  "Workflows": {
+    "ru": "Сценарии",
+    "en": "Workflows",
+    "pl": "Przepływy pracy"
+  },
+  "Listening": {
+    "ru": "Слушаю",
+    "en": "Listening",
+    "pl": "Słucham"
+  },
+  "Thinking": {
+    "ru": "Думаю",
+    "en": "Thinking",
+    "pl": "Myślę"
+  },
+  "Speaking": {
+    "ru": "Говорю",
+    "en": "Speaking",
+    "pl": "Mówię"
+  },
+  "Completed": {
+    "ru": "Завершено",
+    "en": "Completed",
+    "pl": "Zakończono"
+  },
+  "Error": {
+    "ru": "Ошибка",
+    "en": "Error",
+    "pl": "Błąd"
+  },
+  "Агент": {
+    "ru": "Агент",
+    "en": "Agent",
+    "pl": "Agent"
+  },
+  "Просмотр": {
+    "ru": "Просмотр",
+    "en": "View",
+    "pl": "Widok"
+  },
+  "Proof": {
+    "ru": "Подтверждение",
+    "en": "Proof",
+    "pl": "Potwierdzenie"
+  },
+  "Saved preferences": {
+    "ru": "Сохранённые настройки",
+    "en": "Saved preferences",
+    "pl": "Zapisane ustawienia"
+  },
+  "Theme": {
+    "ru": "Тема",
+    "en": "Theme",
+    "pl": "Motyw"
+  },
+  "Dark": {
+    "ru": "Тёмная",
+    "en": "Dark",
+    "pl": "Ciemny"
+  },
+  "Light": {
+    "ru": "Светлая",
+    "en": "Light",
+    "pl": "Jasny"
+  },
+  "System": {
+    "ru": "Системная",
+    "en": "System",
+    "pl": "Systemowy"
+  },
+  "LEFT": {
+    "ru": "Слева",
+    "en": "LEFT",
+    "pl": "Po lewej"
+  },
+  "Открыть сайт": {
+    "ru": "Открыть сайт",
+    "en": "Open website",
+    "pl": "Otwórz witrynę"
+  },
+  "Поиск вернул ссылки": {
+    "ru": "Поиск вернул ссылки",
+    "en": "Search returned links",
+    "pl": "Wyszukiwanie zwróciło linki"
+  },
+  "Нет совпадений в индексе": {
+    "ru": "Нет совпадений в индексе",
+    "en": "No matches in the index",
+    "pl": "Brak pasujących wyników w indeksie"
+  },
+  "Веб-индекс недоступен": {
+    "ru": "Веб-индекс недоступен",
+    "en": "Web index unavailable",
+    "pl": "Indeks internetowy jest niedostępny"
+  },
+  "Проверяю…": {
+    "ru": "Проверяю…",
+    "en": "Checking…",
+    "pl": "Sprawdzanie…"
+  },
+  "Не удалось проверить": {
+    "ru": "Не удалось проверить",
+    "en": "Could not check",
+    "pl": "Nie udało się sprawdzić"
+  },
+  "Поиск ещё не проверен": {
+    "ru": "Поиск ещё не проверен",
+    "en": "Search not tested yet",
+    "pl": "Wyszukiwanie nie zostało jeszcze sprawdzone"
+  },
+  "Произошла ошибка при отображении раздела": {
+    "ru": "Произошла ошибка при отображении раздела",
+    "en": "This view could not be displayed",
+    "pl": "Nie można wyświetlić tej sekcji"
+  },
+  "Ошибка в разделе подключений и MCP Hub": {
+    "ru": "Ошибка в разделе подключений и MCP Hub",
+    "en": "Connections and MCP Hub could not be displayed",
+    "pl": "Nie można wyświetlić połączeń i MCP Hub"
+  },
+  "Switch theme": {
+    "ru": "Сменить тему",
+    "en": "Switch theme",
+    "pl": "Zmień motyw"
+  },
+  "Выберите подключённую модель": {
+    "ru": "Выберите подключённую модель",
+    "en": "Select a connected model",
+    "pl": "Wybierz połączony model"
+  },
+  "Нет подключённых моделей": {
+    "ru": "Нет подключённых моделей",
+    "en": "No connected models",
+    "pl": "Brak połączonych modeli"
+  },
+  "🤝 Consensus (Multi-AI)": {
+    "ru": "🤝 Консенсус (несколько ИИ)",
+    "en": "🤝 Consensus (multiple AIs)",
+    "pl": "🤝 Konsensus (wiele modeli AI)"
+  },
+  "⚔️ Debate (Multi-AI)": {
+    "ru": "⚔️ Дебаты (несколько ИИ)",
+    "en": "⚔️ Debate (multiple AIs)",
+    "pl": "⚔️ Debata (wiele modeli AI)"
+  },
+  "J.A.R.V.I.S. (Charon · Мужской)": {
+    "ru": "J.A.R.V.I.S. (Charon · Мужской)",
+    "en": "J.A.R.V.I.S. (Charon · male)",
+    "pl": "J.A.R.V.I.S. (Charon · męski)"
+  },
+  "TARS / Командор (Orus · Мужской)": {
+    "ru": "TARS / Командор (Orus · Мужской)",
+    "en": "TARS / Commander (Orus · male)",
+    "pl": "TARS / Dowódca (Orus · męski)"
+  },
+  "Ночной диктор (Umbriel · Мужской)": {
+    "ru": "Ночной диктор (Umbriel · Мужской)",
+    "en": "Night narrator (Umbriel · male)",
+    "pl": "Nocny lektor (Umbriel · męski)"
+  },
+  "Старк / Драйв (Fenrir · Мужской)": {
+    "ru": "Старк / Драйв (Fenrir · Мужской)",
+    "en": "Stark / Drive (Fenrir · male)",
+    "pl": "Stark / Energia (Fenrir · męski)"
+  },
+  "Спайди / Напарник (Puck · Мужской)": {
+    "ru": "Спайди / Напарник (Puck · Мужской)",
+    "en": "Spidey / Sidekick (Puck · male)",
+    "pl": "Spidey / Partner (Puck · męski)"
+  },
+  "Дмитрий (Классика RU · Мужской)": {
+    "ru": "Дмитрий (Классика RU · Мужской)",
+    "en": "Dmitry (classic Russian · male)",
+    "pl": "Dmitrij (klasyczny rosyjski · męski)"
+  },
+  "F.R.I.D.A.Y. / Саманта (Aoede · Женский)": {
+    "ru": "F.R.I.D.A.Y. / Саманта (Aoede · Женский)",
+    "en": "F.R.I.D.A.Y. / Samantha (Aoede · female)",
+    "pl": "F.R.I.D.A.Y. / Samantha (Aoede · żeński)"
+  },
+  "Кортана / Афина (Kore · Женский)": {
+    "ru": "Кортана / Афина (Kore · Женский)",
+    "en": "Cortana / Athena (Kore · female)",
+    "pl": "Cortana / Atena (Kore · żeński)"
+  },
+  "Алиса / Юный ИИ (Leda · Женский)": {
+    "ru": "Алиса / Юный ИИ (Leda · Женский)",
+    "en": "Alice / Young AI (Leda · female)",
+    "pl": "Alicja / Młoda AI (Leda · żeński)"
+  },
+  "Спаркл (Zephyr · Женский)": {
+    "ru": "Спаркл (Zephyr · Женский)",
+    "en": "Sparkle (Zephyr · female)",
+    "pl": "Sparkle (Zephyr · żeński)"
+  },
+  "Ева / Мягкий ИИ (Despina · Женский)": {
+    "ru": "Ева / Мягкий ИИ (Despina · Женский)",
+    "en": "Eva / Soft AI (Despina · female)",
+    "pl": "Ewa / Łagodna AI (Despina · żeński)"
+  },
+  "Светлана (Классика RU · Женский)": {
+    "ru": "Светлана (Классика RU · Женский)",
+    "en": "Svetlana (classic Russian · female)",
+    "pl": "Swietłana (klasyczny rosyjski · żeński)"
+  },
+  "Спокойный интеллигентный баритон в духе классического Джарвиса": {
+    "ru": "Спокойный интеллигентный баритон в духе классического Джарвиса",
+    "en": "Calm and refined classic Jarvis baritone",
+    "pl": "Spokojny, wyrafinowany baryton w stylu Jarvisa"
+  },
+  "Уверенный, глубокий, чёткий деловой голос (Интерстеллар / командир)": {
+    "ru": "Уверенный, глубокий, чёткий деловой голос (Интерстеллар / командир)",
+    "en": "Confident, deep and clear command voice (Interstellar)",
+    "pl": "Pewny, niski i wyraźny głos dowódcy (Interstellar)"
+  },
+  "Бархатный расслабленный бас, спокойный рассказчик в стиле Моргана Фримена": {
+    "ru": "Бархатный расслабленный бас, спокойный рассказчик в стиле Моргана Фримена",
+    "en": "Mellow bass with a calm storytelling tone",
+    "pl": "Aksamitny bas o spokojnym tonie narratora"
+  },
+  "Энергичный, харизматичный и выразительный голос": {
+    "ru": "Энергичный, харизматичный и выразительный голос",
+    "en": "Energetic, charismatic and expressive voice",
+    "pl": "Energiczny, charyzmatyczny i wyrazisty głos"
+  },
+  "Лёгкий, быстрый и дружелюбный молодой голос": {
+    "ru": "Лёгкий, быстрый и дружелюбный молодой голос",
+    "en": "Light, quick and friendly young voice",
+    "pl": "Lekki, szybki i przyjazny młody głos"
+  },
+  "Чёткий русский дикторский голос (Edge Neural / Charon в Live)": {
+    "ru": "Чёткий русский дикторский голос (Edge Neural / Charon в Live)",
+    "en": "Clear Russian narrator voice (Edge Neural / Charon in Live)",
+    "pl": "Wyraźny rosyjski głos lektora (Edge Neural / Charon w trybie Live)"
+  },
+  "Тёплый, живой и естественный голос в духе F.R.I.D.A.Y. / фильма «Она»": {
+    "ru": "Тёплый, живой и естественный голос в духе F.R.I.D.A.Y. / фильма «Она»",
+    "en": "Warm, lively and natural voice in the style of F.R.I.D.A.Y. / Her",
+    "pl": "Ciepły, żywy i naturalny głos w stylu F.R.I.D.A.Y. / filmu Ona"
+  },
+  "Собранный, уверенный и чёткий тактический голос": {
+    "ru": "Собранный, уверенный и чёткий тактический голос",
+    "en": "Composed, confident and clear tactical voice",
+    "pl": "Opanowany, pewny i wyraźny głos taktyczny"
+  },
+  "Лёгкий, свежий и энергичный молодой женский голос": {
+    "ru": "Лёгкий, свежий и энергичный молодой женский голос",
+    "en": "Light, fresh and energetic young female voice",
+    "pl": "Lekki, świeży i energiczny młody żeński głos"
+  },
+  "Яркий, звонкий и жизнерадостный тембр": {
+    "ru": "Яркий, звонкий и жизнерадостный тембр",
+    "en": "Bright, clear and cheerful tone",
+    "pl": "Jasna, dźwięczna i pogodna barwa"
+  },
+  "Плавный, спокойный и мягкий вечерний голос": {
+    "ru": "Плавный, спокойный и мягкий вечерний голос",
+    "en": "Smooth, calm and gentle evening voice",
+    "pl": "Płynny, spokojny i łagodny wieczorny głos"
+  },
+  "Чёткий русский женский голос (Edge Neural / Aoede в Live)": {
+    "ru": "Чёткий русский женский голос (Edge Neural / Aoede в Live)",
+    "en": "Clear Russian female voice (Edge Neural / Aoede in Live)",
+    "pl": "Wyraźny rosyjski żeński głos (Edge Neural / Aoede w trybie Live)"
+  },
+  "Только тестовые ссылки. В поле API Key укажите Secret Key магазина.": {
+    "ru": "Только тестовые ссылки. В поле API Key укажите Secret Key магазина.",
+    "en": "Test links only. Enter the shop secret key in the API Key field.",
+    "pl": "Tylko linki testowe. W polu klucza API wpisz klucz tajny sklepu."
+  },
+  "Статус:": {
+    "ru": "Статус:",
+    "en": "Status:",
+    "pl": "Status:"
+  },
+  "Поиск сервиса (Gmail, GitHub, Zoom, Stripe...)": {
+    "ru": "Поиск сервиса (Gmail, GitHub, Zoom, Stripe...)",
+    "en": "Search for a service (Gmail, GitHub, Zoom, Stripe...)",
+    "pl": "Szukaj usługi (Gmail, GitHub, Zoom, Stripe...)"
+  },
+  "например: 761526501158-...apps.googleusercontent.com": {
+    "ru": "например: 761526501158-...apps.googleusercontent.com",
+    "en": "e.g. 761526501158-...apps.googleusercontent.com",
+    "pl": "np. 761526501158-...apps.googleusercontent.com"
+  },
+  "например: 1467422418894430 или вставьте URL входа целиком": {
+    "ru": "например: 1467422418894430 или вставьте URL входа целиком",
+    "en": "e.g. 1467422418894430 or paste the full login URL",
+    "pl": "np. 1467422418894430 lub wklej pełny adres logowania"
+  },
+  "например: 109876543210987": {
+    "ru": "например: 109876543210987",
+    "en": "e.g. 109876543210987",
+    "pl": "np. 109876543210987"
+  },
+  "например: Рабочий Gmail или Личный Slack": {
+    "ru": "например: Рабочий Gmail или Личный Slack",
+    "en": "e.g. Work Gmail or Personal Slack",
+    "pl": "np. Służbowy Gmail lub Prywatny Slack"
+  }
+}

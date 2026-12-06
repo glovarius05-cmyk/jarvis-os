@@ -1,3 +1,5 @@
+import type { UiLang } from "../i18n";
+
 export interface SystemStatus {
   version: string;
   active_brain: string;
@@ -918,12 +920,13 @@ export const api = {
   synthesizeTTS: async (
     text: string,
     voice = "",
-    rate = ""
+    rate = "",
+    language?: UiLang
   ): Promise<{ audioUrl?: string; fallbackText?: string; reason?: string }> => {
     const res = await fetch("/api/voice/tts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, voice, rate }),
+      body: JSON.stringify({ text, voice, rate, language }),
     });
     const ctype = res.headers.get("content-type") || "";
     if (ctype.includes("audio")) {
@@ -934,7 +937,19 @@ export const api = {
     const data = (await res.json().catch(() => ({}))) as Record<string, string>;
     return { fallbackText: data.spoken_text || text, reason: data.reason };
   },
-  transcribeAudio: async (audioBlob: Blob, filename = "recording.webm"): Promise<{ text: string }> => {
+  transcribeAudio: async (audioBlob: Blob, filename = "recording.webm", language?: UiLang): Promise<{ text: string }> => {
+    if (language) {
+      const bytes = new Uint8Array(await audioBlob.arrayBuffer());
+      // Limit spread size so longer recordings fit browser argument limits.
+      const parts: string[] = [];
+      for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+        parts.push(String.fromCharCode(...bytes.subarray(offset, offset + 0x8000)));
+      }
+      return requestJson<{ text: string }>("/api/voice/stt-base64", {
+        method: "POST",
+        body: JSON.stringify({ audio_base64: btoa(parts.join("")), filename, language }),
+      });
+    }
     const fd = new FormData();
     fd.append("file", audioBlob, filename);
     const res = await fetch("/api/voice/stt", {

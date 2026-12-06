@@ -216,6 +216,8 @@ async def ws_chat(websocket: WebSocket) -> None:
                 provider = str(msg.get("provider") or "")
                 model = str(msg.get("model") or "")
                 mode = str(msg.get("mode") or "full")
+                language = msg.get("language")
+                language = language if language in ("ru", "en", "pl") else ""
                 if not sid:
                     brain = container.settings.load_public()["active_brain"]
                     sid = container.sessions.create_session(brain=brain, title="New chat", channel="web").id
@@ -226,6 +228,7 @@ async def ws_chat(websocket: WebSocket) -> None:
                         provider=provider,
                         model=model,
                         run_mode=mode,
+                        **({"language": language} if language else {}),
                     )
                 except Exception as exc:  # noqa: BLE001
                     await websocket.send_json(

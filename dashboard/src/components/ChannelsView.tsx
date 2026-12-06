@@ -1,9 +1,11 @@
+import { useUiLabels } from "../i18n/ui";
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Mic, Send, Volume2 } from "lucide-react";
 import { api } from "../api/client";
 import { getSavedVoice, isFemaleVoice, VOICE_CATALOG } from "../voiceCatalog";
 
 export function ChannelsView() {
+  const ui = useUiLabels();
   const [tgEnabled, setTgEnabled] = useState(false);
   const [tgToken, setTgToken] = useState("");
   const [tgChatIds, setTgChatIds] = useState("");
@@ -106,7 +108,7 @@ export function ChannelsView() {
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-8">
       <header className="border-b border-zinc-800 pb-4">
-        <h2 className="text-2xl font-semibold tracking-tight">Telegram Bot & Voice V2</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">{ui("Telegram Bot & Voice V2")}</h2>
         <p className="text-sm text-zinc-400">
           Connect your private Telegram owner bot and configure two-brain hands-free voice (Fast Voice Brain + TTS).
         </p>
@@ -117,7 +119,7 @@ export function ChannelsView() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Send className="h-4 w-4 text-sky-400" />
-            <h3 className="text-sm font-semibold">Owner Telegram Bot</h3>
+            <h3 className="text-sm font-semibold">{ui("Owner Telegram Bot")}</h3>
           </div>
           <span
             className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
@@ -129,7 +131,7 @@ export function ChannelsView() {
         </div>
 
         <div className="space-y-2">
-          <label className="text-xs text-zinc-400">Bot Token from @BotFather (stored Fernet-encrypted)</label>
+          <label className="text-xs text-zinc-400">{ui("Bot Token from @BotFather (stored Fernet-encrypted)")}</label>
           <input
             type="password"
             value={tgToken}
@@ -140,7 +142,7 @@ export function ChannelsView() {
         </div>
 
         <div className="space-y-2">
-          <label className="text-xs text-zinc-400">Allowed Owner Chat IDs (comma-separated whitelist)</label>
+          <label className="text-xs text-zinc-400">{ui("Allowed Owner Chat IDs (comma-separated whitelist)")}</label>
           <input
             value={tgChatIds}
             onChange={(e) => setTgChatIds(e.target.value)}
@@ -156,28 +158,24 @@ export function ChannelsView() {
             onChange={(e) => setTgEnabled(e.target.checked)}
             className="rounded border-zinc-700"
           />
-          Enable Telegram background long-polling & Inbox report delivery
-        </label>
+          {ui("Enable Telegram background long-polling & Inbox report delivery")}</label>
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <button
             type="submit"
             className="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-400"
           >
-            Save Telegram
-          </button>
+            {ui("Save Telegram")}</button>
           <button
             type="button"
             onClick={() => void handleTestTelegram()}
             className="rounded-lg border border-zinc-700 px-3.5 py-1.5 text-xs text-zinc-200 hover:border-sky-400"
           >
-            Test Bot (`getMe`)
-          </button>
+            {ui("Test Bot (`getMe`)")}</button>
           {tgTestResult && <span className="text-xs text-zinc-300">{tgTestResult}</span>}
           {savedNotice && (
             <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Saved
-            </span>
+              <CheckCircle2 className="h-3.5 w-3.5" /> {ui("Saved")}</span>
           )}
         </div>
         {tgStatus?.last_error && <p className="text-xs text-rose-300">{tgStatus.last_error}</p>}
@@ -203,8 +201,8 @@ export function ChannelsView() {
             className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 font-mono text-xs text-zinc-100"
           >
             {VOICE_CATALOG.map((v) => (
-              <option key={v.id} value={v.id} title={v.styleHint}>
-                {v.label}
+              <option key={v.id} value={v.id} title={ui(v.styleHint)}>
+                {ui(v.label)}
               </option>
             ))}
             <option value="browser-male">browser-male (Мужской баритон, Браузер)</option>
@@ -220,8 +218,7 @@ export function ChannelsView() {
             type="submit"
             className="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-amber-500"
           >
-            Save Voice Settings
-          </button>
+            {ui("Save Voice Settings")}</button>
         </form>
 
         <div className="space-y-2 border-t border-zinc-800 pt-3">
@@ -230,7 +227,7 @@ export function ChannelsView() {
             <input
               value={voiceInput}
               onChange={(e) => setVoiceInput(e.target.value)}
-              placeholder="Say or type a voice utterance..."
+              placeholder={ui("Say or type a voice utterance...")}
               className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100"
             />
             <button
@@ -238,8 +235,7 @@ export function ChannelsView() {
               onClick={() => void handleVoiceTest()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-400"
             >
-              <Mic className="h-3.5 w-3.5" /> Speak Turn
-            </button>
+              <Mic className="h-3.5 w-3.5" /> {ui("Speak Turn")}</button>
           </div>
           {voiceReply && (
             <pre className="overflow-x-auto rounded-lg bg-zinc-950 p-3 font-mono text-xs text-zinc-300">

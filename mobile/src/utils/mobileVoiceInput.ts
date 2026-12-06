@@ -4,6 +4,7 @@ export function mobileVoiceInput(input: string): string {
   return input.normalize("NFKC").replace(/[^\S\r\n]+/gu, " ").trim()
     .replace(/^(?:[«„“"]\s*)?(?:эй\s*,?\s*)?(?:jarvis(?:\s*os)?|джарвис|жарвис)\s*[,!:—-]?\s+/iu, "")
     .replace(/^пожалуйста(?:\s*,\s*|\s+)/iu, "")
+    .replace(/^(открой|запусти|включи|покажи|найди|поищи|позвони|набери)(?:\s*,\s*|\s+)пожалуйста(?:\s*,\s*|\s+)/iu, "$1 ")
     .replace(/(?:\s*,\s*пожалуйста)?[.!?…»“”"]+$/iu, "")
     .replace(/\s*,\s*пожалуйста$/iu, "")
     .replace(/^[«„“"]\s*/u, "").trim();

@@ -17,6 +17,7 @@ from app.engines.base import EngineProtocol, EngineRequest
 from app.engines.router import EngineRouter
 from app.runtime.chat_runtime import ChatRuntime
 from app.runtime.sessions import SessionStore
+from app.voice.language import reply_instruction
 from app.voice.tts import strip_markdown_for_tts
 
 ASK_MAIN_MARKER = "JARVIS_ASK_MAIN:"
@@ -111,18 +112,34 @@ class VoiceBrain:
         brain: str,
         transcript: str,
         session_id: str = "",
+        language: str = "",
     ) -> VoiceTurnResult:
         clean = (transcript or "").strip()
         if not clean:
             return VoiceTurnResult(skipped=True, spoken_text="", raw_text="")
 
         voice_kernel = self._kernel_path.read_text(encoding="utf-8").strip()
+        instruction = reply_instruction(language)
+        if instruction:
+            voice_kernel += "\n\n" + instruction
         hist_key = session_id or brain
         history = list(self._recent_turns.get(hist_key, []))[-10:]
         history.append({"role": "user", "content": clean})
 
         provider, model = self._router.resolve_target(role="aux")
-        engine = self._engine_override or self._router.build_engine(provider, brain=brain, run_mode="suggest")
+        if provider == "openrouter" and "/" not in model:
+            # Ollama tags such as deepseek-r1:1.5b are not OpenRouter model IDs.
+            # Use the already configured main text model for voice only.
+            provider, model = self._router.resolve_target(role="main")
+            if provider == "openrouter" and "/" not in model:
+                return VoiceTurnResult(
+                    skipped=False,
+                    spoken_text="Для голосового ответа не настроена подходящая модель.",
+                    raw_text="Invalid OpenRouter model ID for the voice turn",
+                )
+        engine = self._engine_override or self._router.build_engine(
+            provider, brain=brain, run_mode="suggest", model=model,
+        )
 
         req = EngineRequest(
             session_id=f"voice:{hist_key}",
@@ -168,6 +185,7 @@ class VoiceBrain:
                 session_id=target_sid,
                 user_text=parsed.delegated_request,
                 run_mode="full",
+                **({"language": language} if instruction else {}),
             )
             delegated_sid = target_sid
 

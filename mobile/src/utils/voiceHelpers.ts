@@ -1,3 +1,5 @@
+import { SPEECH_LOCALES, type AppLanguage } from "./appLanguage";
+import { translate } from "./uiLanguage";
 import type { ProviderStatus } from "../types/api";
 
 const FEMALE_VOICE_IDS = new Set([
@@ -49,11 +51,11 @@ export function shortProviderLabel(id: string): string {
   }
 }
 
-export function formatRelativeTime(unixSec: number): string {
+export function formatRelativeTime(unixSec: number, language: AppLanguage = "ru"): string {
   if (!unixSec) return "";
   const diff = Math.max(0, Math.floor(Date.now() / 1000 - unixSec));
-  if (diff < 60) return "только что";
-  if (diff < 3600) return `${Math.floor(diff / 60)} мин назад`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} ч назад`;
-  return new Date(unixSec * 1000).toLocaleDateString("ru-RU");
+  if (diff < 60) return translate(language, "только что");
+  if (diff < 3600) return `${Math.floor(diff / 60)} ${translate(language, "мин назад")}`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} ${translate(language, "ч назад")}`;
+  return new Date(unixSec * 1000).toLocaleDateString(SPEECH_LOCALES[language]);
 }

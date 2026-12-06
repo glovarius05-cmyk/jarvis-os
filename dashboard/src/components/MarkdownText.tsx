@@ -1,3 +1,4 @@
+import { useUiLabels } from "../i18n/ui";
 import { Fragment, useState } from "react";
 import { Check, Copy, Download } from "lucide-react";
 
@@ -26,6 +27,7 @@ function renderInline(line: string) {
 }
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const ui = useUiLabels();
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -80,10 +82,10 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
             type="button"
             onClick={handleDownload}
             className="flex items-center gap-1 text-zinc-400 hover:text-sky-300 transition"
-            title="Скачать файл на компьютер"
+            title={ui("Скачать файл на компьютер")}
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Скачать</span>
+            <span>{ui("Скачать")}</span>
           </button>
           <button
             type="button"

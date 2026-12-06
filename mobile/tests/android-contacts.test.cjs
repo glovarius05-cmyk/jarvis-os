@@ -94,3 +94,19 @@ test("only a granted Android lookup reads the local bridge and never opens diale
     assert.equal(other.calls.length, 0);
   }
 });
+
+test("contact lookup handles Cyrillic case, nicknames and surname inflections without choosing a recipient", () => {
+  const alex = {contactId:"20",name:"Александр Петров",phone:"+375290000020",label:""};
+  const local = [
+    alex,
+    { ...alex, contactId:"21", name:"Саша Петрова", phone:"+375290000021" },
+    { ...alex, contactId:"22", name:"Алёна", phone:"+375290000022" },
+    { ...alex, contactId:"23", name:"Лев", phone:"+375290000023" },
+    { ...alex, contactId:"24", name:"Алексей Петров", phone:"+375290000024" },
+  ];
+  assert.equal(matches.rankContactNumbers("Александру Петрову", local)[0].contactId, "20");
+  assert.ok(matches.rankContactNumbers("Саше", local).some(entry => entry.contactId === "20"));
+  assert.equal(matches.rankContactNumbers("Алене", local)[0].contactId, "22");
+  assert.equal(matches.rankContactNumbers("Льву", local)[0].contactId, "23");
+  assert.equal(matches.rankContactNumbers("Александру", local).some(entry => entry.contactId === "24"), false);
+});
