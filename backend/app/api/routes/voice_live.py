@@ -20,6 +20,7 @@ import websockets
 
 from app.api.deps import get_container
 from app.container import AppContainer
+from app.voice.radio_commands import RADIO_LIST_TOOL, gemini_radio_declarations, read_radio_catalog
 from app.hub.permissions import ExecutionContext
 from app.security.auth import extract_request_session_token
 from app.security.middleware import is_websocket_origin_allowed
@@ -625,7 +626,6 @@ def _build_live_tools(*, include_composio: bool = False, include_office: bool = 
                 },
             ]
         )
-    from app.voice.radio_commands import gemini_radio_declarations
 
     decls.extend(gemini_radio_declarations())
     if include_office:
@@ -904,6 +904,7 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                                             "status": "done",
                                             "result": str(result)[:200],
                                             **({"download_url": _office_download(result)} if fc_name == _OFFICE_TOOL else {}),
+                                            **({"radio_catalog": read_radio_catalog(result)} if fc_name == RADIO_LIST_TOOL else {}),
                                         }
                                     )
                                     responses.append(

@@ -82,7 +82,7 @@ async def voice_turn(
     if command is not None:
         cfg = container.settings.load()
         mode = str((cfg.get('voice') or {}).get('run_mode') or cfg.get('default_run_mode') or 'auto')
-        spoken = await run_radio_command(container.hub, command, brain=brain, session_id=payload.session_id, run_mode=mode)
+        spoken = await run_radio_command(container.hub, command, brain=brain, session_id=payload.session_id, run_mode=mode, language=payload.language)
         result = VoiceTurnResult(skipped=False, spoken_text=spoken, raw_text=spoken)
         return {**result.to_dict(), 'reply': spoken}
     result = await container.voice_brain.process_utterance(

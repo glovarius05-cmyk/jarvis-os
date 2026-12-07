@@ -1987,6 +1987,29 @@ export function ChatView({
               </a>
             </div>
           )}
+          {geminiLive.radioCatalog && geminiLive.liveState !== "off" && (
+            <details open className="mx-auto mb-2 max-w-3xl rounded-lg border border-zinc-800 px-3 py-2 text-sm text-zinc-200">
+              <summary className="cursor-pointer font-medium">
+                {lang === "pl" ? "Stacje w Music Assistant" : lang === "en" ? "Stations in Music Assistant" : "Станции в Music Assistant"}
+              </summary>
+              {geminiLive.radioCatalog.stations.length > 0 ? (
+                <>
+                  <ul className="my-2 max-h-48 list-disc space-y-1 overflow-y-auto pl-5">
+                    {geminiLive.radioCatalog.stations.map((name) => <li key={name}>{name}</li>)}
+                  </ul>
+                  <p className="text-xs text-zinc-400">
+                    {lang === "pl" ? "Podaj nazwę stacji i urządzenie." : lang === "en" ? "Say the station name and device." : "Назови станцию и устройство."}
+                    {geminiLive.radioCatalog.total > geminiLive.radioCatalog.stations.length &&
+                      ` (${geminiLive.radioCatalog.stations.length}/${geminiLive.radioCatalog.total})`}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-2 text-xs text-zinc-400">
+                  {lang === "pl" ? "Brak zapisanych stacji." : lang === "en" ? "No saved stations yet." : "В библиотеке пока нет станций."}
+                </p>
+              )}
+            </details>
+          )}
           {(wakeMode || wakeError) && !qaMode && geminiLive.liveState === "off" && (
             <div className="mx-auto mb-2.5 flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-950/25 px-3 py-2 text-xs text-amber-200">
               <div className="flex min-w-0 items-center gap-2">

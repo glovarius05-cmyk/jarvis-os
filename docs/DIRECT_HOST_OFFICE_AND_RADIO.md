@@ -36,9 +36,16 @@ deploy/connectors/music-assistant/mcp.py as a root-owned file in
 /opt/jarvis-music-assistant. Configure MCP id music_assistant, stdio command
 /usr/bin/python3 with the script path as its sole argument and no extra env.
 Provide the Music Assistant token in /etc/jarvis/music-assistant.token, readable
-only by the runtime account that needs it. Pair the player and save Radio
-Paradise before issuing the play/pause commands. The connector does not pick an
-unrelated player if the named device is offline.
+only by the runtime account that needs it. Pair the browser player before
+issuing commands such as “Play radio KEXP on Mac” and “Pause radio on Mac.”
+“Play radio” alone lists up to 30 saved stations without playing anything;
+a named request can also look up stations that are not saved.
+Jarvis looks up the station by name, first in the Music Assistant library and
+then in its search results from Radio Browser, when that provider is enabled.
+An ambiguous name asks for clarification. Playback requires an explicit
+device and never switches to an unrelated player if that device is offline.
+When updating an existing installation, update the installed stdio script
+and the Jarvis backend together; the play command now takes a station name.
 
 For Spotify OAuth, set JARVIS_SPOTIFY_REDIRECT_URI to the exact registered
 callback URL ending in /api/integrations/oauth/callback/spotify. A client-supplied
