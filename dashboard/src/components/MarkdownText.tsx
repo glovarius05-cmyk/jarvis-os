@@ -2,27 +2,45 @@ import { useUiLabels } from "../i18n/ui";
 import { Fragment, useState } from "react";
 import { Check, Copy, Download } from "lucide-react";
 
-function renderInline(line: string) {
-  const parts = line.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
-  return parts.map((part, idx) => {
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      return (
-        <code
-          key={idx}
-          className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[0.85em] text-amber-300"
-        >
-          {part.slice(1, -1)}
-        </code>
-      );
+function safeHref(raw: string): string | null {
+  const value = raw.trim();
+  if (!value || /[\s\u0000-\u001f\u007f\\]/u.test(value)) return null;
+  if (value.startsWith("/api/brain/raw?")) return value;
+  if (!/^https?:\/\//i.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return url.hostname && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+const inlineTokens = /(\x60[^\x60]+\x60|\*\*[^*]+\*\*|\[[^\[\]]+\]\((?:<[^<>\s]+>|[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)\)|<(?:https?:\/\/|\/api\/brain\/raw\?)[^<>\s]+>|(?:https?:\/\/|\/api\/brain\/raw\?)[^\s<>"'\x60()\[\]{}*]+)/gi;
+
+function renderInline(line: string): import("react").ReactNode[] {
+  const link = (href: string, label: string) => (
+    <a href={href} target={href.startsWith("/") ? undefined : "_blank"}
+       rel={href.startsWith("/") ? undefined : "noopener noreferrer"}
+       className="break-all text-sky-300 underline underline-offset-2 hover:text-sky-200">{label}</a>
+  );
+  return line.split(inlineTokens).map((part, idx) => {
+    if (part.charCodeAt(0) === 96 && part.charCodeAt(part.length - 1) === 96 && part.length > 2) {
+      const body = part.slice(1, -1);
+      const href = safeHref(body);
+      return <code key={idx} className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[0.85em] text-amber-300">{href ? link(href, body) : body}</code>;
     }
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      return (
-        <strong key={idx} className="font-semibold text-zinc-50">
-          {part.slice(2, -2)}
-        </strong>
-      );
+      return <strong key={idx} className="font-semibold text-zinc-50">{renderInline(part.slice(2, -2))}</strong>;
     }
-    return <Fragment key={idx}>{part}</Fragment>;
+    const explicit = /^\[([^\[\]]+)\]\((.*)\)$/u.exec(part);
+    if (explicit) {
+      const href = safeHref(explicit[2].replace(/^<(.*)>$/u, "$1"));
+      return <Fragment key={idx}>{href ? link(href, explicit[1]) : part}</Fragment>;
+    }
+    const angled = part.startsWith("<") && part.endsWith(">");
+    const raw = angled ? part.slice(1, -1) : part.replace(/[.,;:!?]+$/u, "");
+    const href = safeHref(raw);
+    return <Fragment key={idx}>{href ? <>{link(href, raw)}{!angled && part.slice(raw.length)}</> : part}</Fragment>;
   });
 }
 

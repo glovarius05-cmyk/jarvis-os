@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_container
 from app.container import AppContainer
+from app.voice.radio_commands import parse_radio_command, run_radio_command
+from app.voice.voice_brain import VoiceTurnResult
 from app.voice.tts import resolve_edge_voice_and_pitch, strip_markdown_for_tts, synthesize_edge_tts
 
 router = APIRouter(tags=["channels-voice"])
@@ -76,6 +78,13 @@ async def voice_turn(
     container: AppContainer = Depends(get_container),
 ) -> dict:
     brain = payload.brain or container.settings.load_public()["active_brain"]
+    command = parse_radio_command(payload.transcript)
+    if command is not None:
+        cfg = container.settings.load()
+        mode = str((cfg.get('voice') or {}).get('run_mode') or cfg.get('default_run_mode') or 'auto')
+        spoken = await run_radio_command(container.hub, command, brain=brain, session_id=payload.session_id, run_mode=mode)
+        result = VoiceTurnResult(skipped=False, spoken_text=spoken, raw_text=spoken)
+        return {**result.to_dict(), 'reply': spoken}
     result = await container.voice_brain.process_utterance(
         brain=brain,
         transcript=payload.transcript,

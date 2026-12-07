@@ -40,6 +40,7 @@ from app.integrations.providers.notion import NotionProvider
 from app.integrations.providers.reddit import RedditProvider
 from app.integrations.providers.signal import SignalProvider
 from app.integrations.providers.slack import SlackProvider
+from app.integrations.providers.spotify import SpotifyProvider
 from app.integrations.providers.stripe import StripeProvider
 from app.integrations.providers.telegram import TelegramProvider
 from app.integrations.providers.threads import ThreadsProvider
@@ -87,6 +88,7 @@ class IntegrationService:
         self.registry.register_provider(TelegramProvider(http_transport=http_transport))
         self.registry.register_provider(DiscordProvider(http_transport=http_transport))
         self.registry.register_provider(TwitterProvider(http_transport=http_transport))
+        self.registry.register_provider(SpotifyProvider(http_transport=http_transport))
         self.registry.register_provider(YouTubeProvider(http_transport=http_transport))
         self.registry.register_provider(InstagramProvider(http_transport=http_transport))
         self.registry.register_provider(ThreadsProvider(http_transport=http_transport))
@@ -202,6 +204,13 @@ class IntegrationService:
         granted_scope = str(token_data.get("scope") or " ".join(session.requested_scopes)).split()
 
         now = time.time()
+        expires_at = now + expires_in
+        if isinstance(provider, FacebookProvider) and oauth_cfg.meta_facebook_page:
+            access_token, expires_at = await provider.bind_page_token(access_token, oauth_cfg)
+            refresh_token = ""
+            # Never persist the parent login token or other asset credentials.
+            token_data = {"token_type": "Bearer"}
+
         temp_account_id = f"acc_{provider_id}_{uuid.uuid4().hex[:8]}"
 
         # Instantiate temporary credentials dict to run whoami test
@@ -209,7 +218,7 @@ class IntegrationService:
             "access_token": access_token,
             "refresh_token": refresh_token,
             "token_type": token_type,
-            "expires_at": now + expires_in,
+            "expires_at": expires_at,
         }
         temp_acc = ConnectedAccount(
             id=temp_account_id,
@@ -280,7 +289,7 @@ class IntegrationService:
             access_token=access_token,
             refresh_token=refresh_token,
             token_type=token_type,
-            expires_at=now + expires_in,
+            expires_at=expires_at,
             raw_data=token_data,
         )
 

@@ -1,4 +1,12 @@
 {
+  "media.preference": "Serwis muzyczny",
+  "media.preferenceHelp": "Używany przy wyszukiwaniu głosem lub tekstem bez podania serwisu. Link otwiera się tylko po kliknięciu.",
+  "media.search": "Szukaj w {service}",
+  "media.open": "Otwórz {service}",
+  "media.searchHint": "To link do wyszukiwania. Jarvis nie uruchamia odtwarzania.",
+  "media.homeHint": "Otwiera stronę serwisu bez uruchamiania odtwarzania.",
+  "media.manualSearchHint": "Wpisz zapytanie na stronie serwisu.",
+  "media.close": "Zamknij kartę wyszukiwania",
   "chat.wakeEnable": "Włącz aktywację frazą „{phrase}”",
   "chat.wakeDisable": "Wyłącz nasłuchiwanie frazy „{phrase}”",
   "chat.localVoiceMode": "Rozmowa z rozpoznawaniem i syntezą mowy (STT + TTS)",

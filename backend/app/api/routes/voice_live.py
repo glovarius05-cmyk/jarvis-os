@@ -235,7 +235,18 @@ def _build_live_system_instruction(
     return "\n".join(parts)
 
 
-def _build_live_tools(*, include_composio: bool = False) -> list[dict[str, Any]]:
+_OFFICE_TOOL = "mcp__libreoffice__write_text_document"
+_OFFICE_URL = re.compile(r"/api/brain/raw\?path=attachments%2Foffice-exports%2Fdocument-[0-9a-f]{32}\.(?:pdf|docx|odt)&brain=Brain\+Default&download=true")
+
+def _office_download(result: str) -> str:
+    try:
+        url = json.loads(result).get("download_url", "")
+    except (ValueError, TypeError, AttributeError):
+        return ""
+    return url if isinstance(url, str) and _OFFICE_URL.fullmatch(url) else ""
+
+
+def _build_live_tools(*, include_composio: bool = False, include_office: bool = False) -> list[dict[str, Any]]:
     decls: list[dict[str, Any]] = [
                 {
                     "name": "web_search",
@@ -614,6 +625,25 @@ def _build_live_tools(*, include_composio: bool = False) -> list[dict[str, Any]]
                 },
             ]
         )
+    from app.voice.radio_commands import gemini_radio_declarations
+
+    decls.extend(gemini_radio_declarations())
+    if include_office:
+        decls.append({
+            "name": _OFFICE_TOOL,
+            "description": (
+                "Create a new LibreOffice Writer document ONLY when the current user explicitly asks to create a file, "
+                "such as «создай PDF», «utwórz PDF» or 'create a PDF'. Pass the actual content requested by the user, "
+                "not their command. Ask what to put in the file if unclear. Do not read, replace, or edit existing files. "
+                "Only confirm success after the tool succeeds. The interface displays the download link; do not read URLs aloud."
+            ),
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {"text": {"type": "STRING", "description": "Plain document text, at most 20,000 characters"},
+                               "format": {"type": "STRING", "enum": ["pdf", "docx", "odt"]}},
+                "required": ["text", "format"],
+            },
+        })
     return [{"functionDeclarations": decls}]
 
 
@@ -761,7 +791,7 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                         bool(raw_cfg.get("composio_enabled", False))
                         and os.getenv("JARVIS_DISABLE_COMPOSIO", "").strip() != "1"
                     )
-                    setup_inner["tools"] = _build_live_tools(include_composio=use_composio)
+                    setup_inner["tools"] = _build_live_tools(include_composio=use_composio, include_office=not (native_android or legacy_mobile))
                 await gemini_ws.send(json.dumps({"setup": setup_inner}))
 
                 async def _browser_to_gemini() -> None:
@@ -849,6 +879,8 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                                         return
                                     await websocket.send_json({"type": "tool", "name": fc_name, "status": "running"})
                                     try:
+                                        if fc_name == _OFFICE_TOOL and (native_android or legacy_mobile or not with_tools):
+                                            raise ValueError("LibreOffice is not enabled for this voice session")
                                         result = await container.hub.call_tool(
                                             brain=active_brain,
                                             name=fc_name,
@@ -871,6 +903,7 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                                             "name": fc_name,
                                             "status": "done",
                                             "result": str(result)[:200],
+                                            **({"download_url": _office_download(result)} if fc_name == _OFFICE_TOOL else {}),
                                         }
                                     )
                                     responses.append(

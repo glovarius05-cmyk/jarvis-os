@@ -30,6 +30,7 @@ SECRET_FIELDS: set[str] = {
     "moonshot_api_key",
     "dashscope_api_key",
     "google_client_secret",
+    "spotify_client_secret",
     "slack_client_secret",
     "zoom_client_secret",
     "notion_client_secret",

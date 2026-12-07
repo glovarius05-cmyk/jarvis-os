@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createLiveUserTurn } from "../liveUserTurn";
 import { getSavedVoice } from "../voiceCatalog";
 
 export type GeminiLiveState = "off" | "connecting" | "listening" | "speaking";
 
 interface UseGeminiLiveOptions {
   onTranscript?: () => void;
+  onUserTurn?: (text: string) => void;
 }
 
 function downsampleTo16kPcm16(input: Float32Array, inputRate: number): ArrayBuffer {
@@ -54,11 +56,14 @@ function base64ToInt16(b64: string): Int16Array {
   return new Int16Array(bytes.buffer);
 }
 
-export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
+export function useGeminiLive({ onTranscript, onUserTurn }: UseGeminiLiveOptions = {}) {
+  const onUserTurnRef = useRef(onUserTurn);
+  onUserTurnRef.current = onUserTurn;
   const [configured, setConfigured] = useState<boolean>(false);
   const [liveState, setLiveState] = useState<GeminiLiveState>("off");
   const [liveError, setLiveError] = useState<string>("");
   const [toolsEnabled, setToolsEnabled] = useState<boolean>(true);
+  const [officeDownload, setOfficeDownload] = useState("");
   const [lastToolAction, setLastToolAction] = useState<string>("");
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -217,14 +222,17 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
         const qs = params.toString() ? `?${params.toString()}` : "";
         const ws = new WebSocket(`${proto}//${window.location.host}/ws/voice/live${qs}`);
         wsRef.current = ws;
+        const userTurn = createLiveUserTurn();
 
         ws.onmessage = (ev) => {
           if (wsRef.current !== ws) return;
           try {
             const msg = JSON.parse(ev.data as string);
+            const finalSpeech = userTurn.accept(msg);
             if (msg.type === "ready") {
               setToolsEnabled(msg.tools_enabled !== false);
               setLastToolAction("");
+              setOfficeDownload("");
               setLiveState("listening");
               // Start microphone streaming once Gemini setup is complete
               const source = captureCtx.createMediaStreamSource(stream);
@@ -247,6 +255,9 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
               if (msg.status === "running") {
                 setLastToolAction(`Выполняю ${msg.name}...`);
               } else if (msg.status === "done") {
+                if (msg.name === "mcp__libreoffice__write_text_document" && typeof msg.download_url === "string" && msg.download_url.startsWith("/api/brain/raw?path=attachments%2Foffice-exports%2F")) {
+                  setOfficeDownload(msg.download_url);
+                }
                 setLastToolAction(`${msg.name}: ${msg.result || "готово"}`);
               }
             } else if (msg.type === "audio" && msg.data) {
@@ -255,6 +266,7 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
               clearAudioQueue();
               setLiveState("listening");
             } else if (msg.type === "turn_complete") {
+              if (finalSpeech) onUserTurnRef.current?.(finalSpeech);
               onTranscript?.();
             } else if (msg.type === "end_conversation") {
               onTranscript?.();
@@ -293,6 +305,7 @@ export function useGeminiLive({ onTranscript }: UseGeminiLiveOptions = {}) {
     clearLiveError: () => setLiveError(""),
     toolsEnabled,
     lastToolAction,
+    officeDownload,
     startLive,
     stopLive,
   };

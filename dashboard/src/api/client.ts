@@ -93,6 +93,7 @@ export interface FileUploadResult {
   is_image: boolean;
   is_text: boolean;
   text_content?: string | null;
+  processing_error?: string | null;
   url: string;
 }
 
@@ -473,7 +474,16 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+export interface WhatsAppContact { id: string; name: string; phone: string }
+
 export const api = {
+  whatsappContacts: () => requestJson<{ contacts: WhatsAppContact[] }>("/api/integrations/whatsapp/contacts"),
+  saveWhatsAppContact: (contact: Pick<WhatsAppContact, "name" | "phone">, id?: string) =>
+    requestJson<WhatsAppContact>("/api/integrations/whatsapp/contacts" + (id ? "/" + encodeURIComponent(id) : ""), {
+      method: id ? "PUT" : "POST", body: JSON.stringify(contact),
+    }),
+  deleteWhatsAppContact: (id: string) =>
+    requestJson<{ ok: boolean }>("/api/integrations/whatsapp/contacts/" + encodeURIComponent(id), { method: "DELETE" }),
   getSystemStatus: () => requestJson<SystemStatus>("/api/system/status"),
   getSettings: () => requestJson<Record<string, unknown>>("/api/settings"),
   getComposioStatus: () =>
@@ -560,7 +570,7 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ updates }),
     }),
-  listProviders: () => requestJson<ProvidersResponse>("/api/models/providers"),
+  listProviders: () => requestJson<ProvidersResponse>("/api/models/providers?catalog=true"),
   testLocalLlama: (base_url: string) =>
     requestJson<{ ok: boolean; base_url: string; models: string[]; error: string }>(
       "/api/models/test-local",

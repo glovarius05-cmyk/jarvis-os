@@ -36,6 +36,10 @@ class ProviderSpec:
     phase2_cli: bool = False
 
 
+MAC_OLLAMA_BASE_URL = "http://127.0.0.1:11435/v1"
+MAC_OLLAMA_MODEL = "deepseek-r1:1.5b"
+
+
 PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
     ProviderSpec(
         id="openrouter",
@@ -72,6 +76,13 @@ PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
             "llama3.1:8b",
             "llama3.2:3b",
         ),
+    ),
+    ProviderSpec(
+        id="ollama-mac",
+        label="DeepSeek на Mac (Ollama)",
+        kind="local",
+        default_model=MAC_OLLAMA_MODEL,
+        suggested_models=(MAC_OLLAMA_MODEL,),
     ),
     ProviderSpec(
         id="gemini-api",
@@ -159,9 +170,9 @@ PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
         id="codex-cli",
         label="ChatGPT via Codex CLI (Subscription)",
         kind="cli",
-        default_model="gpt-6-luna-extrahigh",
+        default_model="gpt-6-luna",
         suggested_models=(
-            "gpt-6-luna-extrahigh",
+            "gpt-6-luna",
         ),
         cli_binary="codex",
         phase2_cli=False,
@@ -453,6 +464,10 @@ class EngineRouter:
     ) -> EngineProtocol:
         cfg = self._settings.load()
 
+        if provider == "ollama-mac":
+            return OpenAICompatEngine(provider_id=provider, base_url=MAC_OLLAMA_BASE_URL,
+                                      timeout_seconds=120.0, transport=httpx.AsyncHTTPTransport(trust_env=False))
+
         if allow_fallback and run_mode not in {"consensus", "debate"}:
             prim_m = model or self._default_model_for(provider, cfg)
             fallbacks = self.resolve_fallback_targets(provider, prim_m, cfg)
@@ -646,7 +661,16 @@ class EngineRouter:
                 for cm in (aux_model, configured_model):
                     if cm and cm not in all_local:
                         all_local.insert(0, cm)
-                models = all_local
+                models = list(local_models) if local_ok else all_local
+            elif spec.id == "ollama-mac":
+                try:
+                    async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
+                        response = await client.get(f"{MAC_OLLAMA_BASE_URL}/models")
+                        response.raise_for_status()
+                        ready = any(m.get("id") == MAC_OLLAMA_MODEL for m in response.json().get("data", []))
+                except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+                    ready = False
+                detail = "Mac connected" if ready else "Mac or model unavailable"
             elif spec.id == "openrouter":
                 ready = bool(cfg.get(spec.key_field))
                 detail = "API key configured" if ready else "API key missing"
@@ -666,12 +690,31 @@ class EngineRouter:
                 detail = "API key configured" if ready else "API key missing"
             elif spec.kind == "cli":
                 binary_path = find_cli_binary(spec.cli_binary) if spec.cli_binary else None
-                ready = bool(binary_path)
-                detail = (
-                    f"CLI ready ({binary_path})"
-                    if binary_path
-                    else f"Install '{spec.cli_binary}' CLI and sign in to enable"
-                )
+                ready = False
+                if binary_path and spec.id == "codex-cli":
+                    proc = None
+                    try:
+                        proc = await asyncio.create_subprocess_exec(
+                            binary_path, "login", "status",
+                            stdin=asyncio.subprocess.DEVNULL,
+                            stdout=asyncio.subprocess.DEVNULL,
+                            stderr=asyncio.subprocess.DEVNULL,
+                        )
+                        ready = await asyncio.wait_for(proc.wait(), timeout=2.0) == 0
+                    except (OSError, TimeoutError):
+                        if proc is not None and proc.returncode is None:
+                            try:
+                                proc.kill()
+                            except ProcessLookupError:
+                                pass
+                            await proc.wait()
+                elif binary_path and spec.id == "antigravity-cli":
+                    credentials = Path.home() / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+                    try:
+                        ready = credentials.is_file() and credentials.stat().st_size > 0
+                    except OSError:
+                        ready = False
+                detail = "CLI account connected" if ready else "Sign in to the CLI" if binary_path else f"Install '{spec.cli_binary}' CLI and sign in to enable"
 
             result.append(
                 {

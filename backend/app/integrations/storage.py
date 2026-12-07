@@ -6,6 +6,7 @@ import json
 import sqlite3
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from app.integrations.models import (
     TriggerEvent,
     TriggerSubscription,
 )
+from app.integrations.whatsapp_contacts import normalize_name, normalize_phone
 from app.security.secrets import SecretStore
 
 CURRENT_SCHEMA_VERSION = 2
@@ -158,6 +160,52 @@ class IntegrationStorage:
                     "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
                     (2, time.time()),
                 )
+
+            if current_ver < 3:
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS whatsapp_contacts "
+                    "(id TEXT PRIMARY KEY, encrypted_data TEXT NOT NULL)"
+                )
+                conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (?, ?)", (3, time.time()))
+
+    def _decode_whatsapp_contact(self, row: sqlite3.Row) -> dict[str, str]:
+        payload = json.loads(self._secrets.decrypt(row["encrypted_data"]))
+        return {"id": row["id"], "name": payload["name"], "phone": payload["phone"]}
+
+    def list_whatsapp_contacts(self) -> list[dict[str, str]]:
+        with self._lock, self._get_connection() as conn:
+            rows = conn.execute("SELECT id, encrypted_data FROM whatsapp_contacts").fetchall()
+            return sorted(
+                (self._decode_whatsapp_contact(row) for row in rows),
+                key=lambda c: (c["name"].casefold(), c["id"]),
+            )
+
+    def get_whatsapp_contact(self, contact_id: str) -> dict[str, str] | None:
+        with self._lock, self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT id, encrypted_data FROM whatsapp_contacts WHERE id = ?", (contact_id,)
+            ).fetchone()
+            return self._decode_whatsapp_contact(row) if row else None
+
+    def save_whatsapp_contact(self, name: str, phone: str, *, contact_id: str | None = None) -> dict[str, str]:
+        name, phone = normalize_name(name), normalize_phone(phone)
+        encrypted = self._secrets.encrypt(json.dumps({"name": name, "phone": phone}, ensure_ascii=False))
+        with self._lock, self._get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if contact_id is None:
+                if conn.execute("SELECT COUNT(*) FROM whatsapp_contacts").fetchone()[0] >= 500:
+                    raise ValueError("В адресной книге уже 500 контактов.")
+                contact_id = uuid.uuid4().hex
+                conn.execute("INSERT INTO whatsapp_contacts VALUES (?, ?)", (contact_id, encrypted))
+            elif not conn.execute(
+                "UPDATE whatsapp_contacts SET encrypted_data = ? WHERE id = ?", (encrypted, contact_id)
+            ).rowcount:
+                raise KeyError("Контакт не найден.")
+        return {"id": contact_id, "name": name, "phone": phone}
+
+    def delete_whatsapp_contact(self, contact_id: str) -> bool:
+        with self._lock, self._get_connection() as conn:
+            return conn.execute("DELETE FROM whatsapp_contacts WHERE id = ?", (contact_id,)).rowcount > 0
 
     # === CONNECTED ACCOUNTS ===
 

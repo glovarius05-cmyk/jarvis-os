@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
+import json
 import os
 import secrets
 import time
 from typing import Any
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import httpx
 
@@ -16,6 +20,33 @@ from app.integrations.models import OAuthSession
 from app.integrations.storage import IntegrationStorage
 
 OAUTH_SESSION_TTL_SECONDS = 900  # 15 minutes
+
+
+_META_IG_UNIFIED_TOKEN_URL = "https://graph.facebook.com/v27.0/oauth/access_token"
+
+
+class _NoTokenRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _fetch_meta_ig_token(params: dict[str, str]) -> tuple[int, bytes]:
+    return _fetch_meta_json(_META_IG_UNIFIED_TOKEN_URL, params)
+
+
+def _fetch_meta_json(url: str, params: dict[str, str]) -> tuple[int, bytes]:
+    # urllib avoids the httpx client logger, which can print the entire request URL.
+    # Do not propagate network exceptions containing request details.
+    request = Request(f"{url}?{urlencode(params)}",
+                      headers={"Accept": "application/json"}, method="GET")
+    try:
+        with build_opener(_NoTokenRedirects()).open(request, timeout=15) as resp:
+            return resp.status, resp.read(64 * 1024)
+    except HTTPError as exc:
+        with exc:
+            return exc.code, exc.read(64 * 1024)
+    except (URLError, TimeoutError, OSError):
+        raise RuntimeError("Не удалось связаться с Meta для проверки авторизации.") from None
 
 
 class OAuthRefreshError(RuntimeError):
@@ -54,6 +85,8 @@ class OAuthClientConfig:
         client_secret: str = "",
         use_pkce: bool = True,
         extra_auth_params: dict[str, str] | None = None,
+        meta_instagram_unified: bool = False,
+        meta_facebook_page: bool = False,
     ) -> None:
         self.provider_id = provider_id
         self.authorize_url = authorize_url
@@ -63,6 +96,8 @@ class OAuthClientConfig:
         self.client_secret = client_secret
         self.use_pkce = use_pkce
         self.extra_auth_params = extra_auth_params or {}
+        self.meta_instagram_unified = meta_instagram_unified
+        self.meta_facebook_page = meta_facebook_page
 
 
 class OAuthEngine:
@@ -138,6 +173,56 @@ class OAuthEngine:
 
         if session.provider_id != config.provider_id:
             raise ValueError(f"State provider mismatch: expected {config.provider_id}, got {session.provider_id}")
+
+        if config.meta_facebook_page:
+            if (config.provider_id != "facebook" or config.token_url != _META_IG_UNIFIED_TOKEN_URL
+                    or not config.client_id or not config.client_secret):
+                raise RuntimeError("Не настроен OAuth-клиент для Страницы Facebook.")
+            params = {
+                "client_id": config.client_id, "client_secret": config.client_secret,
+                "code": code, "redirect_uri": session.redirect_uri,
+            }
+            if self._http_transport is None:
+                status, content = await asyncio.to_thread(_fetch_meta_json, config.token_url, params)
+            else:
+                async with httpx.AsyncClient(timeout=15, transport=self._http_transport) as client:
+                    resp = await client.get(config.token_url, params=params)
+                    status, content = resp.status_code, resp.content
+            try:
+                token_data = json.loads(content)
+            except (ValueError, UnicodeError):
+                token_data = {}
+            if status != 200 or not isinstance(token_data, dict) or not token_data.get("access_token"):
+                error = token_data.get("error") if isinstance(token_data, dict) else None
+                codes = [error.get(k) for k in ("code", "error_subcode")] if isinstance(error, dict) else []
+                label = ", ".join(str(c) for c in codes if type(c) is int)
+                raise RuntimeError(f"Meta отклонила OAuth Facebook: HTTP {status}; код {label or 'не указан'}.")
+            return token_data, session
+
+        if config.meta_instagram_unified:
+            if (config.provider_id != "instagram" or config.token_url != _META_IG_UNIFIED_TOKEN_URL
+                    or not config.client_id or not config.client_secret):
+                raise RuntimeError("Не настроен OAuth-клиент для Instagram Unified Login.")
+            # Bind the exchange to the exact redirect from the original authorization.
+            params = {"client_id": config.client_id, "client_secret": config.client_secret,
+                      "code": code, "redirect_uri": session.redirect_uri}
+            if self._http_transport is None:
+                status, content = await asyncio.to_thread(_fetch_meta_ig_token, params)
+            else:
+                async with httpx.AsyncClient(timeout=15, transport=self._http_transport) as client:
+                    resp = await client.get(_META_IG_UNIFIED_TOKEN_URL, params=params)
+                    status, content = resp.status_code, resp.content
+            try:
+                payload = json.loads(content)
+            except (ValueError, UnicodeError):
+                payload = {}
+            if status != 200 or not isinstance(payload, dict) or not payload.get("access_token"):
+                error = payload.get("error") if isinstance(payload, dict) else None
+                codes = [error.get(k) for k in ("code", "error_subcode")] if isinstance(error, dict) else []
+                numeric = ", ".join(str(c) for c in codes if type(c) is int)
+                label = f" (код Meta: {numeric})" if numeric else ""
+                raise RuntimeError(f"Meta отклонила обмен кода Instagram: HTTP {status}{label}.")
+            return payload, session
 
         data: dict[str, str] = {
             "grant_type": "authorization_code",

@@ -33,7 +33,7 @@ def test_provider_specs_registered() -> None:
         "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
     )
-    assert PROVIDER_MAP["codex-cli"].suggested_models == ("gpt-6-luna-extrahigh",)
+    assert PROVIDER_MAP["codex-cli"].suggested_models == ("gpt-6-luna",)
 
 
 def test_router_builds_new_engines(tmp_path: Path) -> None:
@@ -135,3 +135,21 @@ async def test_reasoning_content_delta_streaming() -> None:
     text_parts = [e.content for e in events if e.type == "text"]
     assert "Let us analyze step 1." in text_parts
     assert " Final conclusion." in text_parts
+
+
+def test_codex_luna_legacy_and_canonical_ids(tmp_path):
+    from types import SimpleNamespace
+    from app.engines.cli_adapters import CodexCliEngine
+
+    engine = CodexCliEngine(binary="codex", hub_url="http://127.0.0.1", hub_token="test", cwd=tmp_path)
+    def command(model):
+        return engine._build_command("OK", SimpleNamespace(model=model), tmp_path / "mcp.json")
+
+    legacy = command("gpt-6-luna-extrahigh")
+    canonical = command("gpt-6-luna")
+    for cmd in (legacy, canonical):
+        assert cmd[cmd.index("-m") + 1] == "gpt-6-luna"
+    assert 'model_reasoning_effort="xhigh"' in legacy
+    assert 'model_reasoning_effort="xhigh"' not in canonical
+    assert command("6.1-sol")[4] == "gpt-6.1-sol"
+    assert "-m" not in command("codex-default")

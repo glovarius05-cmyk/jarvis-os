@@ -11,6 +11,8 @@ import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+from app.ingest_office import office_available, office_kind, read_upload
 
 from app.api.deps import get_container
 from app.container import AppContainer
@@ -65,11 +67,20 @@ def _process_uploaded_file(
     container.vaults.write_bytes(active_brain, rel_path, raw_bytes)
 
     is_image = content_type.startswith("image/") or ext in IMAGE_EXTENSIONS
-    is_text = content_type.startswith("text/") or ext in TEXT_EXTENSIONS
-
     text_content: str | None = None
-    if is_text:
-        text_content = raw_bytes.decode("utf-8", errors="replace")[:100_000]
+    processing_error: str | None = None
+    kind = office_kind(ext, content_type, raw_bytes)
+    if kind is not None and (not is_image or ext == '.pdf'):
+        if office_available():
+            text_content, processing_error = read_upload(*kind, raw_bytes)
+        elif kind[0] == "plain":
+            # Retain plain-text uploads on hosts where the optional Office worker is not installed.
+            text_content = raw_bytes.decode("utf-8", errors="replace")[:100_000]
+        else:
+            processing_error = "office_not_configured"
+    elif not is_image:
+        processing_error = 'unsupported'
+    is_text = bool(text_content)
 
     # Index in hybrid index if text/markdown
     if ext in {".md", ".txt", ".json", ".yaml", ".yml", ".py", ".js", ".ts", ".csv"}:
@@ -86,6 +97,7 @@ def _process_uploaded_file(
         "is_image": is_image,
         "is_text": is_text,
         "text_content": text_content,
+        "processing_error": processing_error,
         "url": f"/api/brain/raw?path={quote_plus(rel_path)}",
     }
 
@@ -151,11 +163,11 @@ async def upload_chat_file(
         buf.extend(chunk)
     filename = file.filename or "file"
     content_type = file.content_type or ""
-    return _process_uploaded_file(container, filename, bytes(buf), content_type, brain=brain)
+    return await run_in_threadpool(_process_uploaded_file, container, filename, bytes(buf), content_type, brain=brain)
 
 
 @router.post("/api/chat/upload-base64")
-def upload_chat_file_base64(
+async def upload_chat_file_base64(
     payload: UploadBase64Payload,
     container: AppContainer = Depends(get_container),
 ) -> dict:
@@ -163,17 +175,17 @@ def upload_chat_file_base64(
         b64 = payload.content_base64
         if "," in b64:
             b64 = b64.split(",", 1)[1]
-        if len(b64) > int(MAX_UPLOAD_SIZE * 1.4):
+        if len(b64) > 4 * ((MAX_UPLOAD_SIZE + 2) // 3):
             raise HTTPException(
                 status_code=413,
                 detail=f"File exceeds maximum allowed size of {MAX_UPLOAD_SIZE // (1024 * 1024)}MB",
             )
-        raw_bytes = base64.b64decode(b64)
+        raw_bytes = base64.b64decode(b64, validate=True)
     except HTTPException:
         raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Invalid base64 payload") from exc
-    return _process_uploaded_file(container, payload.filename, raw_bytes, payload.content_type, brain=payload.brain)
+    return await run_in_threadpool(_process_uploaded_file, container, payload.filename, raw_bytes, payload.content_type, brain=payload.brain)
 
 
 @router.websocket("/ws/chat")
