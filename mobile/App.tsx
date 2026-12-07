@@ -19,10 +19,13 @@ import {
   loadSavedVoice,
   loadServerConfig,
   saveAppLanguage,
+  loadMusicProvider,
+  saveMusicProvider,
   saveObsidianSyncConfig,
   saveServerConfig,
   saveVoice,
 } from "./src/storage/credentials";
+import { DEFAULT_MUSIC_PROVIDER, MUSIC_PROVIDERS, MUSIC_PROVIDER_NAMES, type MusicProvider } from "./src/utils/musicProviders";
 import type { BrainItem, ObsidianSyncConfig, ProviderStatus, ServerConfig, SystemStatus } from "./src/types/api";
 import { pickObsidianVaultFolder, syncObsidianVault } from "./src/utils/obsidianSync";
 
@@ -36,6 +39,8 @@ export default function App() {
   const [lang, setLang] = useState<AppLanguage>("ru");
   const t = (label: string) => translate(lang, label);
   const saveLanguageRef = useRef(Promise.resolve());
+  const [musicProvider, setMusicProvider] = useState<MusicProvider>(DEFAULT_MUSIC_PROVIDER);
+  const saveMusicProviderRef = useRef(Promise.resolve());
   const [tab, setTab] = useState<TabId>("chat");
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [brains, setBrains] = useState<BrainItem[]>([]);
@@ -81,14 +86,16 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const [savedCfg, savedVoice, savedSync, savedLang] = await Promise.all([
+        const [savedCfg, savedVoice, savedSync, savedLang, savedMusicProvider] = await Promise.all([
           loadServerConfig(),
           loadSavedVoice(),
           loadObsidianSyncConfig(),
           loadAppLanguage(),
+          loadMusicProvider(),
         ]);
         setSelectedVoice(savedVoice);
         setLang(savedLang);
+        setMusicProvider(savedMusicProvider);
         if (savedSync) setSyncConfig(savedSync);
         if (savedCfg) {
           setServerConfig(savedCfg);
@@ -127,6 +134,12 @@ export default function App() {
   const handleSelectLanguage = (code: AppLanguage) => {
     setLang(code);
     saveLanguageRef.current = saveLanguageRef.current.then(() => saveAppLanguage(code)).catch(() => {});
+  };
+
+  const handleSelectMusicProvider = (provider: MusicProvider) => {
+    setMusicProvider(provider);
+    saveMusicProviderRef.current = saveMusicProviderRef.current
+      .then(() => saveMusicProvider(provider)).catch(() => {});
   };
 
   const handleSelectVoice = async (voiceId: string) => {
@@ -302,6 +315,20 @@ export default function App() {
                 ))}
               </View>
 
+              <Text style={styles.dropdownSection}>{t("Музыка по умолчанию")}</Text>
+              <View style={styles.musicProviderRow}>
+                {MUSIC_PROVIDERS.map(provider => (
+                  <Pressable key={provider} accessibilityRole="button"
+                    accessibilityState={{ selected: musicProvider === provider }}
+                    onPress={() => handleSelectMusicProvider(provider)}
+                    style={[styles.langPill, styles.musicProviderPill, musicProvider === provider && styles.langPillActive]}>
+                    <Text style={[styles.langPillText, musicProvider === provider && styles.langPillTextActive]}>
+                      {MUSIC_PROVIDER_NAMES[provider]}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
               <Pressable
                 style={styles.menuItem}
                 onPress={() => {
@@ -358,6 +385,7 @@ export default function App() {
               sessionId={activeSessionId}
               selectedVoice={selectedVoice}
               dictationLanguage={lang}
+              musicProvider={musicProvider}
               onSelectVoice={handleSelectVoice}
             />
           )}
@@ -478,6 +506,8 @@ const styles = StyleSheet.create({
   dropdownTitle: { fontSize: 15, fontWeight: "700", color: COLORS.text },
   dropdownSection: { fontSize: 11, fontWeight: "600", color: COLORS.textMuted, textTransform: "uppercase" },
   langRow: { flexDirection: "row", gap: 8 },
+  musicProviderRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  musicProviderPill: { flex: 0, paddingHorizontal: 8 },
   langPill: {
     flex: 1,
     alignItems: "center",
