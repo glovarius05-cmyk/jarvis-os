@@ -1,13 +1,14 @@
 import type { AppLanguage } from "./appLanguage";
+import { DEFAULT_MUSIC_PROVIDER, MUSIC_HOME, parseMusicCommand, type MusicProvider, type MusicService } from "./musicProviders";
 import { parsePhoneCommand, type PhoneCommandResult } from "./androidPhoneCommand";
 import { mobileVoiceInput } from "./mobileVoiceInput";
 import { parseSpotifyCommand } from "./spotifySearch";
 import { isOpenYoutubeCommand, parseYoutubeCommand } from "./youtubeSearch";
 
-export type MediaService = "YouTube" | "Spotify";
+export type MediaService = "YouTube" | MusicService;
 export const MEDIA_HOME: Record<MediaService, string> = {
   YouTube: "https://www.youtube.com/",
-  Spotify: "https://open.spotify.com/",
+  ...MUSIC_HOME,
 };
 export type LocalVoiceCommand =
   | { kind: "phone"; command: NonNullable<PhoneCommandResult> }
@@ -42,12 +43,15 @@ function canonicalCommand(text: string, language: AppLanguage): string {
 }
 
 export function classifyLocalVoiceCommand(
-  text: string, isAndroid: boolean, language: AppLanguage = "ru",
+  text: string, isAndroid: boolean, language: AppLanguage = "ru", musicProvider: MusicProvider = DEFAULT_MUSIC_PROVIDER,
 ): LocalVoiceCommand | null {
-  const input = canonicalCommand(mobileVoiceInput(text), language);
+  const normalized = mobileVoiceInput(text);
+  const input = canonicalCommand(normalized, language);
   if (!input || /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(input)) return null;
   const phone = isAndroid ? parsePhoneCommand(input) : null;
   if (phone) return { kind: "phone", command: phone };
+  const explicitMusic = parseMusicCommand(normalized, language, musicProvider, true);
+  if (explicitMusic) return explicitMusic;
   if (isOpenYoutubeCommand(input)) return { kind: "open", service: "YouTube" };
   if (/^(?:открой|запусти|включи|покажи)\s+(?:приложение\s+)?(?:spotify|спотифай|спотифи)$/iu.test(input)) {
     return { kind: "open", service: "Spotify" };
@@ -55,5 +59,6 @@ export function classifyLocalVoiceCommand(
   const spotify = parseSpotifyCommand(input);
   if (spotify !== null) return { kind: "search", service: "Spotify", query: spotify };
   const youtube = parseYoutubeCommand(input);
-  return youtube !== null ? { kind: "search", service: "YouTube", query: youtube } : null;
+  if (youtube !== null) return { kind: "search", service: "YouTube", query: youtube };
+  return parseMusicCommand(normalized, language, musicProvider);
 }

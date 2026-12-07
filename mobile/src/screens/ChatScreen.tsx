@@ -29,6 +29,7 @@ import {
 import type { JarvisApiClient } from "../api/client";
 import type { AppLanguage } from "../utils/appLanguage";
 import { COLORS } from "../constants/theme";
+import { ReplyText } from "../components/ReplyText";
 import { useChatSocket } from "../hooks/useChatSocket";
 import { useVoicePlayer } from "../hooks/useVoicePlayer";
 import { loadLastSessionId, saveLastSessionId } from "../storage/credentials";
@@ -630,9 +631,17 @@ export function ChatScreen({
           return (
             <View style={[styles.bubbleWrap, isUser ? styles.bubbleWrapUser : styles.bubbleWrapBot]}>
               <View style={[styles.bubble, isUser ? styles.bubbleUser : styles.bubbleBot]}>
-                <Text selectable style={isUser ? styles.textUser : styles.textBot}>
-                  {item.content}
-                </Text>
+                {isUser ? (
+                  <Text selectable style={styles.textUser}>{item.content}</Text>
+                ) : (
+                  <ReplyText
+                    content={item.content}
+                    baseUrl={client.getBaseUrl()}
+                    language={dictationLanguage}
+                    style={styles.textBot}
+                    complete={item.id !== "streaming_now"}
+                  />
+                )}
               </View>
               {!isUser && item.id !== "streaming_now" && (
                 <View style={styles.msgFooter}>

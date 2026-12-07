@@ -5,7 +5,10 @@ import type { ObsidianSyncConfig, ServerConfig } from "../types/api";
 
 import { normalizeAppLanguage, type AppLanguage } from "../utils/appLanguage";
 
+import { normalizeMusicProvider, type MusicProvider } from "../utils/musicProviders";
+
 const KEYS = {
+  musicProvider: "jarvis_mobile_music_provider",
   language: "jarvis_mobile_language",
   baseUrl: "jarvis_mobile_base_url",
   token: "jarvis_mobile_session_token",
@@ -72,6 +75,14 @@ export async function loadAppLanguage(): Promise<AppLanguage> {
 
 export async function saveAppLanguage(language: AppLanguage): Promise<void> {
   await setItem(KEYS.language, language);
+}
+
+export async function loadMusicProvider(): Promise<MusicProvider> {
+  return normalizeMusicProvider(await getItem(KEYS.musicProvider).catch(() => ""));
+}
+
+export async function saveMusicProvider(provider: MusicProvider): Promise<void> {
+  await setItem(KEYS.musicProvider, normalizeMusicProvider(provider));
 }
 
 export async function loadSavedVoice(): Promise<string> {

@@ -1,6 +1,8 @@
 import type { AppLanguage } from './appLanguage';
 
 const labels: Readonly<Record<string, readonly [string, string]>> = {
+  "Музыка по умолчанию": ["Default music service", "Domyślny serwis muzyczny"],
+  "Результаты откроются в выбранном сервисе. Воспроизведение не запускается автоматически.": ["Results open in the selected service. Playback does not start automatically.", "Wyniki otworzą się w wybranej usłudze. Odtwarzanie nie rozpocznie się automatycznie."],
   "Подключаюсь к Jarvis OS...": [
     "Connecting to Jarvis OS…",
     "Łączenie z Jarvis OS…"
@@ -57,6 +59,7 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
     "This action requires confirmation",
     "Ta czynność wymaga potwierdzenia"
   ],
+  "Не удалось открыть ссылку": ["Could not open the link", "Nie udało się otworzyć linku"],
   "Ошибка модели": [
     "Model error",
     "Błąd modelu"
