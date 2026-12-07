@@ -754,17 +754,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  readBrainFile: (path: string) =>
+  readBrainFile: (path: string, brain?: string) =>
     requestJson<{ brain: string; path: string; content: string }>(
-      `/api/brain/file?path=${encodeURIComponent(path)}`
+      `/api/brain/file?path=${encodeURIComponent(path)}${brain ? `&brain=${encodeURIComponent(brain)}` : ""}`
     ),
-  writeBrainFile: (path: string, content: string) =>
-    requestJson<{ ok: boolean }>("/api/brain/file", {
+  writeBrainFile: (path: string, content: string, brain?: string) =>
+    requestJson<{ ok: boolean }>(`/api/brain/file${brain ? `?brain=${encodeURIComponent(brain)}` : ""}`, {
       method: "PUT",
       body: JSON.stringify({ path, content }),
     }),
-  getBrainRawUrl: (path: string, download = true) =>
-    `/api/brain/raw?path=${encodeURIComponent(path)}${download ? "&download=true" : ""}`,
+  getBrainRawUrl: (path: string, download = true, brain?: string) =>
+    `/api/brain/raw?path=${encodeURIComponent(path)}${download ? "&download=true" : ""}${brain ? `&brain=${encodeURIComponent(brain)}` : ""}`,
   getBrainZipUrl: (brain?: string) =>
     `/api/brain/download-zip${brain ? `?brain=${encodeURIComponent(brain)}` : ""}`,
   listCloudFiles: () =>

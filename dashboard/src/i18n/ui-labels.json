@@ -2348,5 +2348,285 @@
     "ru": "например: Рабочий Gmail или Личный Slack",
     "en": "e.g. Work Gmail or Personal Slack",
     "pl": "np. Służbowy Gmail lub Prywatny Slack"
+  },
+  "Knowledge workspace": {
+    "ru": "База знаний",
+    "en": "Knowledge workspace",
+    "pl": "Baza wiedzy"
+  },
+  "Workspace": {
+    "ru": "Рабочая база",
+    "en": "Workspace",
+    "pl": "Baza robocza"
+  },
+  "New workspace": {
+    "ru": "Новая база",
+    "en": "New workspace",
+    "pl": "Nowa baza"
+  },
+  "Workspace tools": {
+    "ru": "Инструменты",
+    "en": "Workspace tools",
+    "pl": "Narzędzia"
+  },
+  "Workspace name": {
+    "ru": "Название базы",
+    "en": "Workspace name",
+    "pl": "Nazwa bazy"
+  },
+  "Git synchronization": {
+    "ru": "Синхронизация Git",
+    "en": "Git synchronization",
+    "pl": "Synchronizacja Git"
+  },
+  "Sync Obsidian": {
+    "ru": "Синхронизировать Obsidian",
+    "en": "Sync Obsidian",
+    "pl": "Synchronizuj Obsidian"
+  },
+  "Syncing…": {
+    "ru": "Синхронизация…",
+    "en": "Syncing…",
+    "pl": "Synchronizowanie…"
+  },
+  "Rebuild search index": {
+    "ru": "Обновить индекс поиска",
+    "en": "Rebuild search index",
+    "pl": "Odbuduj indeks wyszukiwania"
+  },
+  "Indexing…": {
+    "ru": "Обновляю индекс…",
+    "en": "Indexing…",
+    "pl": "Indeksowanie…"
+  },
+  "Index updated": {
+    "ru": "Индекс обновлён",
+    "en": "Index updated",
+    "pl": "Indeks zaktualizowany"
+  },
+  "Reindex failed": {
+    "ru": "Не удалось обновить индекс",
+    "en": "Reindex failed",
+    "pl": "Nie udało się odświeżyć indeksu"
+  },
+  "Library": {
+    "ru": "Библиотека",
+    "en": "Library",
+    "pl": "Biblioteka"
+  },
+  "Library sections": {
+    "ru": "Разделы библиотеки",
+    "en": "Library sections",
+    "pl": "Sekcje biblioteki"
+  },
+  "Notes": {
+    "ru": "Заметки",
+    "en": "Notes",
+    "pl": "Notatki"
+  },
+  "Attachments": {
+    "ru": "Вложения",
+    "en": "Attachments",
+    "pl": "Załączniki"
+  },
+  "System files": {
+    "ru": "Служебные",
+    "en": "System files",
+    "pl": "Systemowe"
+  },
+  "Search notes": {
+    "ru": "Поиск по заметкам",
+    "en": "Search notes",
+    "pl": "Szukaj w notatkach"
+  },
+  "Search results": {
+    "ru": "Результаты поиска",
+    "en": "Search results",
+    "pl": "Wyniki wyszukiwania"
+  },
+  "Search unavailable": {
+    "ru": "Поиск недоступен",
+    "en": "Search unavailable",
+    "pl": "Wyszukiwanie niedostępne"
+  },
+  "No matching notes": {
+    "ru": "Заметок не найдено",
+    "en": "No matching notes",
+    "pl": "Nie znaleziono notatek"
+  },
+  "Memory shortcuts": {
+    "ru": "Быстрый доступ",
+    "en": "Memory shortcuts",
+    "pl": "Szybki dostęp"
+  },
+  "Memory index": {
+    "ru": "Индекс памяти",
+    "en": "Memory index",
+    "pl": "Indeks pamięci"
+  },
+  "Core memory": {
+    "ru": "Основная память",
+    "en": "Core memory",
+    "pl": "Pamięć główna"
+  },
+  "Persona": {
+    "ru": "Характер Jarvis",
+    "en": "Persona",
+    "pl": "Osobowość Jarvisa"
+  },
+  "Root folder": {
+    "ru": "Корень хранилища",
+    "en": "Root folder",
+    "pl": "Katalog główny"
+  },
+  "Show more files": {
+    "ru": "Показать ещё",
+    "en": "Show more files",
+    "pl": "Pokaż kolejne pliki"
+  },
+  "Loading library…": {
+    "ru": "Загружаю библиотеку…",
+    "en": "Loading library…",
+    "pl": "Ładowanie biblioteki…"
+  },
+  "Library unavailable": {
+    "ru": "Не удалось загрузить библиотеку",
+    "en": "Library unavailable",
+    "pl": "Nie udało się wczytać biblioteki"
+  },
+  "Knowledge graph": {
+    "ru": "Граф знаний",
+    "en": "Knowledge graph",
+    "pl": "Graf wiedzy"
+  },
+  "No notes in graph": {
+    "ru": "В графе пока нет заметок",
+    "en": "No notes in graph",
+    "pl": "Brak notatek w grafie"
+  },
+  "Select a node to open its note": {
+    "ru": "Выбери точку, чтобы открыть заметку",
+    "en": "Select a node to open its note",
+    "pl": "Wybierz węzeł, aby otworzyć notatkę"
+  },
+  "links between notes": {
+    "ru": "связей между заметками",
+    "en": "links between notes",
+    "pl": "powiązań między notatkami"
+  },
+  "Document viewer": {
+    "ru": "Просмотр документа",
+    "en": "Document viewer",
+    "pl": "Podgląd dokumentu"
+  },
+  "Unsaved changes": {
+    "ru": "Несохранённые изменения",
+    "en": "Unsaved changes",
+    "pl": "Niezapisane zmiany"
+  },
+  "Discard unsaved changes?": {
+    "ru": "Отменить несохранённые изменения?",
+    "en": "Discard unsaved changes?",
+    "pl": "Odrzucić niezapisane zmiany?"
+  },
+  "Saving…": {
+    "ru": "Сохраняю…",
+    "en": "Saving…",
+    "pl": "Zapisywanie…"
+  },
+  "Opening file…": {
+    "ru": "Открываю файл…",
+    "en": "Opening file…",
+    "pl": "Otwieranie pliku…"
+  },
+  "Unable to open file": {
+    "ru": "Не удалось открыть файл",
+    "en": "Unable to open file",
+    "pl": "Nie udało się otworzyć pliku"
+  },
+  "Unable to create workspace": {
+    "ru": "Не удалось создать базу",
+    "en": "Unable to create workspace",
+    "pl": "Nie udało się utworzyć bazy"
+  },
+  "Unable to switch workspace": {
+    "ru": "Не удалось переключить базу",
+    "en": "Unable to switch workspace",
+    "pl": "Nie udało się przełączyć bazy"
+  },
+  "Unable to save file": {
+    "ru": "Не удалось сохранить файл",
+    "en": "Unable to save file",
+    "pl": "Nie udało się zapisać pliku"
+  },
+  "Retry": {
+    "ru": "Повторить",
+    "en": "Retry",
+    "pl": "Spróbuj ponownie"
+  },
+  "Open PDF": {
+    "ru": "Открыть PDF",
+    "en": "Open PDF",
+    "pl": "Otwórz PDF"
+  },
+  "Open the PDF in a separate tab or download it.": {
+    "ru": "Открой PDF в отдельной вкладке или скачай его.",
+    "en": "Open the PDF in a separate tab or download it.",
+    "pl": "Otwórz PDF w nowej karcie lub pobierz go."
+  },
+  "Download this attachment to view it.": {
+    "ru": "Скачай вложение, чтобы посмотреть его.",
+    "en": "Download this attachment to view it.",
+    "pl": "Pobierz załącznik, aby go obejrzeć."
+  },
+  "Empty file": {
+    "ru": "Файл пуст",
+    "en": "Empty file",
+    "pl": "Plik jest pusty"
+  },
+  "Default": {
+    "ru": "Стандартный",
+    "en": "Default",
+    "pl": "Domyślny"
+  },
+  "Architect": {
+    "ru": "Архитектор",
+    "en": "Architect",
+    "pl": "Architekt"
+  },
+  "Researcher": {
+    "ru": "Исследователь",
+    "en": "Researcher",
+    "pl": "Badacz"
+  },
+  "Writer": {
+    "ru": "Автор",
+    "en": "Writer",
+    "pl": "Autor"
+  },
+  "Executive": {
+    "ru": "Руководитель",
+    "en": "Executive",
+    "pl": "Menedżer"
+  },
+  "Close": {
+    "ru": "Закрыть",
+    "en": "Close",
+    "pl": "Zamknij"
+  },
+  "Working tree clean": {
+    "ru": "Нет локальных изменений",
+    "en": "Working tree clean",
+    "pl": "Brak lokalnych zmian"
+  },
+  "Uncommitted local notes": {
+    "ru": "Есть локальные изменения",
+    "en": "Uncommitted local notes",
+    "pl": "Są lokalne zmiany"
+  },
+  "Behind:": {
+    "ru": "Позади:",
+    "en": "Behind:",
+    "pl": "W tyle:"
   }
 }
