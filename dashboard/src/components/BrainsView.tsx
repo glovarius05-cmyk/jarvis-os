@@ -1,5 +1,5 @@
-import { useUiLabels } from "../i18n/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { UiLocale, useUiLabels } from "../i18n/ui";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Brain,
   ChevronDown,
@@ -11,6 +11,10 @@ import {
   Folder,
   FolderDown,
   GitBranch,
+  LibraryBig,
+  Paperclip,
+  Plus,
+  Settings2,
   MessageSquare,
   Network,
   Pencil,
@@ -22,6 +26,17 @@ import {
 } from "lucide-react";
 import { api, type BrainItem, type BrainSearchHit, type BrainSyncStatus, type GitRemoteStatus, type GraphResponse } from "../api/client";
 import { MarkdownText } from "./MarkdownText";
+import { fileExtension, fileKind, formatFileSize, librarySection, splitLibrary, type LibraryFile, type LibrarySection } from "./brainLibrary";
+
+const NOTE_INDEX = "memory/MEMORY.md";
+const BUTTON = "inline-flex min-h-9 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-j-border/60 bg-j-card px-3 py-1.5 text-xs font-medium text-j-text transition hover:border-j-brand focus-visible:outline-2 focus-visible:outline-j-focus disabled:opacity-50";
+const FIELD = "min-h-9 rounded-lg border border-j-border/70 bg-j-background px-3 text-sm text-j-text outline-none focus:border-j-focus";
+const QUICK_FILES = [
+  ["memory/MEMORY.md", "Memory index"],
+  ["memory/CORE_MEMORY.md", "Core memory"],
+  ["memory/CHARACTER.md", "Persona"],
+] as const;
+const TEMPLATES = [["default", "Default"], ["architect", "Architect"], ["researcher", "Researcher"], ["writer", "Writer"], ["executive", "Executive"]] as const;
 
 interface BrainsViewProps {
   activeBrain: string;
@@ -45,19 +60,34 @@ const GROUP_COLORS: Record<string, string> = {
 
 export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t }: BrainsViewProps) {
   const ui = useUiLabels();
+  const lang = useContext(UiLocale);
   const [newBrain, setNewBrain] = useState("");
   const [graph, setGraph] = useState<GraphResponse | null>(null);
   const [leftMode, setLeftMode] = useState<"tree" | "graph">("tree");
-  const [cloudFiles, setCloudFiles] = useState<Array<{ name: string; path: string; size: number; folder: string }>>([]);
+  const [listing, setListing] = useState<{ brain: string; files: LibraryFile[] } | null>(null);
+  const [listingError, setListingError] = useState(false);
+  const [section, setSection] = useState<LibrarySection>("notes");
+  const [showCreate, setShowCreate] = useState(false);
+  const [shownPerFolder, setShownPerFolder] = useState<Record<string, number>>({});
+  const [hoveredNode, setHoveredNode] = useState<string>("");
+  const readerRef = useRef<HTMLElement | null>(null);
+  const readSequence = useRef(0);
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [editorMode, setEditorMode] = useState<"edit" | "preview">("preview");
-  const [selectedPath, setSelectedPath] = useState<string>("memory/MEMORY.md");
+  const [selectedPath, setSelectedPath] = useState(NOTE_INDEX);
+  const [fileBrain, setFileBrain] = useState("");
+  const [reading, setReading] = useState(true);
+  const [fileError, setFileError] = useState(false);
+  const [savedContent, setSavedContent] = useState("");
+  const [saving, setSaving] = useState(false);
   const [editorContent, setEditorContent] = useState<string>("");
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<BrainSearchHit[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [reindexStatus, setReindexStatus] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<BrainSyncStatus | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -81,7 +111,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
     try {
       const s = await api.configureGitRemote(remoteUrlInput);
       setGitRemote(s);
-      setGitSyncMsg("Remote URL saved");
+      setGitSyncMsg(ui("Saved"));
       window.setTimeout(() => setGitSyncMsg(null), 2500);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to configure remote");
@@ -124,46 +154,52 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
       await api.triggerSync(false);
       await loadSyncStatus();
       await loadGraph();
-    } catch {
-      // ignore
+    } catch (err) {
+      setError(err instanceof Error ? err.message : ui("Search unavailable"));
     } finally {
       setIsSyncing(false);
     }
   };
 
-  const handleSearch = async (q: string) => {
-    setSearchQuery(q);
-    if (!q.trim()) {
-      setSearchResults([]);
-      return;
-    }
-    setIsSearching(true);
-    try {
-      const res = await api.searchBrain(q.trim(), 5);
-      setSearchResults(res.hits || []);
-    } catch {
-      setSearchResults([]);
-    } finally {
-      setIsSearching(false);
-    }
-  };
+  useEffect(() => {
+    const query = searchQuery.trim();
+    setSearchResults([]);
+    setSearchFailed(false);
+    setIsSearching(Boolean(query));
+    if (!query) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await api.searchBrain(query, 8);
+        if (!cancelled) setSearchResults(res.hits || []);
+      } catch {
+        if (!cancelled) setSearchFailed(true);
+      } finally {
+        if (!cancelled) setIsSearching(false);
+      }
+    }, 250);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [searchQuery, activeBrain]);
 
   const handleReindex = async () => {
-    setReindexStatus("Indexing...");
+    setReindexStatus(ui("Indexing…"));
     try {
       const res = await api.reindexBrain(true);
-      setReindexStatus(`Indexed ${res.indexed_files} files (${res.total_chunks} chunks)`);
+      setReindexStatus(`${ui("Index updated")}: ${res.indexed_files}`);
       window.setTimeout(() => setReindexStatus(null), 3000);
       void loadGraph();
     } catch {
-      setReindexStatus("Reindex failed");
+      setReindexStatus(ui("Reindex failed"));
     }
   };
 
   const handleApplyTemplate = async (templateId: string) => {
+    if (!canLeave()) return;
     try {
       const res = await api.applyCharacterTemplate(templateId);
+      if (currentDocument.current !== `${activeBrain}/memory/CHARACTER.md`) return;
       setEditorContent(res.character.raw_markdown);
+      setSavedContent(res.character.raw_markdown);
       setSavedNotice(true);
       window.setTimeout(() => setSavedNotice(false), 1500);
       void loadGraph();
@@ -173,79 +209,126 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   };
 
   const loadGraph = useCallback(async () => {
-    try {
-      const [g, cf] = await Promise.all([
-        api.getBrainGraph(),
-        api.listCloudFiles().catch(() => ({ files: [] })),
-      ]);
-      setGraph(g);
-      setCloudFiles(cf.files || []);
-    } catch {
-      setGraph(null);
-    }
+    const [g, cf] = await Promise.allSettled([api.getBrainGraph(), api.listCloudFiles()]);
+    if (g.status === "fulfilled") setGraph(g.value);
+    if (cf.status === "fulfilled") setListing(cf.value);
+    setListingError(cf.status === "rejected");
   }, []);
 
-  const groupedFiles = useMemo(() => {
-    const groups: Record<string, Array<{ name: string; path: string; size: number }>> = {};
-    for (const f of cloudFiles) {
-      const folder = f.folder || (f.path.includes("/") ? f.path.split("/").slice(0, -1).join("/") : "root");
-      if (!groups[folder]) groups[folder] = [];
-      groups[folder].push({ name: f.name, path: f.path, size: f.size });
-    }
-    return Object.entries(groups).sort(([a], [b]) => a.localeCompare(b));
-  }, [cloudFiles]);
+  const visibleGraph = graph?.brain === activeBrain ? graph : null;
+  const files = useMemo(() => listing?.brain === activeBrain ? listing.files : [], [listing, activeBrain]);
+  const library = useMemo(() => splitLibrary(files, lang), [files, lang]);
 
-  const openFile = useCallback(async (relPath: string) => {
-    if (relPath.startsWith("unresolved:")) return;
-    setSelectedPath(relPath);
+  const kind = fileKind(selectedPath);
+  const quickTitle = QUICK_FILES.find(([path]) => path === selectedPath)?.[1];
+  const currentDocument = useRef("");
+  currentDocument.current = `${fileBrain}/${selectedPath}`;
+  const ready = !reading && !fileError && fileBrain === activeBrain;
+  const dirty = ready && kind === "text" && editorContent !== savedContent;
+  const canLeave = () => !saving && (!dirty || window.confirm(ui("Discard unsaved changes?")));
+  const listSections: { id: LibrarySection; label: string; icon: typeof Folder }[] = [
+    {id: "notes", label: ui("Notes"), icon: FileText},
+    {id: "attachments", label: ui("Attachments"), icon: Paperclip},
+    {id: "system", label: ui("System files"), icon: Settings2},
+  ];
+
+  const readFile = useCallback(async (path: string, brain: string) => {
+    if (path.startsWith("unresolved:")) return;
+    const seq = ++readSequence.current;
+    setFileBrain(brain);
+    setSelectedPath(path);
+    setEditorMode("preview");
+    setEditorContent("");
+    setSavedContent("");
+    setFileError(false);
+    setSavedNotice(false);
+    setReading(fileKind(path) === "text");
+    if (fileKind(path) !== "text") return;
     try {
-      const res = await api.readBrainFile(relPath);
+      const res = await api.readBrainFile(path, brain);
+      if (seq !== readSequence.current) return;
       setEditorContent(res.content);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to open file");
+      setSavedContent(res.content);
+    } catch {
+      if (seq === readSequence.current) setFileError(true);
+    } finally {
+      if (seq === readSequence.current) setReading(false);
     }
   }, []);
+
+  const openFile = (path: string) => {
+    if (path.startsWith("unresolved:") || !canLeave()) return;
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSection(librarySection(path));
+    const folder = path.split("/").slice(0, -1).join("/");
+    setCollapsedFolders((prev) => ({...prev, [folder]: false}));
+    void readFile(path, activeBrain);
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      readerRef.current?.scrollIntoView({block: "start"});
+    }
+  };
 
   useEffect(() => {
+    setSection("notes");
+    setCollapsedFolders({});
+    setShownPerFolder({});
+    setSearchQuery("");
+    setSearchOpen(false);
     void loadGraph();
-    void openFile("memory/MEMORY.md");
+    void readFile(NOTE_INDEX, activeBrain);
     void loadSyncStatus();
     void loadGitRemote();
-  }, [activeBrain, loadGraph, openFile, loadSyncStatus, loadGitRemote]);
+    return () => { readSequence.current += 1; };
+  }, [activeBrain, loadGraph, readFile, loadSyncStatus, loadGitRemote]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newBrain.trim()) return;
+    if (!newBrain.trim() || !canLeave()) return;
     try {
       await api.createBrain(newBrain.trim(), true);
       setNewBrain("");
+      setShowCreate(false);
       setError(null);
       await onUpdated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create brain");
+      setError(err instanceof Error ? err.message : ui("Unable to create workspace"));
     }
   };
 
   const handleSwitch = async (name: string) => {
-    await api.patchSettings({ active_brain: name });
-    await onUpdated();
+    if (name === activeBrain || !canLeave()) return;
+    try {
+      await api.patchSettings({ active_brain: name });
+      await onUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : ui("Unable to switch workspace"));
+    }
   };
 
   const handleSaveFile = async () => {
+    if (!dirty || saving) return;
+    const path = selectedPath;
+    const content = editorContent;
+    setSaving(true);
     try {
-      await api.writeBrainFile(selectedPath, editorContent);
-      setSavedNotice(true);
-      window.setTimeout(() => setSavedNotice(false), 1500);
+      await api.writeBrainFile(path, content, activeBrain);
+      if (currentDocument.current === `${activeBrain}/${path}`) {
+        setSavedContent(content);
+        setSavedNotice(true);
+        window.setTimeout(() => setSavedNotice(false), 1500);
+      }
       await loadGraph();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save file");
+      setError(err instanceof Error ? err.message : ui("Unable to save file"));
+    } finally {
+      setSaving(false);
     }
   };
 
   // Deterministic circular/radial layout for lightweight offline SVG Knowledge Graph
   const layout = useMemo(() => {
-    const nodes = graph?.nodes ?? [];
+    const nodes = visibleGraph?.nodes ?? [];
     const cx = 260;
     const cy = 180;
     const positions: Record<string, { x: number; y: number }> = {};
@@ -258,478 +341,313 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
       };
     });
     return positions;
-  }, [graph]);
+  }, [visibleGraph]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-8">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-4">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight">{t("nav.brains")}</h2>
-          <p className="text-sm text-zinc-400">
-            {t("brain.active")}: <span className="font-medium text-amber-300">{activeBrain}</span>
-            {graph && ` · ${graph.stats.total_notes} notes · ${graph.stats.total_edges} [[wikilinks]]`}
-          </p>
+    <div className="mx-auto w-full max-w-[1580px] space-y-5 px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-j-border/45 pb-5">
+        <div className="min-w-0">
+          <div className="mb-1.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.19em] text-j-accent">
+            <Brain className="h-3.5 w-3.5" /> {ui("Knowledge workspace")}
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight text-j-text sm:text-3xl">{t("nav.brains")}</h1>
         </div>
-        <form onSubmit={handleCreate} className="flex gap-2">
-          <input
-            value={newBrain}
-            onChange={(e) => setNewBrain(e.target.value)}
-            placeholder={t("brain.createPlaceholder")}
-            className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-100 outline-none focus:border-amber-400"
-          />
-          <button
-            type="submit"
-            className="rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-medium text-zinc-950 hover:bg-amber-400"
-          >
-            {t("brain.createButton")}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <label className="sr-only" htmlFor="brain-switcher">{ui("Workspace")}</label>
+          <select id="brain-switcher" value={activeBrain} onChange={(e) => { void handleSwitch(e.target.value); }}
+            className={`${FIELD} max-w-[min(68vw,240px)] truncate`}>
+            {!brains.some((b) => b.name === activeBrain) && <option value={activeBrain}>{activeBrain}</option>}
+            {brains.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}
+          </select>
+          <button type="button" onClick={() => setShowCreate(!showCreate)} aria-expanded={showCreate} className={BUTTON}>
+            <Plus className="h-4 w-4 text-j-accent" /> {ui("New workspace")}
           </button>
-        </form>
+          <details className="relative">
+            <summary className={`${BUTTON} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
+              <Settings2 className="h-4 w-4 text-j-secondary" /> {ui("Workspace tools")} <ChevronDown className="h-3 w-3" />
+            </summary>
+            <div className="absolute right-0 z-20 mt-2 grid w-60 gap-1 rounded-xl border border-j-border/70 bg-j-card p-2 shadow-xl">
+              <button type="button" onClick={() => setShowRemoteModal(true)} className={`${BUTTON} justify-start border-transparent hover:bg-j-elevated`}>
+                <Cloud className={`h-4 w-4 ${gitRemote?.configured ? "text-j-info" : "text-j-secondary"}`} /> {ui("Git synchronization")}
+              </button>
+              <button type="button" onClick={() => void handleTriggerSync()} disabled={isSyncing} className={`${BUTTON} justify-start border-transparent hover:bg-j-elevated`}>
+                <Radio className="h-4 w-4 text-j-success" /> {ui(isSyncing ? "Syncing…" : "Sync Obsidian")}
+              </button>
+              <button type="button" onClick={() => void handleReindex()} className={`${BUTTON} justify-start border-transparent hover:bg-j-elevated`}>
+                <RefreshCw className="h-4 w-4 text-j-secondary" /> {ui("Rebuild search index")}
+              </button>
+              <a href={api.getBrainZipUrl(activeBrain)} download={`jarvis_brain_${activeBrain.replace(/\s+/g, "_")}.zip`}
+                className={`${BUTTON} justify-start border-transparent hover:bg-j-elevated`}>
+                <FolderDown className="h-4 w-4 text-j-accent" /> {ui("Скачать всё (ZIP)")}
+              </a>
+            </div>
+          </details>
+        </div>
       </header>
 
-      {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-200">
-          {error}
+      {showCreate && (
+        <form onSubmit={handleCreate} className="flex flex-wrap gap-2 rounded-xl border border-j-border/50 bg-j-surface p-3">
+          <label htmlFor="brain-new" className="sr-only">{ui("Workspace name")}</label>
+          <input id="brain-new" autoFocus value={newBrain} onChange={(e) => setNewBrain(e.target.value)}
+            placeholder={t("brain.createPlaceholder")} className={`${FIELD} min-w-0 flex-1`} />
+          <button type="submit" className={`${BUTTON} border-transparent bg-j-brand! text-j-on-brand`}>{t("brain.createButton")}</button>
+        </form>
+      )}
+
+      {(error || reindexStatus) && (
+        <div role="status" className={`flex items-center justify-between rounded-lg border px-3 py-2 text-sm ${error ? "border-j-danger/40 text-j-danger" : "border-j-border/60 text-j-secondary"}`}>
+          <span>{error || reindexStatus}</span>
+          {error && <button type="button" onClick={() => setError(null)} aria-label={ui("Close")}><X className="h-4 w-4" /></button>}
         </div>
       )}
 
-      {/* Brain switcher strip */}
-      <div className="grid gap-2.5 sm:grid-cols-3">
-        {brains.map((b) => (
-          <div
-            key={b.name}
-            className={`flex items-center justify-between rounded-xl border p-3 ${
-              b.active ? "border-amber-500/50 bg-amber-500/10" : "border-zinc-800 bg-zinc-900/50"
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <Brain className={`h-4 w-4 ${b.active ? "text-amber-400" : "text-zinc-500"}`} />
-              <div>
-                <p className="text-xs font-semibold text-zinc-100">{b.name}</p>
-                <p className="flex items-center gap-1 text-[11px] text-zinc-400">
-                  <GitBranch className="h-3 w-3 text-emerald-400" />
-                  <span>{b.note_count} md</span>
-                </p>
+      <div className="grid gap-4 lg:grid-cols-[minmax(250px,0.75fr)_minmax(0,1.75fr)] xl:grid-cols-[330px_minmax(0,1fr)]">
+        <aside aria-label={ui("Library")} className="min-w-0 self-start overflow-visible rounded-2xl border border-j-border/55 bg-j-surface">
+          <div className="space-y-3 border-b border-j-border/45 p-3.5 sm:p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-j-text"><LibraryBig className="h-4 w-4 text-j-accent" />{ui("Library")}</h2>
+              <button type="button" onClick={() => setLeftMode(leftMode === "graph" ? "tree" : "graph")} aria-pressed={leftMode === "graph"}
+                className={`${BUTTON} ${leftMode === "graph" ? "border-j-brand bg-j-brand/10 text-j-accent" : ""}`}>
+                <Network className="h-3.5 w-3.5" />{ui("Граф")}
+              </button>
+            </div>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-j-muted" />
+              <input type="search" aria-label={ui("Search notes")} placeholder={ui("Search notes")}
+                value={searchQuery} onFocus={() => setSearchOpen(true)}
+                onChange={(e) => { setSearchQuery(e.target.value); setSearchOpen(true); }}
+                onKeyDown={(e) => { if (e.key === "Escape") setSearchOpen(false); }}
+                className={`${FIELD} w-full py-2 pl-9`} />
+            </div>
+            {searchOpen && searchQuery.trim() && (
+              <div className="max-h-64 overflow-y-auto rounded-lg border border-j-border/55 bg-j-card p-1" aria-label={ui("Search results")}>
+                {isSearching || searchFailed || searchResults.length === 0 ? (
+                  <p role="status" className="px-2.5 py-2 text-xs text-j-secondary">
+                    {ui(isSearching ? "Searching..." : searchFailed ? "Search unavailable" : "No matching notes")}
+                  </p>
+                ) : searchResults.map((h, i) => (
+                  <button type="button" key={`${h.path}:${i}`} onClick={() => openFile(h.path)}
+                    className="block w-full rounded-md px-2.5 py-2 text-left hover:bg-j-elevated focus-visible:outline-2 focus-visible:outline-j-focus">
+                    <span className="block truncate text-sm font-medium text-j-text" title={h.path}>{h.heading || h.path.split("/").pop()}</span>
+                    <span className="block truncate text-[11px] text-j-accent">{h.path}</span>
+                    {h.snippet && <span className="mt-1 block line-clamp-2 text-xs text-j-secondary">{h.snippet}</span>}
+                  </button>
+                ))}
               </div>
-            </div>
-            {!b.active && (
-              <button
-                onClick={() => void handleSwitch(b.name)}
-                className="rounded border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-200 hover:border-amber-500"
-              >
-                {t("brain.switch")}
-              </button>
+            )}
+            {leftMode === "tree" && (
+              <div aria-label={ui("Library sections")} className="grid grid-cols-3 gap-1 rounded-lg border border-j-border/45 bg-j-background p-1">
+                {listSections.map(({id, label, icon: Icon}) => (
+                  <button type="button" key={id} aria-pressed={section === id} title={label}
+                    onClick={() => setSection(id)}
+                    className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-1 text-[10px] sm:text-[11px] ${section === id ? "bg-j-brand/15 font-semibold text-j-accent" : "text-j-secondary hover:bg-j-card hover:text-j-text"}`}>
+                    <span className="flex items-center gap-1"><Icon className="h-3 w-3" />{library.counts[id]}</span>
+                    <span className="max-w-full truncate">{label}</span>
+                  </button>
+                ))}
+              </div>
             )}
           </div>
-        ))}
-      </div>
-
-      {/* Knowledge Graph + Markdown Editor split */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="flex flex-col rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-          <div className="mb-3 flex items-center justify-between gap-2 text-sm font-semibold text-zinc-200">
-            <span className="flex items-center gap-2">
-              <Network className="h-4 w-4 text-amber-400" />
-              <span>{ui("Knowledge Graph & Hybrid Search")}</span>
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowRemoteModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-normal text-zinc-300 hover:border-sky-500 hover:text-zinc-100"
-                title="Configure and sync remote Git repository (GitHub/GitLab)"
-              >
-                <Cloud className={`h-3 w-3 ${gitRemote?.configured ? "text-sky-400" : "text-zinc-500"}`} />
-                <span>{gitRemote?.configured ? (gitRemote.ahead > 0 ? `Push (${gitRemote.ahead})` : "Cloud Sync") : "Set Remote"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleTriggerSync()}
-                disabled={isSyncing}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-normal text-zinc-300 hover:border-emerald-500 hover:text-zinc-100 disabled:opacity-50"
-                title="Sync external notes from Obsidian/disk & git commit"
-              >
-                <Radio className={`h-3 w-3 ${syncStatus?.running ? "text-emerald-400 animate-pulse" : "text-zinc-500"}`} />
-                <span>{isSyncing ? "Syncing..." : "Obsidian Sync"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleReindex()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-normal text-zinc-300 hover:border-amber-500 hover:text-zinc-100"
-                title="Index/re-index brain for hybrid semantic search"
-              >
-                <RefreshCw className="h-3 w-3" />
-                <span>{reindexStatus || "Re-index RAG"}</span>
-              </button>
-              <a
-                href={api.getBrainZipUrl(activeBrain)}
-                download={`jarvis_brain_${activeBrain.replace(/\s+/g, "_")}.zip`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-300 hover:bg-amber-500/20 hover:text-amber-200 transition"
-                title={ui("Скачать весь архив файлов и базы знаний из облака VPS (ZIP)")}
-              >
-                <FolderDown className="h-3 w-3 text-amber-400" />
-                <span>{ui("Скачать всё (ZIP)")}</span>
-              </a>
-            </div>
-          </div>
-
-          {syncStatus && (
-            <div className="mb-2.5 flex items-center justify-between rounded-md bg-zinc-950/60 px-2.5 py-1 text-[11px] text-zinc-400 border border-zinc-800/60">
-              <span className="flex items-center gap-1.5 truncate">
-                <span className={`inline-block h-2 w-2 rounded-full flex-shrink-0 ${syncStatus.running ? "bg-emerald-400" : "bg-zinc-500"}`} />
-                <span>Obsidian Watcher: {syncStatus.running ? "Live" : "Idle"}</span>
-                {syncStatus.last_synced_path && (
-                  <span className="text-zinc-500 truncate max-w-[180px]">• Last: {syncStatus.last_synced_path}</span>
-                )}
-              </span>
-              <span className="text-zinc-500 flex-shrink-0 ml-2">Events: {syncStatus.total_events_processed}</span>
-            </div>
-          )}
-
-          {/* Hybrid Semantic Search Bar */}
-          <div className="relative mb-3">
-            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => void handleSearch(e.target.value)}
-              placeholder={ui("Поиск по заметкам (BM25 + Semantic RAG)...")}
-              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-amber-500"
-            />
-            {isSearching && (
-              <span className="absolute right-3 top-2 text-[10px] text-zinc-500">{ui("Searching...")}</span>
-            )}
-          </div>
-
-          {searchResults.length > 0 && (
-            <div className="mb-3 space-y-1.5 max-h-48 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-950/80 p-2 text-xs">
-              {searchResults.map((h, i) => (
-                <div
-                  key={i}
-                  onClick={() => void openFile(h.path)}
-                  className="cursor-pointer rounded p-1.5 hover:bg-zinc-800/60 transition"
-                >
-                  <div className="flex items-center justify-between gap-1 text-[11px]">
-                    <span className="font-mono font-medium text-sky-400 truncate">{h.path} &gt; {h.heading}</span>
-                    <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-400 font-mono">
-                      {h.score}% • {h.match_type}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 line-clamp-2 text-[11px] text-zinc-400">{h.snippet}</p>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="mb-2.5 flex items-center justify-between gap-2">
-            <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => setLeftMode("tree")}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
-                  leftMode === "tree"
-                    ? "bg-amber-500/20 text-amber-300 font-medium"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                <Folder className="h-3 w-3" />
-                <span>{ui("Папки (")}{cloudFiles.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setLeftMode("graph")}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
-                  leftMode === "graph"
-                    ? "bg-amber-500/20 text-amber-300 font-medium"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                <Network className="h-3 w-3" />
-                <span>{ui("Граф")}</span>
-              </button>
-            </div>
-          </div>
-
           {leftMode === "tree" ? (
-            <div className="h-80 space-y-1.5 overflow-y-auto rounded-lg border border-zinc-800/80 bg-zinc-950/90 p-2.5">
-              {groupedFiles.length === 0 ? (
-                <div className="py-10 text-center text-xs text-zinc-500">{ui("Файлов пока нет")}</div>
-              ) : (
-                groupedFiles.map(([folder, files]) => {
-                  const isCollapsed = Boolean(collapsedFolders[folder]);
-                  return (
-                    <div key={folder} className="rounded-lg border border-zinc-800/60 bg-zinc-900/40">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCollapsedFolders((prev) => ({ ...prev, [folder]: !prev[folder] }))
-                        }
-                        className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs font-medium text-zinc-300 hover:bg-zinc-800/50 rounded-lg transition"
-                      >
-                        <span className="flex items-center gap-1.5 font-mono text-[11px]">
-                          {isCollapsed ? (
-                            <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
-                          ) : (
-                            <ChevronDown className="h-3.5 w-3.5 text-amber-400" />
-                          )}
-                          <Folder className="h-3.5 w-3.5 text-amber-400/80" />
-                          <span>{folder}/</span>
-                        </span>
-                        <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-                          {files.length}
-                        </span>
-                      </button>
-                      {!isCollapsed && (
-                        <div className="space-y-0.5 px-2 pb-1.5">
-                          {files.map((f) => {
-                            const active = selectedPath === f.path;
-                            return (
-                              <button
-                                key={f.path}
-                                type="button"
-                                onClick={() => void openFile(f.path)}
-                                className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11px] transition ${
-                                  active
-                                    ? "bg-amber-500/15 text-amber-300 font-medium"
-                                    : "text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-100"
-                                }`}
-                              >
-                                <span className="flex min-w-0 items-center gap-1.5 truncate font-mono">
-                                  <FileText className="h-3 w-3 shrink-0 text-sky-400" />
-                                  <span className="truncate">{f.name}</span>
-                                </span>
-                                <span className="shrink-0 font-mono text-[10px] text-zinc-600">
-                                  {(f.size / 1024).toFixed(1)}k
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
+            <div className="max-h-[min(52vh,38rem)] min-h-44 overflow-y-auto px-2 py-2.5 lg:max-h-[min(65vh,43rem)] sm:px-2.5">
+              {section === "notes" && (
+                <div className="mb-2.5 border-b border-j-border/40 px-1 pb-2.5">
+                  <h3 className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[.13em] text-j-muted">{ui("Memory shortcuts")}</h3>
+                  {QUICK_FILES.map(([path, label]) => (
+                    <button type="button" key={path} onClick={() => openFile(path)} aria-current={selectedPath === path ? "true" : undefined}
+                      className={`flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs ${selectedPath === path ? "bg-j-brand/12 font-semibold text-j-accent" : "text-j-secondary hover:bg-j-elevated hover:text-j-text"}`}>
+                      <Brain className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">{ui(label)}</span>
+                    </button>
+                  ))}
+                </div>
               )}
+              {library.groups[section].length === 0 && (
+                <div className="px-3 py-6 text-center text-xs text-j-muted">
+                  <p>{ui(listingError ? "Library unavailable" : listing?.brain === activeBrain ? "Файлов пока нет" : "Loading library…")}</p>
+                  {listingError && <button type="button" className={`${BUTTON} mt-2`} onClick={() => void loadGraph()}>{ui("Retry")}</button>}
+                </div>
+              )}
+              {library.groups[section].map(([folder, children]) => {
+                const expanded = collapsedFolders[folder] === false ||
+                  (collapsedFolders[folder] === undefined && (!folder || section === "notes" && folder === "memory"));
+                const shown = shownPerFolder[folder] || 80;
+                return (
+                  <div key={folder} className="mb-1.5">
+                    <button type="button" onClick={() => setCollapsedFolders((prev) => ({...prev, [folder]: expanded}))}
+                      aria-expanded={expanded} title={folder || ui("Root folder")}
+                      className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-j-text hover:bg-j-card focus-visible:outline-2 focus-visible:outline-j-focus">
+                      {expanded ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-j-muted" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-j-muted" />}
+                      <Folder className="h-4 w-4 shrink-0 text-j-accent" />
+                      <span className="min-w-0 flex-1 truncate">{folder || ui("Root folder")}</span>
+                      <span className="rounded bg-j-elevated px-1.5 py-0.5 tabular-nums text-[10px] text-j-secondary">{children.length}</span>
+                    </button>
+                    {expanded && (
+                      <div className="ml-4 border-l border-j-border/55 pl-1.5">
+                        {children.slice(0, shown).map((file) => {
+                          const active = selectedPath === file.path;
+                          const Icon = section === "attachments" ? Paperclip : FileText;
+                          return (
+                            <button type="button" key={file.path} onClick={() => openFile(file.path)}
+                              title={file.path} aria-current={active ? "true" : undefined}
+                              className={`flex min-h-8 w-full items-center gap-1.5 rounded-md px-2 text-left text-xs transition ${active ? "bg-j-brand/12 font-medium text-j-accent" : "text-j-secondary hover:bg-j-elevated hover:text-j-text"}`}>
+                              <Icon className="h-3.5 w-3.5 shrink-0" />
+                              <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                              {section === "attachments" && <span className="shrink-0 text-[10px] tabular-nums text-j-muted">{formatFileSize(file.size, lang)}</span>}
+                            </button>
+                          );
+                        })}
+                        {children.length > shown && (
+                          <button type="button" onClick={() => setShownPerFolder((prev) => ({...prev, [folder]: shown + 80}))}
+                            className="px-2 py-2 text-xs font-medium text-j-accent hover:underline">{ui("Show more files")} ({children.length - shown})</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           ) : (
-            <svg viewBox="0 0 520 360" className="h-80 w-full rounded-lg bg-zinc-950/90">
-            {(graph?.edges ?? []).map((e, idx) => {
-              const a = layout[e.source];
-              const b = layout[e.target];
-              if (!a || !b) return null;
-              return (
-                <line
-                  key={idx}
-                  x1={a.x}
-                  y1={a.y}
-                  x2={b.x}
-                  y2={b.y}
-                  stroke="#3f3f46"
-                  strokeWidth={1.2}
-                />
-              );
-            })}
-            {(graph?.nodes ?? []).map((n) => {
-              const pt = layout[n.id];
-              if (!pt) return null;
-              const isSelected = n.id === selectedPath;
-              const fill = GROUP_COLORS[n.group] ?? "#e4e4e7";
-              return (
-                <g
-                  key={n.id}
-                  onClick={() => void openFile(n.id)}
-                  className="cursor-pointer"
-                >
-                  <circle
-                    cx={pt.x}
-                    cy={pt.y}
-                    r={isSelected ? 9 : Math.min(8, 4.5 + n.degree)}
-                    fill={fill}
-                    stroke={isSelected ? "#ffffff" : "#18181b"}
-                    strokeWidth={isSelected ? 2 : 1}
-                  />
-                  <text
-                    x={pt.x}
-                    y={pt.y + 15}
-                    textAnchor="middle"
-                    fill="#a1a1aa"
-                    fontSize={9}
-                  >
-                    {n.label.slice(0, 18)}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
-          )}
-        </section>
-
-        <section className="flex flex-col rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="flex items-center gap-1.5 font-mono text-xs text-zinc-300">
-                <FileText className="h-4 w-4 text-sky-400" />
-                {selectedPath}
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => void openFile("memory/CHARACTER.md")}
-                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
-                    selectedPath === "memory/CHARACTER.md"
-                      ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                      : "bg-zinc-800 text-zinc-400 hover:text-zinc-200"
-                  }`}
-                  title="Brain Persona & Character Card (CHARACTER.md)"
-                >
-                  🎭 Character
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void openFile("memory/CORE_MEMORY.md")}
-                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
-                    selectedPath === "memory/CORE_MEMORY.md"
-                      ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                      : "bg-zinc-800 text-zinc-400 hover:text-zinc-200"
-                  }`}
-                  title="Core Memory (Always-in-context self-editing state)"
-                >
-                  🧠 Core Memory
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void openFile("memory/MEMORY.md")}
-                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
-                    selectedPath === "memory/MEMORY.md"
-                      ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                      : "bg-zinc-800 text-zinc-400 hover:text-zinc-200"
-                  }`}
-                  title="Long-Term Memory Index"
-                >
-                  📜 Index
-                </button>
-              </div>
+            <div className="p-2.5">
+              <svg viewBox="0 0 520 360" className="w-full rounded-lg border border-j-border/40 bg-j-background" aria-label={ui("Knowledge graph")}>
+                {(visibleGraph?.edges ?? []).map((e, i) => {
+                  const a = layout[e.source], b = layout[e.target];
+                  return a && b ? <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="var(--j-border)" strokeWidth={1.15} /> : null;
+                })}
+                {(visibleGraph?.nodes ?? []).map((n) => {
+                  const pt = layout[n.id];
+                  if (!pt) return null;
+                  const selected = n.id === selectedPath;
+                  return (
+                    <g key={n.id} tabIndex={n.exists ? 0 : undefined} role={n.exists ? "button" : undefined} aria-label={n.label}
+                      onFocus={() => setHoveredNode(n.id)} onBlur={() => setHoveredNode("")}
+                      onMouseEnter={() => setHoveredNode(n.id)} onMouseLeave={() => setHoveredNode("")}
+                      onClick={() => n.exists && openFile(n.id)}
+                      onKeyDown={(e) => { if (n.exists && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openFile(n.id); } }}
+                      className={n.exists ? "cursor-pointer" : ""}>
+                      <title>{n.label}</title>
+                      <circle cx={pt.x} cy={pt.y} r={selected ? 9 : Math.min(8, 4.5 + n.degree)}
+                        fill={GROUP_COLORS[n.group] ?? "var(--j-accent)"} stroke={selected ? "var(--j-text)" : "var(--j-background)"} strokeWidth={selected ? 2 : 1} />
+                    </g>
+                  );
+                })}
+                {!visibleGraph?.nodes.length && <text x="260" y="180" textAnchor="middle" fill="var(--j-muted)" fontSize="16">{ui("No notes in graph")}</text>}
+              </svg>
+              <p className="min-h-8 truncate px-1 pt-2 text-xs text-j-secondary">
+                {visibleGraph?.nodes.find((n) => n.id === (hoveredNode || selectedPath))?.label || ui("Select a node to open its note")}
+              </p>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setEditorMode("preview")}
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition ${
-                    editorMode === "preview"
-                      ? "bg-amber-500/20 text-amber-300 font-medium"
-                      : "text-zinc-400 hover:text-zinc-200"
-                  }`}
-                >
-                  <Eye className="h-3 w-3" />
-                  <span>{ui("Превью")}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditorMode("edit")}
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition ${
-                    editorMode === "edit"
-                      ? "bg-amber-500/20 text-amber-300 font-medium"
-                      : "text-zinc-400 hover:text-zinc-200"
-                  }`}
-                >
-                  <Pencil className="h-3 w-3" />
-                  <span>{ui("Редактор")}</span>
-                </button>
+          )}
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-j-border/45 px-3.5 py-2.5 text-[11px] text-j-muted">
+            <span className="flex items-center gap-1.5"><GitBranch className="h-3 w-3" /> {visibleGraph?.stats.total_edges ?? 0} {ui("links between notes")}</span>
+            {syncStatus && <span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${syncStatus.running ? "bg-j-success" : "bg-j-muted"}`} /> Obsidian</span>}
+          </footer>
+        </aside>
+
+        <section ref={readerRef} aria-label={ui("Document viewer")} className="min-w-0 self-start overflow-hidden rounded-2xl border border-j-border/55 bg-j-surface scroll-mt-4">
+          <div className="space-y-3 border-b border-j-border/45 p-4 sm:p-5">
+            <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-j-muted">
+              <Folder className="h-3.5 w-3.5 shrink-0 text-j-accent" />
+              <span className="truncate" title={selectedPath}>{[activeBrain, ...selectedPath.split("/").slice(0, -1)].join(" / ")}</span>
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className="min-w-0 break-all text-xl font-semibold leading-tight text-j-text">
+                {quickTitle ? ui(quickTitle) : selectedPath.split("/").pop()}
+              </h2>
+              {fileExtension(selectedPath) && <span className="rounded border border-j-border/55 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-j-secondary">{fileExtension(selectedPath)}</span>}
+              {dirty && <span className="text-xs text-j-warning">{ui("Unsaved changes")}</span>}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1">
+                {kind === "text" && ready && (
+                  <div className="flex gap-0.5 rounded-lg border border-j-border/45 bg-j-background p-0.5">
+                    {([["preview", Eye, "Превью"], ["edit", Pencil, "Редактор"]] as const).map(([mode, Icon, label]) => (
+                      <button type="button" key={mode} onClick={() => setEditorMode(mode)} aria-pressed={editorMode === mode}
+                        className={`inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs ${editorMode === mode ? "bg-j-brand/12 font-semibold text-j-accent" : "text-j-secondary hover:text-j-text"}`}>
+                        <Icon className="h-3.5 w-3.5" />{ui(label)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {selectedPath === "memory/CHARACTER.md" && ready && (
+                  <label className="sr-only" htmlFor="brain-template">{ui("Templates:")}</label>
+                )}
+                {selectedPath === "memory/CHARACTER.md" && ready && (
+                  <select id="brain-template" defaultValue="" disabled={saving}
+                    onChange={(e) => { const value = e.currentTarget.value; e.currentTarget.value = ""; if (value) void handleApplyTemplate(value); }}
+                    className={`${FIELD} max-w-40 text-xs`}>
+                    <option value="" disabled>{ui("Templates:")}</option>
+                    {TEMPLATES.map(([value, label]) => <option key={value} value={value}>{ui(label)}</option>)}
+                  </select>
+                )}
               </div>
-              {onDiscussInChat && (
-                <button
-                  type="button"
-                  onClick={() => onDiscussInChat(selectedPath, editorContent)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 transition"
-                  title={ui("Обсудить этот документ с Jarvis в чате")}
-                >
-                  <MessageSquare className="h-3.5 w-3.5" />
-                  <span>{ui("В чат")}</span>
-                </button>
+              {fileBrain === activeBrain && !fileError && (
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  {kind === "text" && ready && onDiscussInChat && (
+                    <button type="button" onClick={() => onDiscussInChat(selectedPath, editorContent)} className={BUTTON}>
+                      <MessageSquare className="h-3.5 w-3.5 text-j-secondary" /> {ui("В чат")}
+                    </button>
+                  )}
+                  <a href={api.getBrainRawUrl(selectedPath, true, activeBrain)} download={selectedPath.split("/").pop()} className={BUTTON}>
+                    <Download className="h-3.5 w-3.5 text-j-secondary" /> {ui("Скачать")}
+                  </a>
+                  {kind === "text" && ready && (editorMode === "edit" || dirty) && (
+                    <button type="button" onClick={() => void handleSaveFile()} disabled={!dirty || saving}
+                      className={`${BUTTON} border-transparent bg-j-brand! text-j-on-brand`}>
+                      <Save className="h-3.5 w-3.5" />{ui(saving ? "Saving…" : savedNotice ? "Saved" : "Save")}
+                    </button>
+                  )}
+                </div>
               )}
-              <a
-                href={api.getBrainRawUrl(selectedPath, true)}
-                download={selectedPath.split("/").pop() || "file.md"}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-700 hover:text-white transition"
-                title={ui("Скачать этот файл из облака VPS на компьютер")}
-              >
-                <Download className="h-3.5 w-3.5 text-sky-400" />
-                <span>{ui("Скачать")}</span>
-              </a>
-              <button
-                onClick={() => void handleSaveFile()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1 text-xs font-medium text-zinc-950 hover:bg-amber-400"
-              >
-                <Save className="h-3.5 w-3.5" />
-                <span>{savedNotice ? ui("Saved") : ui("Save")}</span>
-              </button>
             </div>
           </div>
 
-          {selectedPath === "memory/CHARACTER.md" && (
-            <div className="mb-2.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-zinc-800/80 bg-zinc-950/80 p-2 text-xs">
-              <span className="text-zinc-400 font-medium mr-1">{ui("Templates:")}</span>
-              <button
-                type="button"
-                onClick={() => void handleApplyTemplate("default")}
-                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300 hover:border-amber-400 transition"
-              >
-                🧠 Default
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleApplyTemplate("architect")}
-                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300 hover:border-amber-400 transition"
-              >
-                🛡️ Architect
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleApplyTemplate("researcher")}
-                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300 hover:border-amber-400 transition"
-              >
-                🔬 Researcher
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleApplyTemplate("writer")}
-                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300 hover:border-amber-400 transition"
-              >
-                ✍️ Writer
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleApplyTemplate("executive")}
-                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300 hover:border-amber-400 transition"
-              >
-                ⚡ Executive
-              </button>
+          {reading || fileBrain !== activeBrain ? (
+            <p role="status" className="px-5 py-12 text-center text-sm text-j-muted">{ui("Opening file…")}</p>
+          ) : fileError ? (
+            <div className="p-6 text-center text-sm text-j-muted">
+              <p>{ui("Unable to open file")}</p>
+              <button type="button" onClick={() => void readFile(selectedPath, activeBrain)} className={`${BUTTON} mt-3`}>{ui("Retry")}</button>
             </div>
-          )}
-          {editorMode === "preview" ? (
-            <div className="h-80 w-full flex-1 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-950 p-4">
-              <MarkdownText content={editorContent || "_Пустой файл_"} />
+          ) : kind === "image" ? (
+            <div className="flex min-h-56 justify-center bg-j-card p-4">
+              <img src={api.getBrainRawUrl(selectedPath, false, activeBrain)} alt={selectedPath.split("/").pop()}
+                className="max-h-[65vh] max-w-full self-center rounded-lg object-contain" />
             </div>
+          ) : kind !== "text" ? (
+            <div className="flex min-h-56 flex-col items-center justify-center gap-3 bg-j-card px-4 py-8 text-center">
+              <Paperclip className="h-6 w-6 text-j-accent" />
+              <p className="text-sm text-j-muted">{ui(kind === "pdf" ? "Open the PDF in a separate tab or download it." : "Download this attachment to view it.")}</p>
+              {kind === "pdf" && (
+                <a href={api.getBrainRawUrl(selectedPath, false, activeBrain)} target="_blank" rel="noopener noreferrer" className={BUTTON}><Eye className="h-3.5 w-3.5" /> {ui("Open PDF")}</a>
+              )}
+            </div>
+          ) : editorMode === "edit" ? (
+            <textarea aria-label={ui("Редактор")} value={editorContent} onChange={(e) => setEditorContent(e.target.value)}
+              className="block min-h-[25rem] w-full resize-y bg-j-card px-4 py-5 font-mono text-sm leading-6 text-j-text outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-j-focus sm:px-7" />
           ) : (
-            <textarea
-              value={editorContent}
-              onChange={(e) => setEditorContent(e.target.value)}
-              className="h-80 w-full flex-1 resize-none rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-200 outline-none focus:border-amber-500"
-            />
+            <article className="min-h-[25rem] bg-j-card px-4 py-6 sm:px-7 lg:px-9">
+              <div className="mx-auto min-w-0 max-w-[70ch]">
+                {editorContent.trim() ? (
+                  ["md", "markdown"].includes(fileExtension(selectedPath)) ? <MarkdownText content={editorContent} document />
+                    : <pre className="max-h-[65vh] overflow-auto whitespace-pre-wrap break-words font-mono text-sm leading-6 text-j-text">{editorContent}</pre>
+                ) : <p className="text-sm text-j-muted">{ui("Empty file")}</p>}
+              </div>
+            </article>
           )}
         </section>
       </div>
 
       {showRemoteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          onKeyDown={(e) => { if (e.key === "Escape") setShowRemoteModal(false); }}>
+          <div role="dialog" aria-modal="true" aria-label={ui("Git synchronization")} className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-j-border bg-j-card p-4 shadow-2xl sm:p-6">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
                 <Cloud className="h-5 w-5 text-sky-400" />
                 <h3 className="font-semibold text-zinc-100">{ui("Second Brain Cloud Git Sync")}</h3>
               </div>
               <button
-                onClick={() => setShowRemoteModal(false)}
+                onClick={() => setShowRemoteModal(false)} aria-label={ui("Close")}
                 className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
               >
                 <X className="h-4 w-4" />
@@ -743,10 +661,12 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                 <div className="flex gap-2">
                   <input
                     type="text"
+                    autoFocus
+                    aria-label={ui("Remote Git Origin URL (GitHub / GitLab)")}
                     value={remoteUrlInput}
                     onChange={(e) => setRemoteUrlInput(e.target.value)}
                     placeholder="git@github.com:username/notes.git"
-                    className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 outline-none focus:border-sky-500"
+                    className="min-w-0 flex-1 rounded-lg border border-j-border bg-j-background px-3 py-1.5 text-xs text-j-text outline-none focus:border-j-focus"
                   />
                   <button
                     onClick={() => void handleSaveRemoteUrl()}
@@ -769,13 +689,13 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                   <div className="flex justify-between">
                     <span>{ui("Status:")}</span>
                     <span className={gitRemote.clean ? "text-emerald-400" : "text-amber-400"}>
-                      {gitRemote.clean ? "Working tree clean" : "Uncommitted local notes"}
+                      {ui(gitRemote.clean ? "Working tree clean" : "Uncommitted local notes")}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span>{ui("Sync State:")}</span>
                     <span className="text-zinc-300 font-mono">
-                      {ui("Ahead:")} {gitRemote.ahead} | Behind: {gitRemote.behind}
+                      {ui("Ahead:")} {gitRemote.ahead} | {ui("Behind:")} {gitRemote.behind}
                     </span>
                   </div>
                 </div>
@@ -808,7 +728,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                   onClick={() => void handleGitSync("all")}
                   className="w-full rounded-lg bg-sky-500 py-2 text-xs font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-40"
                 >
-                  {isGitSyncing ? "Syncing..." : "Full Sync (Pull + Push)"}
+                  {ui(isGitSyncing ? "Syncing…" : "Full Sync (Pull + Push)")}
                 </button>
               </div>
             </div>

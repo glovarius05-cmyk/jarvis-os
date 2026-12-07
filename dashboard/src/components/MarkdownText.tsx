@@ -122,11 +122,11 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   );
 }
 
-export function MarkdownText({ content }: { content: string }) {
+export function MarkdownText({ content, document = false }: { content: string; document?: boolean }) {
   const segments = content.split(/(```[\s\S]*?```)/g);
 
   return (
-    <div className="space-y-2 text-sm leading-relaxed text-zinc-200">
+    <div className={document ? "space-y-4 break-words text-[15px] leading-7 text-j-text" : "space-y-2 text-sm leading-relaxed text-zinc-200"}>
       {segments.map((seg, i) => {
         if (seg.startsWith("```") && seg.endsWith("```")) {
           const inner = seg.slice(3, -3);
@@ -136,21 +136,24 @@ export function MarkdownText({ content }: { content: string }) {
           return <CodeBlock key={i} lang={lang} code={code} />;
         }
 
-        const lines = seg.split("\n");
+        const lines = (document ? seg.replace(/<!--[^]*?(?:-->|$)/g, "") : seg).split("\n");
         return (
           <div key={i} className="space-y-1.5">
             {lines.map((line, j) => {
               if (!line.trim()) return <div key={j} className="h-1" />;
+              if (document && line.startsWith("# ")) {
+                return <h2 key={j} className="mb-4 mt-2 text-2xl font-semibold leading-tight tracking-tight text-j-text sm:text-3xl">{renderInline(line.slice(2))}</h2>;
+              }
               if (line.startsWith("### ")) {
                 return (
-                  <h4 key={j} className="pt-1 text-sm font-semibold text-zinc-50">
+                  <h4 key={j} className={document ? "pt-3 text-base font-semibold text-j-text" : "pt-1 text-sm font-semibold text-zinc-50"}>
                     {renderInline(line.slice(4))}
                   </h4>
                 );
               }
               if (line.startsWith("## ")) {
                 return (
-                  <h3 key={j} className="pt-1 text-base font-semibold text-zinc-50">
+                  <h3 key={j} className={document ? "pt-4 text-xl font-semibold text-j-text" : "pt-1 text-base font-semibold text-zinc-50"}>
                     {renderInline(line.slice(3))}
                   </h3>
                 );
