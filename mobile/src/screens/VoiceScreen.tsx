@@ -31,6 +31,7 @@ import appConfig from "../../app.json";
 import { PhoneActionSheet } from "../components/PhoneActionSheet";
 import type { AppLanguage } from "../utils/appLanguage";
 import { COLORS } from "../constants/theme";
+import { ReplyText } from "../components/ReplyText";
 import { VOICE_CATALOG } from "../constants/voices";
 import { useVoicePlayer } from "../hooks/useVoicePlayer";
 import type { VoiceLiveWsEvent } from "../types/api";
@@ -39,7 +40,8 @@ import type { PhoneCommandResult } from "../utils/androidPhoneCommand";
 import { pushLiveTranscript, type TranscriptLine } from "../utils/liveTranscriptRows";
 import { createLiveUserTurn } from "../utils/liveUserTurn";
 import { classifyLocalVoiceCommand, MEDIA_HOME, type LocalVoiceCommand, type MediaService } from "../utils/localVoiceCommand";
-import { searchSpotify, spotifySearchUrl, spotifyTrackUrl } from "../utils/spotifySearch";
+import { musicProviderSearchUrl, type MusicProvider } from "../utils/musicProviders";
+import { searchSpotify, spotifyTrackUrl } from "../utils/spotifySearch";
 import { searchYoutube, youtubeSearchUrl, youtubeWatchUrl } from "../utils/youtubeSearch";
 import { base64ToBytes, bytesToBase64, pcm16ChunksToWavBase64, resampleInt16To16k } from "../utils/pcmWav";
 
@@ -60,10 +62,11 @@ interface Props {
   sessionId: string;
   selectedVoice: string;
   dictationLanguage: AppLanguage;
+  musicProvider: MusicProvider;
   onSelectVoice: (voiceId: string) => void;
 }
 
-export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onSelectVoice, dictationLanguage }: Props) {
+export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onSelectVoice, dictationLanguage, musicProvider }: Props) {
   const t = (label: string) => translate(dictationLanguage, label);
   const [mode, setMode] = useState<"live" | "turn">("live");
   const [liveConfigured, setLiveConfigured] = useState<boolean | null>(null);
@@ -76,10 +79,13 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
   const [phoneDraft, setPhoneDraft] = useState<PhoneCommandResult>(null);
   const [mediaSheet, setMediaSheet] = useState<
     { state: "open"; query: ""; service: MediaService } |
+    { state: "external"; query: string; service: MediaService } |
     { state: "loading"; query: string; service: MediaService } |
     { state: "ready"; query: string; service: MediaService; items: MediaCard[] } |
     { state: "error"; query: string; service: MediaService; message: string } | null
   >(null);
+  const musicProviderRef = useRef(musicProvider);
+  useEffect(() => { musicProviderRef.current = musicProvider; }, [musicProvider]);
   const mediaGeneration = useRef(0);
   const activeMediaQuery = useRef<string | null>(null);
   const [lines, setLines] = useState<TranscriptLine[]>([]);
@@ -90,6 +96,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
   const wsRef = useRef<WebSocket | null>(null);
   const userTurn = useRef(createLiveUserTurn());
   const transcriptTurn = useRef(0);
+  const [activeTranscriptTurn, setActiveTranscriptTurn] = useState(0);
   const localActionOpen = useRef(false);
 
   useEffect(() => {
@@ -204,6 +211,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
     wsRef.current = null;
     userTurn.current.reset();
     transcriptTurn.current += 1;
+    setActiveTranscriptTurn(transcriptTurn.current);
     try { micStream.stop(); } catch {}
     try {
       if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "stop" }));
@@ -343,10 +351,11 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
           }
         } else if (msg.type === "turn_complete") {
           transcriptTurn.current += 1;
+          setActiveTranscriptTurn(transcriptTurn.current);
           lastTurnComplete.current = true;
           skipCurrentReply.current = false;
           const local = !localActionOpen.current && Platform.OS === "android" && finalUserInput &&
-            classifyLocalVoiceCommand(finalUserInput, true, dictationLanguage);
+            classifyLocalVoiceCommand(finalUserInput, true, dictationLanguage, musicProviderRef.current);
           if (local && finalUserInput) {
             localActionOpen.current = true;
             cancelLiveAudio();
@@ -360,6 +369,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
           }
         } else if (msg.type === "interrupted") {
           transcriptTurn.current += 1;
+          setActiveTranscriptTurn(transcriptTurn.current);
           skipCurrentReply.current = false;
           cancelLiveAudio();
         } else if (msg.type === "end_conversation") {
@@ -409,6 +419,13 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
   const runMediaSearch = async (service: MediaService, query: string, userText?: string) => {
     const requestKey = service + ":" + query;
     if (activeMediaQuery.current === requestKey) return;
+    if (service !== "Spotify" && service !== "YouTube") {
+      mediaGeneration.current += 1;
+      activeMediaQuery.current = null;
+      if (userText) appendLine("user", userText);
+      setMediaSheet({ state: "external", service, query });
+      return;
+    }
     const generation = ++mediaGeneration.current;
     activeMediaQuery.current = requestKey;
     if (userText) appendLine("user", userText);
@@ -430,8 +447,8 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
     }
   };
 
-  const mediaSearchLink = mediaSheet ? (mediaSheet.service === "Spotify"
-    ? spotifySearchUrl(mediaSheet.query) : youtubeSearchUrl(mediaSheet.query)) : null;
+  const mediaSearchLink = mediaSheet && mediaSheet.state !== "open" ? (mediaSheet.service === "YouTube"
+    ? youtubeSearchUrl(mediaSheet.query) : musicProviderSearchUrl(mediaSheet.service, mediaSheet.query)) : null;
 
   const openMediaUrl = async (url: string | null, service: MediaService) => {
     if (!url) return;
@@ -461,7 +478,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
   };
 
   const dispatchLocalVoiceInput = async (text: string, language = dictationLanguage): Promise<boolean> => {
-    const command = classifyLocalVoiceCommand(text, Platform.OS === "android", language);
+    const command = classifyLocalVoiceCommand(text, Platform.OS === "android", language, musicProviderRef.current);
     if (!command) return false;
     await applyLocalVoiceCommand(command, text, "local");
     return true;
@@ -715,9 +732,17 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
                 ? "MCP"
                 : t("Система")}
             </Text>
-            <Text selectable style={styles.lineText}>
-              {item.text.trim()}
-            </Text>
+            {item.role === "assistant" ? (
+              <ReplyText
+                content={item.text.trim()}
+                baseUrl={client.getBaseUrl()}
+                language={dictationLanguage}
+                style={styles.lineText}
+                complete={liveStatus === "idle" || item.id !== `live:${activeTranscriptTurn}:assistant`}
+              />
+            ) : (
+              <Text selectable style={styles.lineText}>{item.text.trim()}</Text>
+            )}
           </View>
         )}
       />
@@ -756,7 +781,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
               {mediaSheet?.service === "Spotify"
                 ? <Image source={require("../../assets/spotify-wordmark.png")} style={{ width: 104, height: 38, marginVertical: 5 }}
                     resizeMode="contain" accessibilityLabel="Spotify" />
-                : <Text accessibilityRole="header" style={styles.modalTitle}>YouTube</Text>}
+                : <Text accessibilityRole="header" style={styles.modalTitle}>{mediaSheet?.service}</Text>}
               <Pressable accessibilityRole="button" accessibilityLabel={t("Закрыть результаты")} onPress={closeMediaSearch}>
                 <Ionicons name="close" size={22} color={COLORS.text} />
               </Pressable>
@@ -768,6 +793,12 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
                   style={styles.voiceRow}>
                   <Text style={styles.voiceName}>{t("Открыть")} {mediaSheet.service}</Text>
                 </Pressable>
+              )}
+              {mediaSheet?.state === "external" && (
+                <>
+                  <Text style={styles.voiceHint}>{t("Запрос:")} {mediaSheet.query}</Text>
+                  <Text style={styles.voiceHint}>{t("Результаты откроются в выбранном сервисе. Воспроизведение не запускается автоматически.")}</Text>
+                </>
               )}
               {mediaSheet?.state === "loading" && <Text style={styles.voiceHint}>{t("Ищу…")}</Text>}
               {mediaSheet?.state === "error" && <Text style={styles.voiceHint}>{mediaSheet.message}</Text>}
