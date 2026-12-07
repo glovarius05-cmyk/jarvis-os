@@ -124,7 +124,7 @@ class OpenAICompatEngine:
                 if self._provider_id == "local-llama":
                     payload["options"] = {"num_ctx": self._num_ctx}
 
-                effective_tools = [] if force_no_tools else request.tools
+                effective_tools = [] if force_no_tools or self._provider_id == "ollama-mac" else request.tools
                 if self._provider_id == "local-llama" and effective_tools:
                     # Filter out heavy external remote MCP schemas for local models to keep latency fast
                     # and prevent prompt context overflow.

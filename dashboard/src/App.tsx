@@ -38,9 +38,12 @@ import { TerminalView } from "./components/TerminalView";
 import { useChatSocket } from "./hooks/useChatSocket";
 import { isUiLang, translate, UI_LANG_STORAGE_KEY, UI_LANGUAGES, type UiLang } from "./i18n";
 
+import { isMusicProvider, MEDIA_PROVIDER_NAMES, MUSIC_PROVIDERS, readMusicProvider, saveMusicProvider } from "./mediaSearch";
+
 type PageId = "chat" | "brains" | "studio" | "models" | "connections" | "tasks" | "learn" | "channels" | "terminal" | "settings";
 
 export function App() {
+  const [musicProvider, setMusicProvider] = useState(readMusicProvider);
   const [lang, setLang] = useState<UiLang>(() => {
     try {
       const saved = localStorage.getItem(UI_LANG_STORAGE_KEY);
@@ -316,6 +319,7 @@ export function App() {
         {page === "chat" && (
           <ChatView
             lang={lang}
+            musicProvider={musicProvider}
             activeBrain={activeBrain}
             providers={providersData?.providers ?? []}
             defaultProvider={status?.model.main_provider ?? "openrouter"}
@@ -392,6 +396,24 @@ export function App() {
                 className="min-w-44 rounded-lg border border-j-border bg-j-background px-3 py-2 text-sm text-j-text"
               >
                 {UI_LANGUAGES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            </div>
+            <div className="space-y-3 rounded-xl border border-j-border bg-j-surface p-4">
+              <label className="block font-medium" htmlFor="jarvis-music-provider">{t("media.preference")}</label>
+              <p id="jarvis-music-help" className="text-sm text-j-secondary">{t("media.preferenceHelp")}</p>
+              <select
+                id="jarvis-music-provider"
+                aria-describedby="jarvis-music-help"
+                value={musicProvider}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if (!isMusicProvider(next)) return;
+                  setMusicProvider(next);
+                  saveMusicProvider(next);
+                }}
+                className="min-w-44 rounded-lg border border-j-border bg-j-background px-3 py-2 text-sm text-j-text"
+              >
+                {MUSIC_PROVIDERS.map((id) => <option key={id} value={id}>{MEDIA_PROVIDER_NAMES[id]}</option>)}
               </select>
             </div>
           </section>

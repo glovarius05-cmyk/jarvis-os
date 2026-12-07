@@ -55,6 +55,7 @@ export interface AttachedFileItem {
   isText: boolean;
   previewUrl?: string;
   textContent?: string;
+  officeWarning?: string;
   uploadedPath?: string;
   uploading?: boolean;
   error?: string;
@@ -124,7 +125,11 @@ const QUICK_START_PROMPTS = [
   },
 ];
 
+import { parseMediaSearch, type MediaSearch, type MusicProvider } from "../mediaSearch";
+import { MediaSearchCard } from "./MediaSearchCard";
+
 interface ChatViewProps {
+  musicProvider: MusicProvider;
   lang: UiLang;
   activeBrain: string;
   providers: ProviderStatus[];
@@ -143,6 +148,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({
+  musicProvider,
   lang,
   activeBrain,
   providers,
@@ -165,6 +171,13 @@ export function ChatView({
   const [mobileSessionsOpen, setMobileSessionsOpen] = useState(false);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [draft, setDraft] = useState("");
+  const [mediaSearch, setMediaSearch] = useState<MediaSearch | null>(null);
+  const showMediaSearch = (text: string) => {
+    const result = parseMediaSearch(text, musicProvider);
+    if (!result) return false;
+    setMediaSearch(result);
+    return true;
+  };
   const [provider, setProvider] = useState(defaultProvider);
   const [model, setModel] = useState(defaultModel);
   const [runMode, setRunMode] = useState<"suggest" | "auto" | "full" | "consensus" | "debate">("full");
@@ -205,6 +218,7 @@ export function ChatView({
   selectedIdRef.current = selectedId;
 
   const geminiLive = useGeminiLive({
+    onUserTurn: showMediaSearch,
     onTranscript: () => {
       const sid = selectedIdRef.current;
       if (sid) {
@@ -1223,15 +1237,6 @@ export function ChatView({
             );
           };
           reader.readAsDataURL(file);
-        } else if (isText && file.size < 2 * 1024 * 1024) {
-          const reader = new FileReader();
-          reader.onload = (e) => {
-            const text = e.target?.result as string;
-            setAttachedFiles((prev) =>
-              prev.map((f) => (f.id === id ? { ...f, textContent: text } : f))
-            );
-          };
-          reader.readAsText(file);
         }
 
         newItems.push(item);
@@ -1252,7 +1257,9 @@ export function ChatView({
                     ...f,
                     uploadedPath: res.path,
                     uploading: false,
-                    textContent: f.textContent || res.text_content || undefined,
+                    isText: res.is_text,
+                    textContent: res.text_content || undefined,
+                    officeWarning: res.processing_error || undefined,
                   }
                 : f
             )
@@ -1313,6 +1320,11 @@ export function ChatView({
   };
 
   submitVoiceRef.current = async (transcript, language) => {
+    if (showMediaSearch(transcript)) {
+      setDraft("");
+      // A link is shown instead of starting a chat turn; stop the listening loop.
+      return false;
+    }
     let sid = selectedIdRef.current;
     if (!sid) {
       const created = await api.createSession({ brain: activeBrain, title: t("chat.new") });
@@ -1329,7 +1341,12 @@ export function ChatView({
 
   const handleSubmit = async (overrideText?: string) => {
     const text = (overrideText !== undefined ? overrideText : draft).trim();
+    if (attachedFiles.some((f) => f.uploading)) return;
     if (!text && attachedFiles.length === 0) return;
+    if (attachedFiles.length === 0 && showMediaSearch(text)) {
+      setDraft("");
+      return;
+    }
     let sid = selectedId;
     if (!sid) {
       const created = await api.createSession({ brain: activeBrain, title: t("chat.new") });
@@ -1385,12 +1402,13 @@ export function ChatView({
   };
 
   const activeProviderSpec = providers.find((p) => p.id === provider);
-  const selectableProviders = providers.filter(
-    (p) => p.id !== "local-llama" && p.id !== "perplexity"
-  );
-  const allKnownPairs = selectableProviders.flatMap((p) => p.models.map((m) => `${p.id}::${m}`));
-  const isKnown = allKnownPairs.includes(`${provider}::${model}`);
-  const isCustomModel = !isKnown && model !== "";
+  const selectableProviders = providers
+    .filter((p) => p.ready)
+    .map((p) => ({ ...p, models: p.id === "openrouter" ? p.models.filter((m) => m.endsWith(":free")) : p.models }))
+    .filter((p) => p.models.length > 0);
+  const selectedModelKey = provider === "codex-cli" && model === "gpt-6-luna-extrahigh"
+    ? "codex-cli::gpt-6-luna" : provider + "::" + model;
+  const modelIsSelectable = selectableProviders.some((p) => p.models.some((m) => p.id + "::" + m === selectedModelKey));
 
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
@@ -1525,24 +1543,22 @@ export function ChatView({
 
               {/* Unified Model Selector */}
               <select
-                value={isCustomModel || model === "" ? `__custom__::${provider}` : `${provider}::${model}`}
+                value={modelIsSelectable ? selectedModelKey : ""}
+                disabled={selectableProviders.length === 0}
                 onChange={(e) => {
                   const val = e.target.value;
-                  if (val.startsWith("__custom__")) {
-                    const p = val.split("::")[1] || provider;
-                    setProvider(p);
-                    setModel("");
-                  } else {
-                    const idx = val.indexOf("::");
-                    if (idx !== -1) {
-                      setProvider(val.slice(0, idx));
-                      setModel(val.slice(idx + 2));
-                    }
+                  const idx = val.indexOf("::");
+                  if (idx !== -1) {
+                    setProvider(val.slice(0, idx));
+                    setModel(val.slice(idx + 2));
                   }
                 }}
                 title={activeProviderSpec?.detail || "Выберите модель ИИ"}
                 className="h-9 min-w-0 flex-1 md:w-full truncate rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-xs font-medium text-zinc-100 outline-none transition hover:border-zinc-700 focus:border-amber-500"
               >
+                {!modelIsSelectable && (
+                  <option value="" disabled>{selectableProviders.length ? ui("Выберите подключённую модель") : ui("Нет подключённых моделей")}</option>
+                )}
                 {selectableProviders.map((p) => {
                   const icon =
                     p.id === "local-llama" ? "🖥️" :
@@ -1554,22 +1570,20 @@ export function ChatView({
                     p.id === "deepseek" ? "🐋" :
                     p.id === "moonshot" ? "🌙" :
                     p.id === "dashscope" ? "👑" : "🤖";
-                  const status = p.ready ? "● Готов" : "○ Setup needed";
                   const shortProvider =
                     p.id === "antigravity-cli" ? "Gemini (Antigravity)" :
                     p.id === "codex-cli" ? "ChatGPT (Codex)" :
                     p.id === "gemini-api" ? "Google Gemini" :
-                    p.id === "local-llama" ? "Local Llama" :
+                    p.id === "local-llama" ? "Ollama VPS" :
+                    p.id === "ollama-mac" ? "DeepSeek Mac" :
                     p.id === "perplexity" ? "Perplexity" :
                     p.id === "deepseek" ? "DeepSeek" :
                     p.id === "moonshot" ? "Kimi" :
                     p.id === "dashscope" ? "Qwen" :
                     "OpenRouter";
-                  const visibleModels =
-                    p.id === "openrouter" ? p.models.filter((m) => m.endsWith(":free")) : p.models;
                   return (
-                    <optgroup key={p.id} label={`${icon} ${p.label} [${status}]`}>
-                      {visibleModels.map((m) => (
+                    <optgroup key={p.id} label={`${icon} ${p.label}`}>
+                      {p.models.map((m) => (
                         <option key={`${p.id}::${m}`} value={`${p.id}::${m}`}>
                           {icon} {shortProvider}: {m}
                         </option>
@@ -1577,9 +1591,6 @@ export function ChatView({
                     </optgroup>
                   );
                 })}
-                <optgroup label="✎ Другое">
-                  <option value={`__custom__::${provider}`}>{ui("✎ Custom model / Ввести вручную...")}</option>
-                </optgroup>
               </select>
 
               {/* Mobile compact Auto-Speak + WS status indicator */}
@@ -1685,28 +1696,6 @@ export function ChatView({
             </button>
           </div>
 
-          {(isCustomModel || model === "") && (
-            <div className="flex w-full items-center gap-2">
-              <input
-                type="text"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder="vendor/model-name:free"
-                className="h-9 min-w-0 flex-1 rounded-lg border border-amber-500/50 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-100 outline-none focus:border-amber-500"
-              />
-              <select
-                value={provider}
-                onChange={(e) => setProvider(e.target.value)}
-                className="h-9 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 text-xs text-zinc-300 outline-none focus:border-amber-500"
-              >
-                {selectableProviders.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
         </header>
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -1894,6 +1883,10 @@ export function ChatView({
               </div>
             </div>
 
+        {mediaSearch && (
+          <MediaSearchCard media={mediaSearch} t={t} onClose={() => setMediaSearch(null)} />
+        )}
+
         {/* Voice Playback Banner */}
         {playingMessageId && (
           <div className="border-t border-amber-500/30 bg-amber-500/10 px-6 py-2">
@@ -1987,6 +1980,13 @@ export function ChatView({
           onDrop={handleDrop}
         >
           {/* Wake Word Standby Banner */}
+          {geminiLive.officeDownload && (
+            <div className="px-3 py-2 text-sm">
+              <a href={geminiLive.officeDownload} download className="text-blue-400 underline">
+                {lang === "pl" ? "Pobierz dokument" : lang === "en" ? "Download document" : "Скачать документ"}
+              </a>
+            </div>
+          )}
           {(wakeMode || wakeError) && !qaMode && geminiLive.liveState === "off" && (
             <div className="mx-auto mb-2.5 flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-950/25 px-3 py-2 text-xs text-amber-200">
               <div className="flex min-w-0 items-center gap-2">
@@ -2145,6 +2145,7 @@ export function ChatView({
                       {formatBytes(att.size)}
                       {att.uploading && " · Загрузка..."}
                       {att.error && " · Ошибка"}
+                      {att.officeWarning && (lang === "pl" ? " · Brak odczytanego tekstu" : lang === "en" ? " · Text not extracted" : " · Не удалось извлечь текст")}
                     </span>
                   </div>
                   <button

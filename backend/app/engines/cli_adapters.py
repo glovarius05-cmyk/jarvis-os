@@ -500,12 +500,15 @@ class CodexCliEngine(BaseCliEngine):
             "sol": "gpt-6.1-sol",
             "6.1-terra": "gpt-6.1-terra",
             "terra": "gpt-6.1-terra",
+            "gpt-6-luna-extrahigh": "gpt-6-luna",
             "6.1-luna": "gpt-6.1-luna",
             "luna": "gpt-6.1-luna",
         }
         effective_model = aliases.get(model_name.lower(), model_name)
         if effective_model and effective_model != "codex-default":
             cmd += ["-m", effective_model]
+        if model_name.lower() == "gpt-6-luna-extrahigh":
+            cmd += ["-c", 'model_reasoning_effort="xhigh"']
         # Wire Jarvis MCP Hub dynamically via Codex -c override
         cmd += [
             "-c",

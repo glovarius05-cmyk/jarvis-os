@@ -1,4 +1,12 @@
 {
+  "media.preference": "Music service",
+  "media.preferenceHelp": "Used for voice or text music searches that don’t name a service. Links open only when clicked.",
+  "media.search": "Search on {service}",
+  "media.open": "Open {service}",
+  "media.searchHint": "Search link only. Jarvis does not start playback.",
+  "media.homeHint": "Opens the service website without starting playback.",
+  "media.manualSearchHint": "Enter the search on the service’s website.",
+  "media.close": "Dismiss search card",
   "chat.wakeEnable": "Activate on “{phrase}”",
   "chat.wakeDisable": "Stop listening for “{phrase}”",
   "chat.localVoiceMode": "Voice conversation using speech recognition and synthesis (STT + TTS)",

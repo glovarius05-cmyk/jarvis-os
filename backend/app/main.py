@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -37,6 +38,7 @@ from app.api.routes import (
     work,
 )
 from app.container import AppContainer
+from app.integrations.token_monitor import TokenMonitor
 from app.security.middleware import SecurityMiddleware
 from app.security.redaction import redact_text
 
@@ -77,6 +79,11 @@ def create_app(container: AppContainer | None = None, *, enable_scheduler: bool 
         application.state.container = ctr
         sched_task = asyncio.create_task(_scheduler_loop(ctr)) if enable_scheduler else None
         watcher_task = asyncio.create_task(ctr.watcher.start()) if enable_scheduler else None
+        token_task = None
+        if enable_scheduler and os.getenv("JARVIS_TOKEN_MONITOR") == "1":
+            brain = str(ctr.settings.load().get("active_brain") or "Brain Default")
+            monitor = TokenMonitor(ctr.integrations, ctr.inbox, ctr.paths.state_dir / "token-monitor.json", brain)
+            token_task = asyncio.create_task(monitor.run())
         if enable_scheduler and ctr.telegram.is_enabled():
             ctr.telegram.start()
         if enable_scheduler:
@@ -85,6 +92,9 @@ def create_app(container: AppContainer | None = None, *, enable_scheduler: bool 
         try:
             yield
         finally:
+            if token_task is not None:
+                token_task.cancel()
+                await asyncio.gather(token_task, return_exceptions=True)
             if watcher_task is not None:
                 await ctr.watcher.stop()
             if sched_task is not None:

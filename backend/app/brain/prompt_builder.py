@@ -152,7 +152,7 @@ class PromptBuilder:
 
         # 3b. Compact Skill Index (each description <= 150 chars, single-line for local models)
         if self._skills is not None:
-            skill_idx = self._skills.build_prompt_index(brain, compact=(provider == "local-llama"))
+            skill_idx = self._skills.build_prompt_index(brain, compact=(provider in {"local-llama", "ollama-mac"}))
             if skill_idx:
                 sections.append(f"# === AVAILABLE SKILLS ===\n{skill_idx}")
 
@@ -221,6 +221,16 @@ class PromptBuilder:
                         "Security: High-risk operations (sending emails, modifying calendar, posting messages) automatically pass "
                         "through Jarvis risk escalation and Human-in-the-Loop approval when required."
                     )
+                    if any(a.get("provider_id") == "whatsapp" for a in connected_accs):
+                        lines.append(
+                            "WhatsApp: when the user asks to send text to a person by name, "
+                            "call `whatsapp_send_message` with `recipient_name` and `text`, or discover it via "
+                            "the native Integration Engine first. The tool resolves the saved contact; do not claim "
+                            "there is no address book or ask for a number before checking. "
+                            "If the lookup is ambiguous or suggests a correction, ask and wait; do not retry using "
+                            "an inferred recipient. If Meta rejects a send, report that it was not sent and give "
+                            "the tool's reason. Do not switch channels, retry, or send any alternative automatically."
+                        )
                     sections.append("\n".join(lines))
             except Exception:
                 pass

@@ -22,8 +22,10 @@ from app.integrations.models import (
 from app.integrations.oauth import OAuthEngine, OAuthRefreshError
 from app.integrations.policy import IntegrationPolicy
 from app.integrations.providers.base import BaseProvider
+from app.integrations.providers.whatsapp import WhatsAppProvider
 from app.integrations.registry import IntegrationRegistry
 from app.integrations.storage import IntegrationStorage
+from app.integrations.whatsapp_contacts import resolve_recipient
 from app.security.redaction import redact_payload, redact_text
 
 DEFAULT_PROVIDER_TIMEOUT_S = 30.0
@@ -127,6 +129,15 @@ class IntegrationExecutor:
                 duration_ms=(time.perf_counter() - t0) * 1000.0,
             )
 
+        if action_id == "whatsapp_send_message":
+            try:
+                args = resolve_recipient(args, self._storage)
+            except ValueError as exc:
+                return IntegrationExecutionResult(
+                    status="failed", action_id=action_id, provider_id=action.provider_id,
+                    operation_id=op_id, error=str(exc), duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
+
         # 1. Resolve target connected account (require explicit selection on ambiguous critical actions)
         account, acct_err = self._resolve_account_strict(action.provider_id, account_id, effective_risk)
         if account is None:
@@ -172,6 +183,9 @@ class IntegrationExecutor:
             raise RuntimeError(f"Учетные данные для аккаунта {account.account_identifier} не найдены в хранилище.")
 
         credentials = await self._ensure_fresh_token(provider, account, credentials)
+
+        if action_id == "whatsapp_send_message" and isinstance(provider, WhatsAppProvider):
+            args = provider.prepare_text_recipient(args, account, credentials)
 
         # 3. Security Risk & Human Approval Gate
         approved, reason_appr = await self._policy.check_approval(

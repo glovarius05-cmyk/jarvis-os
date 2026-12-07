@@ -318,7 +318,7 @@ class ChatRuntime:
 
             tools = (
                 await self._hub.discover_schemas(brain=brain, run_mode=run_mode)
-                if self._hub is not None
+                if self._hub is not None and provider != "ollama-mac"
                 else []
             )
             if provider == "local-llama" and tools:
@@ -328,7 +328,7 @@ class ChatRuntime:
                 tools = [t for t in tools if not t.get("name", "").startswith("mcp__")]
             tool_executor = (
                 self._hub.make_executor(brain=brain, run_mode=run_mode, session_id=session_id)
-                if self._hub is not None
+                if self._hub is not None and provider != "ollama-mac"
                 else None
             )
 

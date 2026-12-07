@@ -16,11 +16,11 @@ class TestLocalPayload(BaseModel):
 
 
 @router.get("/providers")
-async def list_providers(container: AppContainer = Depends(get_container)) -> dict:
+async def list_providers(catalog: bool = False, container: AppContainer = Depends(get_container)) -> dict:
     providers = await container.engine_router.list_providers_status()
     settings = container.settings.load_public()
     return {
-        "providers": providers,
+        "providers": providers if catalog else [p for p in providers if p["ready"] and p["models"]],
         "model": settings["model"],
         "local_llama": settings["local_llama"],
         "secrets_configured": settings["secrets_configured"],

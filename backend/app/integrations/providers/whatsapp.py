@@ -16,8 +16,40 @@ from app.integrations.models import (
 )
 from app.integrations.oauth import OAuthClientConfig
 from app.integrations.providers.base import BaseProvider
+from app.integrations.whatsapp_contacts import apply_meta_test_recipient_alias
 
-WHATSAPP_API_BASE = "https://graph.facebook.com/v20.0"
+WHATSAPP_API_BASE = "https://graph.facebook.com/v25.0"
+
+
+def _message_error(response: httpx.Response) -> RuntimeError:
+    try:
+        raw = response.json()
+        payload = raw.get("error", {}) if isinstance(raw, dict) else {}
+        payload = payload if isinstance(payload, dict) else {}
+    except ValueError:
+        payload = {}
+    code = payload.get("code")
+    message = str(payload.get("message", "")).casefold()
+    if code == 10 and "paid message account" in message:
+        reason = ("Контакт найден, но Meta запретила отправку: у подключения нет доступа к аккаунту "
+                  "обмена сообщениями этого номера. Проверьте доступ и привязку номера в Meta. "
+                  "Для ручной отправки откройте контакт в адресной книге кнопкой «Открыть WhatsApp».")
+    elif code in (10, 200):
+        reason = "Meta не разрешила этому подключению отправлять сообщения. Проверьте право whatsapp_business_messaging."
+    elif code == 131030:
+        reason = "Получатель не разрешён для тестового номера. Добавьте его в список тестовых получателей Meta."
+    elif code == 131047:
+        reason = "Свободный текст недоступен после 24-часового окна. Нужен входящий ответ или одобренный шаблон."
+    elif code == 131042:
+        reason = "Meta сообщила о проблеме с оплатой аккаунта WhatsApp Business. Проверьте настройки Meta."
+    elif code == 190:
+        reason = "Meta отклонила токен. Проверьте авторизацию подключения WhatsApp."
+    else:
+        reason = "Meta не приняла запрос на отправку."
+    diagnostic = f"Meta WhatsApp HTTP {response.status_code}"
+    if type(code) is int:
+        diagnostic += f", код #{code}"
+    return RuntimeError(f"{diagnostic}. {reason}")
 
 
 class WhatsAppProvider(BaseProvider):
@@ -43,17 +75,19 @@ class WhatsAppProvider(BaseProvider):
                 id="whatsapp_send_message",
                 provider_id="whatsapp",
                 name="Отправить сообщение в WhatsApp",
-                description="Отправить прямое текстовое сообщение клиенту по номеру телефона через WhatsApp Cloud API.",
+                description="Отправить текст с подтверждением. Для запроса по имени передайте имя в recipient_name: искать номер вручную не нужно. Укажите ровно одно: номер (to), точное сохранённое имя (recipient_name) или ID контакта, выбранного пользователем (recipient_contact_id). При нескольких совпадениях спросите пользователя; не угадывайте.",
                 parameters={
                     "type": "object",
                     "properties": {
                         "to": {"type": "string", "description": "Номер телефона получателя в международном формате без плюса (например 79991234567)"},
+                        "recipient_name": {"type": "string", "description": "Имя, как его указал пользователь. Jarvis сам проверит адресную книгу."},
+                        "recipient_contact_id": {"type": "string", "description": "ID контакта, только после выбора пользователем"},
                         "text": {"type": "string", "description": "Текст сообщения для отправки"},
                         "preview_url": {"type": "boolean", "description": "Включить предпросмотр веб-ссылок", "default": False},
                     },
-                    "required": ["to", "text"],
+                    "required": ["text"],
                 },
-                risk_level=RiskLevel.WRITE,
+                risk_level=RiskLevel.SENSITIVE,
                 tags=["whatsapp", "message", "send", "ватсап", "сообщение", "отправить"],
             ),
             ActionDef(
@@ -139,6 +173,15 @@ class WhatsAppProvider(BaseProvider):
 
         return token, phone_id
 
+    def prepare_text_recipient(
+        self, args: dict[str, Any], account: ConnectedAccount, credentials: dict[str, Any],
+    ) -> dict[str, Any]:
+        config = os.getenv("JARVIS_WHATSAPP_META_TEST_RECIPIENT", "")
+        if not config:
+            return args
+        _, phone_id = self._resolve_connection_params(credentials, account=account)
+        return apply_meta_test_recipient_alias(args, account_id=account.id, phone_id=phone_id, config=config)
+
     async def test_connection(
         self,
         account: ConnectedAccount,
@@ -208,7 +251,7 @@ class WhatsAppProvider(BaseProvider):
                         "to": to_num,
                         "status": "отправлено",
                     }
-                raise RuntimeError(f"WhatsApp API Error ({resp.status_code}): {resp.text[:200]}")
+                raise _message_error(resp)
 
             if action_id == "whatsapp_send_template":
                 to_num = str(args["to"]).strip().replace("+", "")
@@ -237,7 +280,7 @@ class WhatsAppProvider(BaseProvider):
                         "to": to_num,
                         "template": template_name,
                     }
-                raise RuntimeError(f"WhatsApp API Error ({resp.status_code}): {resp.text[:200]}")
+                raise _message_error(resp)
 
             if action_id == "whatsapp_send_document":
                 to_num = str(args["to"]).strip().replace("+", "")
@@ -268,7 +311,7 @@ class WhatsAppProvider(BaseProvider):
                         "to": to_num,
                         "filename": filename,
                     }
-                raise RuntimeError(f"WhatsApp API Error ({resp.status_code}): {resp.text[:200]}")
+                raise _message_error(resp)
 
             if action_id == "whatsapp_get_business_profile":
                 resp = await client.get(

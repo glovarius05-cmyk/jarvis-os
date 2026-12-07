@@ -5,15 +5,18 @@ from __future__ import annotations
 import html
 import json
 import os
+from urllib.parse import urlsplit
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_container
 from app.container import AppContainer
 from app.security.redaction import redact_text
+from app.integrations.providers.spotify import SpotifyAPIError, SpotifyProvider
+from app.security.auth import extract_request_session_token
 
 router = APIRouter(prefix="/api/integrations", tags=["integrations"])
 
@@ -49,6 +52,71 @@ class ExecuteToolPayload(BaseModel):
     account_id: str | None = None
     session_id: str = "default"
     brain: str | None = None
+
+
+def _require_whatsapp_contacts_session(request: Request, container: AppContainer = Depends(get_container)) -> None:
+    token = extract_request_session_token(request.headers, request.cookies)
+    if not container.auth.validate_session(token):
+        raise HTTPException(status_code=401, detail="Authentication required for WhatsApp contacts")
+
+
+class WhatsAppContactPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    phone: str = Field(min_length=1, max_length=28)
+
+
+@router.get("/whatsapp/contacts", dependencies=[Depends(_require_whatsapp_contacts_session)])
+def list_whatsapp_contacts(container: AppContainer = Depends(get_container)) -> JSONResponse:
+    return JSONResponse(
+        {"contacts": container.integrations.storage.list_whatsapp_contacts()},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _save_whatsapp_contact(body: WhatsAppContactPayload, container: AppContainer, contact_id: str | None) -> JSONResponse:
+    try:
+        saved = container.integrations.storage.save_whatsapp_contact(body.name, body.phone, contact_id=contact_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Контакт не найден.") from None
+    return JSONResponse(saved, status_code=201 if contact_id is None else 200, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/whatsapp/contacts", status_code=201, dependencies=[Depends(_require_whatsapp_contacts_session)])
+def add_whatsapp_contact(body: WhatsAppContactPayload, container: AppContainer = Depends(get_container)) -> JSONResponse:
+    return _save_whatsapp_contact(body, container, None)
+
+
+@router.put("/whatsapp/contacts/{contact_id}", dependencies=[Depends(_require_whatsapp_contacts_session)])
+def update_whatsapp_contact(
+    contact_id: str, body: WhatsAppContactPayload, container: AppContainer = Depends(get_container),
+) -> JSONResponse:
+    return _save_whatsapp_contact(body, container, contact_id)
+
+
+@router.delete("/whatsapp/contacts/{contact_id}", dependencies=[Depends(_require_whatsapp_contacts_session)])
+def delete_whatsapp_contact(contact_id: str, container: AppContainer = Depends(get_container)) -> dict[str, bool]:
+    if not container.integrations.storage.delete_whatsapp_contact(contact_id):
+        raise HTTPException(status_code=404, detail="Контакт не найден.")
+    return {"ok": True}
+
+
+class SpotifyCatalogPayload(BaseModel):
+    query: str = Field(..., min_length=1, max_length=120)
+
+
+@router.post("/media/spotify/search")
+async def spotify_catalog(payload: SpotifyCatalogPayload, container: AppContainer = Depends(get_container)):
+    """Catalogue for authenticated app UI only; not a model tool."""
+    provider = container.integrations.registry.get_provider("spotify")
+    if not isinstance(provider, SpotifyProvider):
+        raise HTTPException(status_code=503, detail="not_configured")
+    try:
+        tracks = await provider.search_catalog(container.settings.load(), payload.query)
+    except SpotifyAPIError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+    return {"tracks": tracks}
 
 
 @router.get("/catalog")
@@ -103,7 +171,7 @@ def get_provider_config(
         "group": "google" if is_google else provider_id,
         "client_id": oauth_cfg.client_id,
         "config_id": str(oauth_cfg.extra_auth_params.get("config_id") or ""),
-        "has_secret": bool(oauth_cfg.client_secret),
+        "has_secret": provider.catalog_configured(settings) if isinstance(provider, SpotifyProvider) else bool(oauth_cfg.client_secret),
         "has_existing_token": has_existing_token,
         "is_ready": bool(oauth_cfg.client_id) if provider.meta.auth_type.value == "oauth2" else True,
     }
@@ -124,6 +192,14 @@ def save_provider_config(
         m = re.search(r"config_id=([0-9]+)", cfg_id)
         if m:
             cfg_id = m.group(1)
+
+    if provider_id == "spotify":
+        # The old server only encrypts declared top-level secret fields.
+        # Never copy this credential into the generic nested config.
+        update = {k: v for k, v in {"spotify_client_id": cid, "spotify_client_secret": csec}.items() if v}
+        if update:
+            container.settings.update(update)
+        return {"ok": True, "message": "Ключи Spotify сохранены в Jarvis OS."}
 
     is_google = provider_id in ("gmail", "google_calendar", "google_drive", "google_sheets", "youtube")
     updates: dict[str, Any] = {}
@@ -184,6 +260,19 @@ def initiate_connect(
     """Initiate OAuth 2.0 flow, generate PKCE & state tokens, and return authorization URL."""
     # Build default callback redirect URI if not supplied by client
     redirect_uri = payload.redirect_uri.strip()
+    if payload.provider_id == "spotify":
+        suffix = "/api/integrations/oauth/callback/spotify"
+        canonical = os.environ.get("JARVIS_SPOTIFY_REDIRECT_URI", "").strip()
+        parsed = urlsplit(canonical)
+        if not (
+            parsed.hostname and not parsed.username and not parsed.password
+            and not parsed.query and not parsed.fragment and parsed.path == suffix
+            and (parsed.scheme == "https" or (parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1", "localhost"}))
+        ):
+            raise HTTPException(status_code=503, detail="Configure JARVIS_SPOTIFY_REDIRECT_URI before connecting Spotify")
+        if redirect_uri and redirect_uri != canonical:
+            raise HTTPException(status_code=400, detail="Invalid Spotify redirect URI")
+        redirect_uri = canonical
     if not redirect_uri:
         base_url = str(request.base_url).rstrip("/")
         redirect_uri = f"{base_url}/api/integrations/oauth/callback/{payload.provider_id}"

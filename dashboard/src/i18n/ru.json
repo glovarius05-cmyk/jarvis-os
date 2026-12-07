@@ -1,4 +1,12 @@
 {
+  "media.preference": "Сервис музыки",
+  "media.preferenceHelp": "Для голосового или текстового поиска музыки без названия сервиса. Сайт открывается только по нажатию.",
+  "media.search": "Найти в {service}",
+  "media.open": "Открыть {service}",
+  "media.searchHint": "Ссылка на поиск. Jarvis не запускает воспроизведение.",
+  "media.homeHint": "Откроется сайт сервиса. Воспроизведение не запускается.",
+  "media.manualSearchHint": "Поиск нужно ввести на сайте сервиса.",
+  "media.close": "Закрыть карточку поиска",
   "chat.wakeEnable": "Активировать по фразе «{phrase}»",
   "chat.wakeDisable": "Выключить ожидание фразы «{phrase}»",
   "chat.localVoiceMode": "Голосовой разговор через распознавание и озвучку (STT + TTS)",

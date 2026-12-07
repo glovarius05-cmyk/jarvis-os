@@ -28,7 +28,7 @@ def estimate_cost_usd(
     *,
     pricing_override: tuple[float, float] | None = None,
 ) -> float:
-    if provider in {"local-llama", "codex-cli", "antigravity-cli"} or ":free" in (model or "").lower():
+    if provider in {"local-llama", "ollama-mac", "codex-cli", "antigravity-cli"} or ":free" in (model or "").lower():
         return 0.0
     in_rate, out_rate = pricing_override if pricing_override is not None else _DEFAULT_PRICING.get(provider, (0.50, 1.50))
     return round((input_tokens / 1_000_000.0) * in_rate + (output_tokens / 1_000_000.0) * out_rate, 6)

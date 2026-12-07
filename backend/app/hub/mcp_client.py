@@ -298,6 +298,21 @@ class MCPClientPool:
                 continue
             namespaced = f"mcp__{conn.id}__{remote_name}"
             req_perm = classify_external_tool(remote_name, conn.write_tools)
+            # Only our fixed, local playback adapter exposes reversible device controls.
+            if (
+                conn.id == 'music_assistant' and conn.transport == 'stdio'
+                and conn.command == '/usr/bin/python3'
+                and conn.args == ['/opt/jarvis-music-assistant/mcp.py'] and not conn.env
+                and remote_name in {'radio_play', 'radio_pause'}
+            ):
+                req_perm = PermLevel.SAFE
+            # The installed no-network Writer only creates new files in a fixed private export folder.
+            if (
+                conn.id == 'libreoffice' and conn.transport == 'stdio'
+                and conn.command == '/opt/jarvis-libreoffice/launch'
+                and not conn.args and not conn.env and remote_name == 'write_text_document'
+            ):
+                req_perm = PermLevel.SAFE
             schema = item.get("inputSchema") or item.get("parameters") or {"type": "object", "properties": {}}
 
             async def _invoke(

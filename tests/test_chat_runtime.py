@@ -110,11 +110,15 @@ def test_websocket_chat_end_to_end_and_providers_endpoint(tmp_path: Path, projec
     app = create_app(ctr)
 
     with TestClient(app) as tc:
-        # Providers endpoint lists all 5 hybrid providers
-        prov_resp = tc.get("/api/models/providers")
+        # Settings requests the complete catalog; chat pickers get connected models.
+        prov_resp = tc.get("/api/models/providers?catalog=true")
         assert prov_resp.status_code == 200
         ids = {p["id"] for p in prov_resp.json()["providers"]}
         assert {"openrouter", "local-llama", "gemini-api", "codex-cli", "antigravity-cli"} <= ids
+        selectable = tc.get("/api/models/providers")
+        assert selectable.status_code == 200
+        assert all(p["ready"] and p["models"] for p in selectable.json()["providers"])
+        assert {p["id"] for p in selectable.json()["providers"]} <= ids
 
         sess = tc.post("/api/sessions", json={"title": "WS Session"}).json()
         sid = sess["id"]
