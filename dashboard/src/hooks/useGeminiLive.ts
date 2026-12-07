@@ -64,6 +64,7 @@ export function useGeminiLive({ onTranscript, onUserTurn }: UseGeminiLiveOptions
   const [liveError, setLiveError] = useState<string>("");
   const [toolsEnabled, setToolsEnabled] = useState<boolean>(true);
   const [officeDownload, setOfficeDownload] = useState("");
+  const [radioCatalog, setRadioCatalog] = useState<{stations: string[]; total: number} | null>(null);
   const [lastToolAction, setLastToolAction] = useState<string>("");
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -233,6 +234,7 @@ export function useGeminiLive({ onTranscript, onUserTurn }: UseGeminiLiveOptions
               setToolsEnabled(msg.tools_enabled !== false);
               setLastToolAction("");
               setOfficeDownload("");
+              setRadioCatalog(null);
               setLiveState("listening");
               // Start microphone streaming once Gemini setup is complete
               const source = captureCtx.createMediaStreamSource(stream);
@@ -257,6 +259,12 @@ export function useGeminiLive({ onTranscript, onUserTurn }: UseGeminiLiveOptions
               } else if (msg.status === "done") {
                 if (msg.name === "mcp__libreoffice__write_text_document" && typeof msg.download_url === "string" && msg.download_url.startsWith("/api/brain/raw?path=attachments%2Foffice-exports%2F")) {
                   setOfficeDownload(msg.download_url);
+                }
+                if (msg.name === "mcp__music_assistant__radio_list") {
+                  const catalog = msg.radio_catalog;
+                  setRadioCatalog(catalog && Array.isArray(catalog.stations)
+                    ? {stations: catalog.stations.filter((name: unknown): name is string => typeof name === "string"), total: Number(catalog.total) || 0}
+                    : null);
                 }
                 setLastToolAction(`${msg.name}: ${msg.result || "готово"}`);
               }
@@ -306,6 +314,7 @@ export function useGeminiLive({ onTranscript, onUserTurn }: UseGeminiLiveOptions
     toolsEnabled,
     lastToolAction,
     officeDownload,
+    radioCatalog,
     startLive,
     stopLive,
   };

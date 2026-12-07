@@ -4,8 +4,10 @@ from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHand
 from urllib.error import HTTPError, URLError
 
 TOKEN = Path('/etc/jarvis/music-assistant.token')
+CATALOG_LIMIT = 30
 STATION = 'Radio Paradise Main Mix (EU) 320k AAC'
 TOOLS = [
+    ('radio_list', 'List saved radio stations in Music Assistant without playing anything. Use for “Включи радио” / “Play radio” with no station name, or requests to show available radio stations.'),
     ('radio_devices', 'List available Music Assistant devices for radio on Mac and Android.'),
     ('radio_play', 'Play the explicitly requested radio station by name via Music Assistant. Pass the station name and requested device, never substitute either. If ambiguous ask the user to pick a station.'),
     ('radio_pause', 'Pause radio on Mac or Android; without an explicit device, pause only if exactly one connected device is currently playing radio.'),
@@ -94,12 +96,25 @@ def choose_station(candidates):
     return None
 
 
+def library_stations():
+    return station_options(api('music/radios/library_items', limit=500), r'library://radio/[0-9]+')
+
+
+def catalog():
+    names = {}
+    for item in library_stations():
+        label = ' '.join(item['name'].split())[:120]
+        names.setdefault(name_key(label), label)
+    ordered = sorted(names.values(), key=name_key)
+    return {'stations': ordered[:CATALOG_LIMIT], 'total': len(ordered)}
+
+
 def resolve_station(value):
     query = station_name(value)
     key = name_key(query)
     if key in {'paradise', 'radio paradise', 'парадайз', 'парадайс', 'радио парадайз', 'радио парадайс'}:
         query, key = STATION, name_key(STATION)
-    library = station_options(api('music/radios/library_items', limit=500), r'library://radio/[0-9]+')
+    library = library_stations()
     for items in (library, None):
         if items is None:
             result = api('music/search', search_query=query, media_types=['radio'], limit=8)
@@ -124,6 +139,8 @@ def dispatch(tool, args):
     allowed = {'device', 'station'} if tool == 'radio_play' else {'device'} if tool == 'radio_pause' else set()
     if set(args) - allowed or device not in ('mac', 'android', None):
         raise PlaybackError('Недопустимые параметры. Доступные устройства: Mac и Android.')
+    if tool == 'radio_list':
+        return catalog()
     if tool == 'radio_play':
         name = station_name(args.get('station'))
         if not device:
@@ -162,7 +179,7 @@ def rpc(req):
     if method == 'tools/list':
         tools = []
         for name, desc in TOOLS:
-            fields = {} if name == 'radio_devices' else {'device': {'enum': ['mac', 'android'], 'type': 'string'}}
+            fields = {} if name in {'radio_devices', 'radio_list'} else {'device': {'enum': ['mac', 'android'], 'type': 'string'}}
             required = []
             if name == 'radio_play':
                 fields['station'] = {'type': 'string', 'maxLength': 120, 'description': 'Radio station name, not a URL.'}

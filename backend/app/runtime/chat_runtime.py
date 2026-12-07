@@ -25,6 +25,7 @@ from app.runtime.honesty_guard import apply_honesty_guard
 from app.runtime.sessions import SessionStore
 from app.runtime.telemetry import TraceStore
 from app.runtime.usage import UsageStore
+from app.voice.radio_commands import parse_radio_command, run_radio_command
 
 Writer = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -225,6 +226,7 @@ class ChatRuntime:
                     run_mode=normalized_mode,
                     cancel_event=cancel_event,
                     user_message_id=user_msg.id,
+                    user_text=text,
                     language=language,
                 )
             ),
@@ -267,6 +269,7 @@ class ChatRuntime:
         run_mode: str,
         cancel_event: asyncio.Event,
         user_message_id: int,
+        user_text: str = "",
         language: str = "",
     ) -> None:
         trace_handle = (
@@ -295,6 +298,24 @@ class ChatRuntime:
         )
 
         try:
+            radio_command = parse_radio_command(user_text)
+            if radio_command is not None and radio_command[0] == 'list':
+                answer = await run_radio_command(
+                    self._hub, radio_command, brain=brain, session_id=session_id,
+                    run_mode=run_mode, language=language, source="chat",
+                )
+                saved = self._sessions.add_message(
+                    session_id, "assistant", answer, provider=provider, model=model,
+                    meta={"trace_id": trace_handle.trace_id if trace_handle is not None else ""},
+                )
+                if self._telemetry is not None and trace_handle is not None:
+                    self._telemetry.finish_trace(trace_handle, status="ok", meta={"message_id": saved.id})
+                self.publish({
+                    "type": "final", "session_id": session_id, "message_id": saved.id,
+                    "content": answer, "provider": provider, "model": model, "usage": {},
+                    "cancelled": False, "trace_id": trace_handle.trace_id if trace_handle is not None else "",
+                })
+                return
             engine = self._engine_override or self._router.build_engine(
                 provider, brain=brain, run_mode=run_mode, model=model
             )
