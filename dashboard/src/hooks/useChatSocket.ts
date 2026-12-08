@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ConsensusTarget } from "./consensusPair";
 import { api, type ApprovalItem } from "../api/client";
 
 export interface LiveToolEvent {
@@ -182,7 +183,7 @@ export function useChatSocket(handlers: ChatSocketHandlers = {}) {
   }, []);
 
   const sendMessage = useCallback(
-    (sessionId: string, content: string, provider = "", model = "", mode = "full", language?: "ru" | "en" | "pl") => {
+    (sessionId: string, content: string, provider = "", model = "", mode = "full", language?: "ru" | "en" | "pl", consensusPeer?: ConsensusTarget) => {
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         setErrors((prev) => ({ ...prev, [sessionId]: "WebSocket is disconnected" }));
@@ -197,6 +198,7 @@ export function useChatSocket(handlers: ChatSocketHandlers = {}) {
           model,
           mode,
           language,
+          consensus_peer: mode === "consensus" ? consensusPeer : undefined,
         })
       );
       return true;

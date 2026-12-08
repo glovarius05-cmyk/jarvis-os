@@ -58,6 +58,7 @@ class ConsensusEngine:
         router: Any,
         mode: Literal["consensus", "debate"] = "consensus",
         engine_override: EngineProtocol | None = None,
+        explicit_pair: bool = False,
     ) -> None:
         self._primary_provider = primary_provider
         self._primary_model = primary_model
@@ -66,6 +67,7 @@ class ConsensusEngine:
         self._router = router
         self._mode = mode
         self._engine_override = engine_override
+        self._explicit_pair = explicit_pair
 
     async def stream(self, request: EngineRequest) -> AsyncIterator[EngineEvent]:
         mode_label = "Консенсус" if self._mode == "consensus" else "Дебаты"
@@ -96,12 +98,19 @@ class ConsensusEngine:
         total_usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0}
 
         try:
-            engine_1 = self._engine_override or self._router.build_engine(
-                p1, brain=request.brain, run_mode="auto"
-            )
-            engine_2 = self._engine_override or self._router.build_engine(
-                p2, brain=request.brain, run_mode="auto"
-            )
+            def build(provider: str, model: str) -> EngineProtocol:
+                if self._engine_override is not None:
+                    return self._engine_override
+                if self._explicit_pair:
+                    # Never substitute an unselected provider/model via fallback.
+                    return self._router.build_engine(
+                        provider, brain=request.brain, run_mode="suggest",
+                        model=model, allow_fallback=False,
+                    )
+                return self._router.build_engine(provider, brain=request.brain, run_mode="auto")
+
+            engine_1 = build(p1, m1)
+            engine_2 = build(p2, m2)
         except Exception as exc:  # noqa: BLE001
             yield EngineEvent(
                 type="error",
@@ -162,8 +171,8 @@ class ConsensusEngine:
             messages=request.messages,
             provider=p1,
             model=m1,
-            tools=request.tools,
-            tool_executor=request.tool_executor,
+            tools=[] if p1 == "ollama-mac" else request.tools,
+            tool_executor=None if p1 == "ollama-mac" else request.tool_executor,
             cancel_event=request.cancel_event,
         )
         req_2 = EngineRequest(
@@ -173,8 +182,8 @@ class ConsensusEngine:
             messages=request.messages,
             provider=p2,
             model=m2,
-            tools=request.tools,
-            tool_executor=request.tool_executor,
+            tools=[] if p2 == "ollama-mac" else request.tools,
+            tool_executor=None if p2 == "ollama-mac" else request.tool_executor,
             cancel_event=request.cancel_event,
         )
 

@@ -7,6 +7,7 @@ available local Llama models from Ollama / OpenAI-compatible localhost servers.
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -384,6 +385,23 @@ class EngineRouter:
                 return "gemini-api", self._default_model_for("gemini-api", c)
             return "openrouter", self._default_model_for("openrouter", c)
 
+    def validate_consensus_pair(
+        self,
+        primary: tuple[str, str],
+        secondary: tuple[str, str],
+    ) -> None:
+        if primary == secondary:
+            raise ValueError("Choose two different models for Consensus.")
+        cfg = self._settings.load()
+        for provider, model in (primary, secondary):
+            spec = PROVIDER_MAP.get(provider)
+            if not spec or spec.kind == "cli":
+                raise ValueError("Consensus model selection supports API and local models, not CLI agents.")
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/@+\-]{0,199}", model):
+                raise ValueError("Choose valid model names for Consensus.")
+            if spec.kind == "api" and spec.key_field and not cfg.get(spec.key_field):
+                raise ValueError(f"Provider {provider} is not connected.")
+
     def _default_model_for(self, provider: str, cfg: dict[str, Any]) -> str:
         if provider == "local-llama":
             return str((cfg.get("local_llama") or {}).get("model") or "llama3.1:8b")
@@ -434,6 +452,7 @@ class EngineRouter:
         model: str = "",
         allow_fallback: bool = True,
         _wrap_budget: bool = True,
+        consensus_peer: tuple[str, str] | None = None,
     ) -> EngineProtocol:
         if getattr(self, "_engine_override", None) is not None:
             eng = self._engine_override
@@ -446,6 +465,7 @@ class EngineRouter:
             run_mode=run_mode,
             model=model,
             allow_fallback=allow_fallback,
+            consensus_peer=consensus_peer,
         )
         from app.engines.fallback import FallbackEngine
 
@@ -461,10 +481,16 @@ class EngineRouter:
         run_mode: str = "full",
         model: str = "",
         allow_fallback: bool = True,
+        consensus_peer: tuple[str, str] | None = None,
     ) -> EngineProtocol:
         cfg = self._settings.load()
 
-        if provider == "ollama-mac":
+        if consensus_peer is not None:
+            if run_mode != "consensus":
+                raise ValueError("The model pair is only available in Consensus mode.")
+            self.validate_consensus_pair((provider, model), consensus_peer)
+
+        if provider == "ollama-mac" and consensus_peer is None:
             return OpenAICompatEngine(provider_id=provider, base_url=MAC_OLLAMA_BASE_URL,
                                       timeout_seconds=120.0, transport=httpx.AsyncHTTPTransport(trust_env=False))
 
@@ -495,7 +521,7 @@ class EngineRouter:
 
         if run_mode in {"consensus", "debate"}:
             from app.engines.consensus import ConsensusEngine
-            sec_p, sec_m = self.resolve_secondary_target(provider, cfg)
+            sec_p, sec_m = consensus_peer or self.resolve_secondary_target(provider, cfg)
             prim_m = model or self._default_model_for(provider, cfg)
             return ConsensusEngine(
                 primary_provider=provider,
@@ -504,6 +530,7 @@ class EngineRouter:
                 secondary_model=sec_m,
                 router=self,
                 mode=run_mode,
+                explicit_pair=consensus_peer is not None,
             )
 
         if provider == "openrouter":
