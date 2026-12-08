@@ -39,7 +39,10 @@ ALLOWED_TOP_KEYS = {
     "google_client_id",
     "google_client_secret",
     "integrations",
+    "browser",
 }
+
+VALID_BROWSER_ENGINES = {"auto", "playwright", "browser_use", "http"}
 
 
 class SettingsPatch(BaseModel):
@@ -61,4 +64,11 @@ def patch_settings(payload: SettingsPatch, container: AppContainer = Depends(get
             container.vaults.ensure_brain(str(payload.updates["active_brain"]))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if "browser" in payload.updates:
+        b_cfg = payload.updates["browser"]
+        if not isinstance(b_cfg, dict) or str(b_cfg.get("engine") or "auto") not in VALID_BROWSER_ENGINES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"browser.engine must be one of {sorted(VALID_BROWSER_ENGINES)}",
+            )
     return container.settings.update(payload.updates)

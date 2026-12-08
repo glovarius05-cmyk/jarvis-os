@@ -16,6 +16,7 @@ __pycache__/
 dashboard/node_modules/
 mobile/node_modules/
 mobile/.expo/
+vendor/ego-lite/
 *.log
 
 # OS / IDE

@@ -22,5 +22,6 @@ mobile/
 dist-apk/
 tests/
 docs/
+vendor/
 *.log
 .DS_Store

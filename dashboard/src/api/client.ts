@@ -78,11 +78,20 @@ export interface ProviderStatus {
   phase2_cli: boolean;
 }
 
+export type BrowserEngineMode = "auto" | "playwright" | "browser_use" | "http";
+
+export interface BrowserCapabilitiesInfo {
+  engine: BrowserEngineMode;
+  active: string;
+  available: Record<string, boolean>;
+}
+
 export interface ProvidersResponse {
   providers: ProviderStatus[];
   model: SystemStatus["model"];
   local_llama: SystemStatus["local_llama"];
   secrets_configured: Record<string, boolean>;
+  browser?: BrowserCapabilitiesInfo;
 }
 
 export interface FileUploadResult {

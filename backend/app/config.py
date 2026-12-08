@@ -101,6 +101,9 @@ def _default_settings() -> dict[str, Any]:
             "memory_limit": "512m",
             "cpus": "1.0",
         },
+        "browser": {
+            "engine": "auto",
+        },
         "openrouter_api_key": "",
         "gemini_api_key": "",
         "openai_api_key": "",

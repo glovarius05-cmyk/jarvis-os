@@ -1,7 +1,7 @@
 import { useUiLabels } from "../i18n/ui";
 import { useState } from "react";
-import { CheckCircle2, Cpu, KeyRound, RefreshCw, Server, Terminal } from "lucide-react";
-import { api, type ProvidersResponse } from "../api/client";
+import { CheckCircle2, Cpu, Globe, KeyRound, RefreshCw, Server, Terminal } from "lucide-react";
+import { api, type BrowserEngineMode, type ProvidersResponse } from "../api/client";
 
 interface ModelsViewProps {
   data: ProvidersResponse | null;
@@ -29,6 +29,7 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
   const [auxProvider, setAuxProvider] = useState(data?.model.aux_provider ?? "local-llama");
   const [auxModel, setAuxModel] = useState(data?.model.aux_model ?? "llama3.1:8b");
   const [localProbe, setLocalProbe] = useState<string>("");
+  const [browserEngine, setBrowserEngine] = useState<BrowserEngineMode>(data?.browser?.engine ?? "auto");
   const [savedNotice, setSavedNotice] = useState(false);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -44,6 +45,9 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
         base_url: localUrl,
         model: auxProvider === "local-llama" ? auxModel : data?.local_llama.model ?? "llama3.1:8b",
         num_ctx: data?.local_llama.num_ctx ?? 16384,
+      },
+      browser: {
+        engine: browserEngine,
       },
     };
     if (openrouterKey.trim()) updates.openrouter_api_key = openrouterKey.trim();
@@ -388,6 +392,64 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
               </button>
             </div>
             {localProbe && <p className="text-xs text-zinc-400">{localProbe}</p>}
+          </div>
+
+          <div className="space-y-2 border-t border-zinc-800 pt-4">
+            <div className="flex items-center justify-between">
+              <label className="flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                <Globe className="h-3.5 w-3.5 text-amber-400" />
+                {ui("Браузерная автоматизация агента (VPS)")}
+              </label>
+              <span className="text-[11px] font-mono text-zinc-400">
+                active: {data?.browser?.active ?? "auto"}
+              </span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {(
+                [
+                  { id: "auto", label: "Auto", desc: "browser-use → Playwright → HTTP", ready: true },
+                  {
+                    id: "playwright",
+                    label: "Playwright (Chromium)",
+                    desc: "Лёгкий headless Chromium",
+                    ready: Boolean(data?.browser?.available?.playwright),
+                  },
+                  {
+                    id: "browser_use",
+                    label: "Browser-Use Agent",
+                    desc: "Пошаговый AI-браузер",
+                    ready: Boolean(data?.browser?.available?.browser_use),
+                  },
+                  { id: "http", label: "HTTP Reader", desc: "Статический без JS", ready: true },
+                ] as const
+              ).map((opt) => {
+                const selected = browserEngine === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setBrowserEngine(opt.id)}
+                    className={`flex flex-col items-start rounded-lg border px-3 py-2 text-left transition cursor-pointer ${
+                      selected
+                        ? "border-amber-500 bg-amber-500/15 text-zinc-100"
+                        : "border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="text-xs font-semibold">{opt.label}</span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-mono ${
+                          opt.ready ? "bg-emerald-500/15 text-emerald-400" : "bg-zinc-800 text-zinc-400"
+                        }`}
+                      >
+                        {opt.ready ? "OK" : "N/A"}
+                      </span>
+                    </div>
+                    <span className="mt-1 text-[11px] text-zinc-400">{opt.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 

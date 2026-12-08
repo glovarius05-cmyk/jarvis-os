@@ -388,10 +388,20 @@ def build_builtin_tools(
         if not url:
             return "ERROR: url is required."
 
+        cfg: dict[str, Any] = {}
+        if router_getter is not None:
+            try:
+                r = router_getter()
+                if hasattr(r, "_settings"):
+                    cfg = r._settings.load()
+            except Exception:
+                cfg = {}
+
         res = await run_browser_task(
             task=f"Navigate to {url} and extract page summary",
             url=url,
             headless=True,
+            settings=cfg,
         )
         if not res.get("ok"):
             return f"ERROR: Browser navigation failed: {res.get('error', 'unknown error')}"

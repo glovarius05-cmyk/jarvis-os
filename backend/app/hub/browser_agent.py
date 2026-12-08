@@ -1,9 +1,10 @@
 """Autonomous Browser Agent adapter (browser-use -> Playwright -> SSRF-safe HTTP fallback).
 
 Why this exists: Modern SPAs, login-gated dashboards, and multi-step web forms cannot
-be automated with static HTML fetching alone. This module integrates `browser-use` when
+be automated with static HTML fetching alone. This module integrates `browser_use` when
 installed, falls back to Playwright headless Chromium for JS-rendered pages, and safely
-degrades to `web_reader` when neither browser runtime is installed.
+degrades to `web_reader` when neither browser runtime is installed. Users can also pin
+a preferred engine (`auto`, `playwright`, `browser_use`, `http`) in Settings.
 """
 
 from __future__ import annotations
@@ -13,12 +14,27 @@ from typing import Any
 
 from app.hub.web_reader import fetch_and_extract_webpage
 
+VALID_BROWSER_ENGINES: tuple[str, ...] = ("auto", "playwright", "browser_use", "http")
 
-def detect_browser_backend() -> str:
-    """Return the richest available browser automation backend: 'browser_use' | 'playwright' | 'http'."""
-    if importlib.util.find_spec("browser_use") is not None:
+
+def get_browser_capabilities() -> dict[str, bool]:
+    """Return availability flags for each server-side browser automation backend."""
+    return {
+        "browser_use": importlib.util.find_spec("browser_use") is not None,
+        "playwright": importlib.util.find_spec("playwright") is not None,
+        "http": True,
+    }
+
+
+def detect_browser_backend(preferred: str = "auto") -> str:
+    """Return the selected or richest available backend: 'browser_use' | 'playwright' | 'http'."""
+    pref = (preferred or "auto").strip().lower()
+    if pref in {"browser_use", "playwright", "http"}:
+        return pref
+    caps = get_browser_capabilities()
+    if caps["browser_use"]:
         return "browser_use"
-    if importlib.util.find_spec("playwright") is not None:
+    if caps["playwright"]:
         return "playwright"
     return "http"
 
@@ -44,10 +60,19 @@ async def run_browser_task(
         if not safe:
             return {"ok": False, "error": f"SSRF block: {reason}", "backend": "ssrf_guard"}
 
-    backend = detect_browser_backend()
     cfg = settings or {}
+    browser_cfg = cfg.get("browser") if isinstance(cfg.get("browser"), dict) else {}
+    preferred = str(browser_cfg.get("engine") or "auto").strip().lower()
+    caps = get_browser_capabilities()
+    backend = detect_browser_backend(preferred)
 
     if backend == "browser_use":
+        if not caps["browser_use"]:
+            return {
+                "ok": False,
+                "backend": "browser_use",
+                "error": "Selected browser engine 'browser_use' is not installed on this server.",
+            }
         try:
             return await _run_with_browser_use(
                 task=clean_task,
@@ -59,11 +84,21 @@ async def run_browser_task(
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "backend": "browser_use", "error": str(exc)}
 
-    if backend == "playwright" and clean_url:
-        try:
-            return await _run_with_playwright(url=clean_url, headless=headless)
-        except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "backend": "playwright", "error": str(exc)}
+    if backend == "playwright":
+        if not caps["playwright"]:
+            return {
+                "ok": False,
+                "backend": "playwright",
+                "error": (
+                    "Playwright Chromium is not installed on this server. "
+                    "Install with: pip install playwright && playwright install chromium"
+                ),
+            }
+        if clean_url:
+            try:
+                return await _run_with_playwright(url=clean_url, headless=headless)
+            except Exception as exc:  # noqa: BLE001
+                return {"ok": False, "backend": "playwright", "error": str(exc)}
 
     if clean_url:
         try:
@@ -75,8 +110,12 @@ async def run_browser_task(
                 "title": page.title,
                 "content": page.content_markdown[:8000],
                 "note": (
-                    "Executed via static HTTP reader (browser-use/playwright not installed). "
-                    "Install `pip install browser-use playwright && playwright install chromium` for full interactive browser control."
+                    "Executed via static HTTP reader."
+                    if preferred == "http"
+                    else (
+                        "Executed via static HTTP reader (browser-use/playwright not installed). "
+                        "Install `pip install playwright && playwright install chromium` for headless Chromium control."
+                    )
                 ),
             }
         except Exception as exc:  # noqa: BLE001
@@ -86,8 +125,8 @@ async def run_browser_task(
         "ok": False,
         "backend": backend,
         "error": (
-            "Interactive browser agent requires `browser-use` (or a target `url` for HTTP fallback). "
-            "Install via: pip install browser-use playwright && playwright install chromium"
+            "Interactive browser task requires `browser-use` or a target `url` for Playwright/HTTP. "
+            "Install via: pip install playwright && playwright install chromium"
         ),
     }
 
@@ -140,12 +179,16 @@ def _build_browser_use_llm(cfg: dict[str, Any]) -> Any:
 
 async def _run_with_playwright(*, url: str, headless: bool) -> dict[str, Any]:
     from playwright.async_api import async_playwright  # type: ignore[import-not-found]
+    from app.hub.builtin_tools import is_safe_public_url
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=headless)
         try:
             page = await browser.new_page()
             await page.goto(url, wait_until="domcontentloaded", timeout=20000)
+            final_ok, final_reason = is_safe_public_url(page.url)
+            if not final_ok:
+                return {"ok": False, "backend": "playwright", "error": f"SSRF redirect blocked: {final_reason}"}
             title = await page.title()
             body_text = await page.inner_text("body")
             return {
