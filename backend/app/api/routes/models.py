@@ -16,15 +16,39 @@ class TestLocalPayload(BaseModel):
     base_url: str = "http://127.0.0.1:11434/v1"
 
 
+NEMOTRON_FREE = (
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "nvidia/nemotron-3.5-lightning:free",
+)
+
+
 @router.get("/providers")
 async def list_providers(catalog: bool = False, container: AppContainer = Depends(get_container)) -> dict:
-    providers = await container.engine_router.list_providers_status()
     settings = container.settings.load_public()
+    model_cfg = settings["model"]
+    limited = model_cfg.get("nemotron_picker_only") is True
+    if limited:
+        ready = bool(settings["secrets_configured"].get("openrouter_api_key"))
+        preferred = model_cfg.get("main_model")
+        models = [{
+            "id": "openrouter",
+            "label": "OpenRouter (Free models)",
+            "kind": "api",
+            "ready": ready,
+            "detail": "API key configured" if ready else "API key missing",
+            "default_model": preferred if preferred in NEMOTRON_FREE else NEMOTRON_FREE[0],
+            "models": list(NEMOTRON_FREE),
+            "phase2_cli": False,
+        }] if ready or catalog else []
+    else:
+        providers = await container.engine_router.list_providers_status()
+        models = providers if catalog else [p for p in providers if p["ready"] and p["models"]]
     browser_cfg = settings.get("browser") if isinstance(settings.get("browser"), dict) else {}
     engine_pref = str(browser_cfg.get("engine") or "auto")
     return {
-        "providers": providers if catalog else [p for p in providers if p["ready"] and p["models"]],
-        "model": settings["model"],
+        "providers": models,
+        "nemotron_picker_only": limited,
+        "model": model_cfg,
         "local_llama": settings["local_llama"],
         "secrets_configured": settings["secrets_configured"],
         "browser": {
