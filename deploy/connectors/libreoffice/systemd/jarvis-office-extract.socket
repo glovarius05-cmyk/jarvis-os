@@ -1,0 +1,14 @@
+[Unit]
+Description=Jarvis LibreOffice extract private socket
+
+[Socket]
+ListenStream=/run/jarvis-office-extract.sock
+Accept=yes
+SocketUser=root
+SocketGroup=jarvis
+SocketMode=0660
+MaxConnections=3
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
