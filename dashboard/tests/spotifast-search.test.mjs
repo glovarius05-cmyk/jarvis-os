@@ -27,3 +27,13 @@ test("does not interpret browser search, playback, or untrusted destinations as 
     "Найди в Spotifast",
   ]) assert.equal(parseSpotifastSearch(text), null, text);
 });
+
+
+test("accepts the recorded misrecognition of the app and artist", () => {
+  for (const text of [
+    "Найди группу Range against the Machine Spotifyfast.",
+    "Найди группу Rage Against the Machine в Spotify Fast",
+    "Найди группу Rage Against the Machine в Спотифай Фасте",
+  ]) assert.equal(parseSpotifastSearch(text)?.uri, "spotify:search:Rage%20Against%20the%20Machine", text);
+  assert.equal(parseSpotifastSearch("Найди группу в Spotifyfast"), null);
+});
