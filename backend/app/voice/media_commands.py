@@ -114,7 +114,7 @@ def select_track(tracks, query):
 SPOTIFY_LINK_TOOL = "jarvis_spotify_search_link"
 
 _SPOTIFY_SEARCH_SUFFIX = re.compile(
-    rf"(?P<query>.+?)\s*,?\s+(?:в|на|через|in|on|via|w|na|przez)\s+(?:{SERVICES['spotify']})$",
+    rf"(?P<query>.+?)\s*,?\s+(?:(?:в|на|через|in|on|via|w|na|przez)\s+)?(?:{SERVICES['spotify']})$",
     re.I,
 )
 _SPOTIFY_SEARCH_FRONT = re.compile(
@@ -163,6 +163,8 @@ def explicit_spotify_search_link(text, language=""):
     verb = _SPOTIFY_SEARCH_VERB.match(clean)
     if not verb or _SPOTIFY_COMPOUND.search(clean):
         return None
-    term = _SPOTIFY_SONG_NOUN.sub("", _SPOTIFY_FILLER.sub("", clean[verb.end():], count=1), count=1)
+    term = _SPOTIFY_FILLER.sub("", clean[verb.end():], count=1)
+    term = re.sub(rf"^(?:э+|эм+|uh|um)[,\s]+(?={NOUNS}\s)", "", term, flags=re.I)
+    term = _SPOTIFY_SONG_NOUN.sub("", term, count=1)
     match = _SPOTIFY_SEARCH_SUFFIX.fullmatch(term) or _SPOTIFY_SEARCH_FRONT.fullmatch(term)
     return spotify_search_link(match.group("query"), language) if match else None

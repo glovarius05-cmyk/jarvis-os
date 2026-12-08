@@ -13,12 +13,13 @@ LINK = "https://open.spotify.com/search/Get%20Lucky"
 
 
 @pytest.mark.parametrize("phrase", [
-    PHRASE, "Джарвис, найди мне, пожалуйста, песню «Get Lucky» в Spotify.",
+    PHRASE, "Найди get lucky Spotify.", "Найди get Lucky w Spotify.",
+    "Найди э песню Get Lucky в Spotify.", "Джарвис, найди мне, пожалуйста, песню «Get Lucky» в Spotify.",
     "Найди песню Гет Лаки в Спотифай", "Find song Get Lucky on Spotify",
     "Znajdź piosenkę Get Lucky w Spotify", "Найди в Spotify: Get Lucky",
 ])
 def test_explicit_spotify_search(phrase):
-    assert explicit_spotify_search_link(phrase, "ru")["open_url"] == LINK
+    assert explicit_spotify_search_link(phrase, "ru")["open_url"].casefold() == LINK.casefold()
 
 
 @pytest.mark.parametrize("phrase", [
