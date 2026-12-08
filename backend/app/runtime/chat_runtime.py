@@ -177,6 +177,7 @@ class ChatRuntime:
         model: str = "",
         run_mode: str = "full",
         language: str = "",
+        consensus_peer: tuple[str, str] | None = None,
     ) -> ChatJob:
         text = (user_text or "").strip()
         if not text:
@@ -196,6 +197,13 @@ class ChatRuntime:
             role="main",
         )
         normalized_mode = run_mode if run_mode in {"suggest", "auto", "full", "consensus", "debate"} else "suggest"
+
+        if consensus_peer is not None:
+            if normalized_mode != "consensus":
+                raise ValueError("The model pair is only available in Consensus mode.")
+            if not provider or not model or resolved_provider != provider or resolved_model != model:
+                raise ValueError("Choose a valid first model for Consensus.")
+            self._router.validate_consensus_pair((provider, model), consensus_peer)
 
         # Auto-title brand new sessions from the first user prompt
         if session.message_count == 0 and session.title in {"New chat", "Новый чат"}:
@@ -229,6 +237,7 @@ class ChatRuntime:
                     user_message_id=user_msg.id,
                     user_text=text,
                     language=language,
+                    consensus_peer=consensus_peer,
                 )
             ),
             cancel_event=cancel_event,
@@ -272,6 +281,7 @@ class ChatRuntime:
         user_message_id: int,
         user_text: str = "",
         language: str = "",
+        consensus_peer: tuple[str, str] | None = None,
     ) -> None:
         trace_handle = (
             self._telemetry.start_trace(
@@ -322,7 +332,8 @@ class ChatRuntime:
                 })
                 return
             engine = self._engine_override or self._router.build_engine(
-                provider, brain=brain, run_mode=run_mode, model=model
+                provider, brain=brain, run_mode=run_mode, model=model,
+                **({"consensus_peer": consensus_peer} if consensus_peer else {}),
             )
             history = self._sessions.list_messages(session_id, limit=HISTORY_MAX_MESSAGES)
             if self._compactor is not None:

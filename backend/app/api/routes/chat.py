@@ -31,12 +31,18 @@ TEXT_EXTENSIONS = {
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp"}
 
 
+class ConsensusPeerPayload(BaseModel):
+    provider: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9-]+$")
+    model: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:/@+\-]*$")
+
+
 class SendChatPayload(BaseModel):
     session_id: str | None = None
     content: str = Field(..., min_length=1)
     provider: str = ""
     model: str = ""
     mode: str = Field(default="full", pattern="^(suggest|auto|full|consensus|debate)$")
+    consensus_peer: ConsensusPeerPayload | None = None
 
 
 class UploadBase64Payload(BaseModel):
@@ -122,6 +128,7 @@ async def send_chat(payload: SendChatPayload, container: AppContainer = Depends(
             provider=payload.provider,
             model=payload.model,
             run_mode=payload.mode,
+            consensus_peer=(payload.consensus_peer.provider, payload.consensus_peer.model) if payload.consensus_peer else None,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -251,12 +258,15 @@ async def ws_chat(websocket: WebSocket) -> None:
                     brain = container.settings.load_public()["active_brain"]
                     sid = container.sessions.create_session(brain=brain, title="New chat", channel="web").id
                 try:
+                    raw_peer = msg.get("consensus_peer")
+                    peer = ConsensusPeerPayload.model_validate(raw_peer) if raw_peer is not None else None
                     container.chat_runtime.start_turn(
                         session_id=sid,
                         user_text=content,
                         provider=provider,
                         model=model,
                         run_mode=mode,
+                        **({"consensus_peer": (peer.provider, peer.model)} if peer else {}),
                         **({"language": language} if language else {}),
                     )
                 except Exception as exc:  # noqa: BLE001

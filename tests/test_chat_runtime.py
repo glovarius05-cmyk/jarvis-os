@@ -196,3 +196,74 @@ async def test_chat_runtime_never_saves_empty_assistant_bubble(tmp_path: Path, p
     assert len(msgs2) == 1  # only user message, no blank assistant message
     assert any(ev.get("type") == "error" for ev in published)
 
+
+
+def test_explicit_consensus_pair_reaches_both_models_and_first_arbitrates(
+    tmp_path: Path, project_root: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture-gemini")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fixture-router")
+    ctr = AppContainer.build(code_dir=project_root, state_dir=tmp_path / "state", brains_dir=tmp_path / "brains")
+    calls: list[tuple[str, str, str]] = []
+    router = ctr.engine_router
+    original = router.build_engine
+
+    class FakeParticipant:
+        async def stream(self, request: EngineRequest) -> AsyncIterator[EngineEvent]:
+            role = request.session_id.rsplit("_", 1)[-1]
+            calls.append((role, request.provider, request.model))
+            text = "Result from " + request.model
+            yield EngineEvent(type="text", content=text)
+            yield EngineEvent(type="final", content=text)
+
+    def build(provider: str, **kwargs):
+        if kwargs.get("run_mode") == "suggest":
+            assert kwargs.get("allow_fallback") is False
+            assert kwargs.get("model")
+            return FakeParticipant()
+        assert kwargs.get("run_mode") == "consensus", "Unexpected provider call"
+        assert kwargs.get("consensus_peer"), "Explicit peer was dropped"
+        return original(provider, **kwargs)
+
+    monkeypatch.setattr(router, "build_engine", build)
+    left = {"provider": "gemini-api", "model": "gemini-3.5-flash-lite"}
+    right = {"provider": "openrouter", "model": "google/gemma-4-31b-it:free"}
+
+    with TestClient(create_app(ctr)) as client:
+        rejected_sid = client.post("/api/sessions", json={"title": "Rejected pair"}).json()["id"]
+        for peer, mode in [
+            (left, "consensus"),
+            (right, "full"),
+            ({"provider": "codex-cli", "model": "gpt-6-luna"}, "consensus"),
+            ({"provider": "invalid", "model": "anything"}, "consensus"),
+        ]:
+            response = client.post("/api/chat/send", json={
+                "session_id": rejected_sid, "content": "Compare", "mode": mode, **left, "consensus_peer": peer,
+            })
+            assert response.status_code == 400, response.text
+        assert client.get(f"/api/sessions/{rejected_sid}").json()["messages"] == []
+        assert calls == []
+
+        for first, second in [(left, right), (right, left)]:
+            calls.clear()
+            sid = client.post("/api/sessions", json={"title": "Explicit pair"}).json()["id"]
+            with client.websocket_connect("/ws/chat") as ws:
+                assert ws.receive_json()["type"] == "hello"
+                ws.send_json({
+                    "type": "send", "session_id": sid, "content": "Compare two options",
+                    "mode": "consensus", **first, "consensus_peer": second,
+                })
+                for _ in range(30):
+                    ev = ws.receive_json()
+                    if ev["type"] == "error":
+                        pytest.fail(ev["content"])
+                    if ev["type"] == "final":
+                        assert ev["content"] == "Result from " + first["model"]
+                        break
+                else:
+                    pytest.fail("No final event")
+            assert set(calls[:2]) == {
+                ("c1", first["provider"], first["model"]),
+                ("c2", second["provider"], second["model"]),
+            }
+            assert calls[2:] == [("arbiter", first["provider"], first["model"])]

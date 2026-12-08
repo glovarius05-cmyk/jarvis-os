@@ -129,6 +129,7 @@ const QUICK_START_PROMPTS = [
 import { parseMediaSearch, type MediaSearch, type MusicProvider } from "../mediaSearch";
 import { MediaSearchCard } from "./MediaSearchCard";
 import { parseSpotifastSearch } from "../hooks/spotifastSearch";
+import { consensusTargetKey, resolveConsensusPair, type ConsensusTarget } from "../hooks/consensusPair";
 import { MAC_RADIO_DEFAULT, MAC_RADIO_URL, isMacRadioClient, openMacRadio, parseMacRadio, playMacRadio } from "../hooks/macRadio";
 
 const macRadioCopy = {
@@ -147,7 +148,7 @@ interface ChatViewProps {
   wsConnected: boolean;
   liveTurns: Record<string, LiveTurnState>;
   errors: Record<string, string>;
-  onSend: (sessionId: string, content: string, provider: string, model: string, mode: string, language?: UiLang) => boolean;
+  onSend: (sessionId: string, content: string, provider: string, model: string, mode: string, language?: UiLang, consensusPeer?: ConsensusTarget) => boolean;
   onStop: (sessionId: string) => void;
   onNavigate?: (page: string) => void;
   pendingApprovals?: ApprovalItem[];
@@ -277,6 +278,7 @@ export function ChatView({
   const [provider, setProvider] = useState(defaultProvider);
   const [model, setModel] = useState(defaultModel);
   const [runMode, setRunMode] = useState<"suggest" | "auto" | "full" | "consensus" | "debate">("full");
+  const [consensusSelection, setConsensusSelection] = useState<{ first: string; second: string } | null>(null);
   const [listening, setListening] = useState(false);
   const [qaMode, setQaMode] = useState(false);
   const [qaStatus, setQaStatus] = useState<"idle" | "listening" | "thinking" | "speaking">("idle");
@@ -387,6 +389,7 @@ export function ChatView({
   }, []);
 
   const handleQuickPrompt = async (promptText: string) => {
+    if (!canSendConsensus) return;
     let sid = selectedId;
     if (!sid) {
       const created = await api.createSession({ brain: activeBrain, title: t("chat.new") });
@@ -394,7 +397,7 @@ export function ChatView({
       setSelectedId(sid);
       await loadSessions();
     }
-    const ok = onSend(sid, promptText, provider, model, runMode);
+    const ok = sendChatTurn(sid, promptText);
     if (ok) {
       setMessages((prev) => [
         ...prev,
@@ -403,8 +406,8 @@ export function ChatView({
           session_id: sid,
           role: "user",
           content: promptText,
-          provider,
-          model,
+          provider: consensusPair?.first.provider ?? provider,
+          model: consensusPair?.first.model ?? model,
           meta: {},
           created_at: Date.now() / 1000,
         },
@@ -1427,6 +1430,7 @@ export function ChatView({
   };
 
   submitVoiceRef.current = async (transcript, language) => {
+    if (!canSendConsensus) return false;
     if (await handleMediaRequest(transcript, language)) {
       setDraft("");
       // A link is shown instead of starting a chat turn; stop the listening loop.
@@ -1441,12 +1445,13 @@ export function ChatView({
       setSelectedId(sid);
       void loadSessions();
     }
-    const sent = onSend(sid, transcript, provider, model, runMode, language);
+    const sent = sendChatTurn(sid, transcript, language);
     if (sent) setDraft("");
     return sent;
   };
 
   const handleSubmit = async (overrideText?: string) => {
+    if (!canSendConsensus) return;
     const text = (overrideText !== undefined ? overrideText : draft).trim();
     if (attachedFiles.some((f) => f.uploading)) return;
     if (!text && attachedFiles.length === 0) return;
@@ -1487,7 +1492,7 @@ export function ChatView({
       }
     }
 
-    const ok = onSend(sid, fullContent, provider, model, runMode);
+    const ok = sendChatTurn(sid, fullContent);
     if (ok) {
       setDraft("");
       setAttachedFiles([]);
@@ -1499,8 +1504,8 @@ export function ChatView({
           session_id: sid,
           role: "user",
           content: fullContent,
-          provider,
-          model,
+          provider: consensusPair?.first.provider ?? provider,
+          model: consensusPair?.first.model ?? model,
           meta: {},
           created_at: Date.now() / 1000,
         },
@@ -1516,6 +1521,18 @@ export function ChatView({
   const selectedModelKey = provider === "codex-cli" && model === "gpt-6-luna-extrahigh"
     ? "codex-cli::gpt-6-luna" : provider + "::" + model;
   const modelIsSelectable = selectableProviders.some((p) => p.models.some((m) => p.id + "::" + m === selectedModelKey));
+  const consensusOptions = selectableProviders.filter((p) => p.kind !== "cli").flatMap((p) =>
+    p.models.map((m) => ({ provider: p.id, model: m, label: p.label + " · " + m })));
+  const consensusKeys = new Set(consensusOptions.map(consensusTargetKey));
+  const pairSelection = consensusSelection ?? { first: selectedModelKey, second: "" };
+  const consensusPair = runMode === "consensus"
+    ? resolveConsensusPair(consensusOptions, pairSelection.first, pairSelection.second) : null;
+  const canSendConsensus = runMode !== "consensus" || consensusPair !== null;
+  const sendChatTurn = (sid: string, text: string, language?: UiLang): boolean => {
+    if (runMode !== "consensus") return onSend(sid, text, provider, model, runMode, language);
+    if (!consensusPair) return false;
+    return onSend(sid, text, consensusPair.first.provider, consensusPair.first.model, runMode, language, consensusPair.second);
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
@@ -1648,8 +1665,12 @@ export function ChatView({
                 <Plus className="h-4 w-4" />
               </button>
 
-              {/* Unified Model Selector */}
-              <select
+              {/* The ordinary model selector does not change the Consensus pair. */}
+              {runMode === "consensus" ? (
+                <span className="flex h-9 min-w-0 flex-1 items-center truncate rounded-lg border border-emerald-800 px-2.5 text-xs text-emerald-200">
+                  {t("chat.consensus.help")}
+                </span>
+              ) : <select
                 value={modelIsSelectable ? selectedModelKey : ""}
                 disabled={selectableProviders.length === 0}
                 onChange={(e) => {
@@ -1698,7 +1719,7 @@ export function ChatView({
                     </optgroup>
                   );
                 })}
-              </select>
+              </select>}
 
               {/* Mobile compact Auto-Speak + WS status indicator */}
               <button
@@ -1803,6 +1824,36 @@ export function ChatView({
             </button>
           </div>
 
+          {runMode === "consensus" && (
+            <fieldset className="mt-2 grid grid-cols-1 gap-2 rounded-lg border border-emerald-800/60 bg-emerald-950/30 p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+              <legend className="sr-only">{t("chat.consensus.title")}</legend>
+              {(["first", "second"] as const).map((role) => {
+                const opposite = role === "first" ? "second" : "first";
+                return <label key={role} className="min-w-0 text-xs text-emerald-200">
+                  <span className="mb-1 block">{t("chat.consensus." + role)}</span>
+                  <select
+                    value={consensusKeys.has(pairSelection[role]) ? pairSelection[role] : ""}
+                    onChange={(e) => setConsensusSelection({ ...pairSelection, [role]: e.target.value })}
+                    className="h-9 w-full truncate rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-xs text-zinc-100 focus:border-emerald-500"
+                  >
+                    <option value="" disabled>{t("chat.consensus.choose")}</option>
+                    {consensusOptions.map((target) => {
+                      const key = consensusTargetKey(target);
+                      return <option key={key} value={key} disabled={key === pairSelection[opposite]}>{target.label}</option>;
+                    })}
+                  </select>
+                </label>;
+              })}
+              <button type="button" disabled={!consensusPair}
+                onClick={() => setConsensusSelection({first: pairSelection.second, second: pairSelection.first})}
+                className="h-9 rounded-lg border border-emerald-800 px-3 text-xs text-emerald-200 hover:border-emerald-500 disabled:opacity-40">
+                {t("chat.consensus.swap")}
+              </button>
+              {!consensusPair && <p role="status" className="text-xs text-emerald-100 sm:col-span-3">
+                {t(consensusKeys.size < 2 ? "chat.consensus.unavailable" : "chat.consensus.required")}
+              </p>}
+            </fieldset>
+          )}
         </header>
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -2488,7 +2539,7 @@ export function ChatView({
               ) : (
                 <button
                   onClick={() => void handleSubmit()}
-                  disabled={!draft.trim() && attachedFiles.length === 0}
+                  disabled={!canSendConsensus || (!draft.trim() && attachedFiles.length === 0)}
                   title={t("chat.send")}
                   className="flex h-10 w-full sm:h-11 sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-500 sm:px-4 text-sm font-medium text-zinc-950 transition hover:bg-amber-400 disabled:opacity-40"
                 >
