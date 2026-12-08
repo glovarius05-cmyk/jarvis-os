@@ -139,11 +139,19 @@ async def _run_with_browser_use(
     headless: bool,
     cfg: dict[str, Any],
 ) -> dict[str, Any]:
-    from browser_use import Agent, Browser, BrowserConfig  # type: ignore[import-not-found]
+    import browser_use  # type: ignore[import-not-found]
+
+    Agent = browser_use.Agent
+    Browser = browser_use.Browser
+    BrowserConfig = getattr(browser_use, "BrowserConfig", None)
 
     llm = _build_browser_use_llm(cfg)
     full_task = f"Open {url} and then: {task}" if url else task
-    browser = Browser(config=BrowserConfig(headless=headless))
+    if BrowserConfig is not None:
+        browser = Browser(config=BrowserConfig(headless=headless))
+    else:
+        # browser-use 1.0+: drive local Chromium rather than Browser Use Cloud by default
+        browser = Browser("chromium", headless=headless)
     try:
         agent = Agent(task=full_task, llm=llm, browser=browser)
         history = await agent.run(max_steps=max_steps)
@@ -161,19 +169,32 @@ async def _run_with_browser_use(
     finally:
         if hasattr(browser, "close"):
             await browser.close()
+        elif hasattr(browser, "stop"):
+            await browser.stop()
 
 
 def _build_browser_use_llm(cfg: dict[str, Any]) -> Any:
+    import browser_use  # type: ignore[import-not-found]
+
     openai_key = str(cfg.get("openai_api_key") or "").strip()
     gemini_key = str(cfg.get("gemini_api_key") or "").strip()
+
     if openai_key:
+        native_openai = getattr(browser_use, "ChatOpenAI", None)
+        if native_openai is not None:
+            return native_openai("gpt-4o-mini", api_key=openai_key)
         from langchain_openai import ChatOpenAI  # type: ignore[import-not-found]
 
         return ChatOpenAI(model="gpt-4o-mini", api_key=openai_key)
+
     if gemini_key:
+        native_google = getattr(browser_use, "ChatGoogle", None)
+        if native_google is not None:
+            return native_google("gemini-2.5-flash", api_key=gemini_key)
         from langchain_google_genai import ChatGoogleGenerativeAI  # type: ignore[import-not-found]
 
         return ChatGoogleGenerativeAI(model="gemini-2.5-flash", google_api_key=gemini_key)
+
     raise RuntimeError("browser-use requires an OpenAI or Gemini API key configured in Jarvis Settings.")
 
 
