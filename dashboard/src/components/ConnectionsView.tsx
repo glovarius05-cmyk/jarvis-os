@@ -16,6 +16,7 @@ import {
   Database,
   ExternalLink,
   Folder,
+  Headphones,
   Key,
   Layers,
   Mail,
@@ -47,6 +48,7 @@ import {
   type IntegrationToolDef,
   type IntegrationExecutionRecord,
 } from "../api/client";
+import { MediaConnections } from "./MediaConnections";
 import { MarketplaceConnections } from "./MarketplaceConnections";
 import { WhatsAppAddressBook } from "./WhatsAppAddressBook";
 
@@ -215,7 +217,7 @@ function getAccountStatusBadge(status: string, ui: (label: string) => string) {
 export function ConnectionsView() {
   const ui = useUiLabels();
   // Top-level View Tab
-  const [activeTab, setActiveTab] = useState<"engine" | "composio" | "mcp">("engine");
+  const [activeTab, setActiveTab] = useState<"engine" | "composio" | "mcp" | "media">("engine");
 
   // Integration Engine State
   const [engineSubTab, setEngineSubTab] = useState<"providers" | "tools" | "activity">("providers");
@@ -906,6 +908,20 @@ export function ConnectionsView() {
 
         <button
           type="button"
+          onClick={() => setActiveTab("media")}
+          aria-pressed={activeTab === "media"}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            activeTab === "media"
+              ? "bg-amber-500/15 text-amber-300 border border-amber-500/40 shadow-sm"
+              : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60"
+          }`}
+        >
+          <Headphones className="h-4 w-4 text-amber-400" />
+          <span>{ui("Медиа")}</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab("mcp")}
           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
             activeTab === "mcp"
@@ -921,7 +937,8 @@ export function ConnectionsView() {
         </button>
       </div>
 
-      {activeTab !== "composio" && <MarketplaceConnections />}
+      {(activeTab === "engine" || activeTab === "mcp") && <MarketplaceConnections />}
+      {activeTab === "media" && <MediaConnections openMcp={() => setActiveTab("mcp")} />}
       {activeTab === "engine" && <WhatsAppAddressBook />}
 
       {/* TAB 1: JARVIS INTEGRATION ENGINE (SELF-HOSTED) */}
