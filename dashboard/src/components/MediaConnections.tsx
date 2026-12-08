@@ -322,11 +322,11 @@ function Playback({ service, prefs, t, devices, fetchDevices }: {
       method: "POST",
       body: JSON.stringify({
         operation, device_id: deviceId,
-        ...(track ? { track: playbackTrack(service, track.id) } : {}),
+        ...(track ? { track: playbackTrack(service, track.id), ...(radio ? { media_type: "radio" } : {}) } : {}),
         ...(operation === "volume" ? { volume_percent: volume ?? device?.volume_percent ?? 50 } : {}),
       }),
     });
-    if (result.accepted === false) throw new Error("Provider declined action");
+    if (result.accepted !== true) throw new Error("Provider did not acknowledge action");
     setNotice({ label: "accepted" });
   }
   return (

@@ -40,6 +40,8 @@ class IntegrationDiscovery:
         matched_available: list[dict[str, Any]] = []
 
         for action in self._registry.list_actions():
+            if action.provider_id == "spotify":  # Manual dashboard only; no model/voice control.
+                continue
             provider = self._registry.get_provider(action.provider_id)
             if not provider:
                 continue
@@ -108,6 +110,9 @@ class IntegrationDiscovery:
         run_mode: str = "full",
         approval_config: dict[str, Any] | None = None,
     ) -> Any:
+        action = self._registry.get_action(action_id)
+        if action and action.provider_id == "spotify":
+            return "ERROR: Spotify controls are available only in the Media dashboard."
         return await self._executor.execute(
             action_id=action_id,
             args=arguments,
@@ -204,6 +209,8 @@ class IntegrationDiscovery:
         # 3. Direct Tool Definitions for all registered actions
         # This provides first-class schema visibility to LLMs (OpenAI, Gemini, Local-Llama)
         for action in self._registry.list_actions():
+            if action.provider_id == "spotify":  # Manual dashboard only; no model/voice control.
+                continue
             a_id = action.id
 
             async def _action_runner(call_args: dict[str, Any], brain: str, captured_id=a_id) -> str:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import json
 import os
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -108,15 +108,20 @@ class SpotifyCatalogPayload(BaseModel):
 
 @router.post("/media/spotify/search")
 async def spotify_catalog(payload: SpotifyCatalogPayload, container: AppContainer = Depends(get_container)):
-    """Catalogue for authenticated app UI only; not a model tool."""
+    """Catalogue for authenticated UI, with official search if unavailable."""
+    query = payload.query.strip()
+    if not query or any(ord(char) < 32 for char in payload.query):
+        raise HTTPException(status_code=422, detail="invalid_query")
     provider = container.integrations.registry.get_provider("spotify")
-    if not isinstance(provider, SpotifyProvider):
-        raise HTTPException(status_code=503, detail="not_configured")
     try:
-        tracks = await provider.search_catalog(container.settings.load(), payload.query)
+        if not isinstance(provider, SpotifyProvider):
+            raise SpotifyAPIError(503, "not_configured")
+        return {"tracks": await provider.search_catalog(container.settings.load(), query)}
     except SpotifyAPIError as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
-    return {"tracks": tracks}
+        if exc.status not in {403, 429, 502, 503}:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+        return {"tracks": [], "search_in_spotify": True,
+                "fallback_url": "https://open.spotify.com/search/" + quote(query, safe="")}
 
 
 @router.get("/catalog")
@@ -251,6 +256,20 @@ async def connect_api_key_account(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def spotify_redirect_uri() -> str:
+    """Use only the trusted administrator-configured canonical callback."""
+    canonical = os.environ.get("JARVIS_SPOTIFY_REDIRECT_URI", "").strip()
+    try:
+        parsed = urlsplit(canonical)
+    except ValueError:
+        return ""
+    if (parsed.hostname and not parsed.username and not parsed.password
+            and not parsed.query and not parsed.fragment and parsed.path == "/api/integrations/oauth/callback/spotify"
+            and (parsed.scheme == "https" or (parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1"}))):
+        return canonical
+    return ""
+
+
 @router.post("/accounts/connect")
 def initiate_connect(
     payload: ConnectAccountPayload,
@@ -261,14 +280,8 @@ def initiate_connect(
     # Build default callback redirect URI if not supplied by client
     redirect_uri = payload.redirect_uri.strip()
     if payload.provider_id == "spotify":
-        suffix = "/api/integrations/oauth/callback/spotify"
-        canonical = os.environ.get("JARVIS_SPOTIFY_REDIRECT_URI", "").strip()
-        parsed = urlsplit(canonical)
-        if not (
-            parsed.hostname and not parsed.username and not parsed.password
-            and not parsed.query and not parsed.fragment and parsed.path == suffix
-            and (parsed.scheme == "https" or (parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1", "localhost"}))
-        ):
+        canonical = spotify_redirect_uri()
+        if not canonical:
             raise HTTPException(status_code=503, detail="Configure JARVIS_SPOTIFY_REDIRECT_URI before connecting Spotify")
         if redirect_uri and redirect_uri != canonical:
             raise HTTPException(status_code=400, detail="Invalid Spotify redirect URI")
