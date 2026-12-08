@@ -153,3 +153,33 @@ test("Gemini Live offers a button if YouTube cannot launch and does not auto-ope
   assert.equal(launches, 1);
   assert.equal(await openLocalMediaHome("YouTube", "local", blocked), "failed");
 });
+
+test("Open player launches only Square on Android in both modes", () => {
+  for (const [language, phrase] of [
+    ["ru", "Джарвис, открой, пожалуйста, плеер."],
+    ["ru", "Открой Square."],
+    ["en", "Open the player."],
+    ["pl", "Otwórz odtwarzacz."],
+  ]) {
+    const turn = createLiveUserTurn();
+    turn.accept(transcript("user", phrase));
+    assert.equal(classifyLocalVoiceCommand(phrase, true, language).kind, "square");
+    assert.equal(classifyLocalVoiceCommand(turn.accept(completed), true, language).kind, "square");
+    assert.equal(classifyLocalVoiceCommand(phrase, false, language), null);
+  }
+  for (const phrase of ["Как открыть плеер?", "Не открывай плеер", "Открой плеер на Mac", "Открой плеер и включи радио"]) {
+    assert.notEqual(classifyLocalVoiceCommand(phrase, true, "ru")?.kind, "square");
+  }
+  assert.equal(classifyLocalVoiceCommand("Открой YouTube", true).service, "YouTube");
+  assert.equal(classifyLocalVoiceCommand("Открой Spotify", true).service, "Spotify");
+});
+
+test("Square uses a fixed launcher package and narrow Android visibility", () => {
+  const modulePath = join(__dirname, "../modules/phone-actions/android/src/main");
+  const manifest = readFileSync(join(modulePath, "AndroidManifest.xml"), "utf8");
+  const kotlin = readFileSync(join(modulePath, "java/com/jarvisos/phoneactions/PhoneActionsModule.kt"), "utf8");
+  assert.match(manifest, /<queries>\s*<package android:name="dev\.lelonio\.square"/);
+  assert.doesNotMatch(manifest, /QUERY_ALL_PACKAGES/);
+  assert.match(kotlin, /const val SQUARE_PACKAGE = "dev\.lelonio\.square"/);
+  assert.match(kotlin, /getLaunchIntentForPackage\(SQUARE_PACKAGE\)/);
+});

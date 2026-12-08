@@ -676,6 +676,10 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
     "Could not open the link. Check that a browser is installed.",
     "Nie udało się otworzyć linku. Sprawdź, czy masz zainstalowaną przeglądarkę."
   ],
+  "Не удалось открыть Square. Проверьте, что приложение установлено, и повторите.": [
+    "Could not open Square. Check that it is installed and try again.",
+    "Nie udało się otworzyć Square. Sprawdź, czy aplikacja jest zainstalowana, i spróbuj ponownie.",
+  ],
   "Распознана команда телефона. Действие откроется после выбора.": [
     "Phone command recognized. Choose an action to continue.",
     "Rozpoznano polecenie telefonu. Wybierz czynność, aby kontynuować."
