@@ -22,6 +22,8 @@ Direct host execution on a dedicated Linux server (via `systemd`, without Docker
    sudo -u jarvis git clone --branch main --single-branch https://github.com/glovarius05-cmyk/jarvis-os.git /opt/jarvis-os
    cd /opt/jarvis-os
    sudo -u jarvis ./scripts/install.sh
+   # Seal the installed code before starting the service; state stays with jarvis.
+   sudo chown -R root:root /opt/jarvis-os
    ```
    `scripts/install.sh` creates `.venv`, installs `backend/requirements.txt`, and builds `dashboard/dist` using `npm ci` (lockfile). Any failure aborts immediately without leaving `.venv/.installed`.
 
