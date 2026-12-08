@@ -6,3 +6,14 @@
 * Music Assistant: use the existing private MCP connector and its existing HTTPS/SSH access, not another server or a new public port. Add, authorize, or remove YouTube Music and Apple Music from Music Assistant itself. Jarvis does not collect another copy of those providers' credentials. A card is connected only when the actual provider reports it. Search is scoped to the selected real provider, not the YouTube Data API.
 * MA voice examples: “Включи Get Lucky через Apple Music на Mac”, “Play Get Lucky via YouTube Music on Android”, “Odtwórz Get Lucky w Apple Music na Macu”. The named player must be visible and unique. Add the artist when there is more than one matching track. Set an exact default player when discovery cannot map the platform name. Only actual provider responses are reported; a command being accepted is not proof of audible playback.
 * Radio remains on the existing Music Assistant route. A list can be browsed and a station chosen without exposing public ports.
+
+### Open and play radio from Jarvis on Mac
+
+Say “Открой плеер Music Assistant и включи радио” in web dictation, STT + TTS,
+or Gemini Live. Jarvis opens the local Music Assistant tab, waits for an
+unambiguous Mac player, and requests KEXP once. “Открой радио” only opens
+the player; “Включи радио” still lists saved stations.
+If the browser blocks opening a tab from dictation, the chat offers a
+clickable action that opens the tab and continues the original command.
+Enable pop-ups only for your trusted Jarvis dashboard if you want hands-free
+opening. The existing private SSH tunnel must still be active.

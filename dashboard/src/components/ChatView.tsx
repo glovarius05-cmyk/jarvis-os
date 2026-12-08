@@ -128,6 +128,13 @@ const QUICK_START_PROMPTS = [
 
 import { parseMediaSearch, type MediaSearch, type MusicProvider } from "../mediaSearch";
 import { MediaSearchCard } from "./MediaSearchCard";
+import { MAC_RADIO_DEFAULT, MAC_RADIO_URL, isMacRadioClient, openMacRadio, parseMacRadio, playMacRadio } from "../hooks/macRadio";
+
+const macRadioCopy = {
+  ru: { open: "Открыть Music Assistant", play: "Открыть плеер и включить KEXP", blocked: "Браузер не открыл вкладку автоматически.", opening: "Открываю Music Assistant и жду плеер Mac…", opened: "Открываю Music Assistant на Mac.", accepted: "Music Assistant принял команду включить KEXP на Mac.", offline: "Плеер Mac не появился. Проверь, загрузилась ли вкладка Music Assistant и работает ли SSH-туннель.", ambiguous: "В Music Assistant несколько плееров Mac. Оставь открытой одну вкладку плеера и повтори команду.", unconfirmed: "Не удалось подтвердить запуск KEXP. Проверь плеер перед повтором." },
+  en: { open: "Open Music Assistant", play: "Open player and play KEXP", blocked: "The browser blocked the new tab.", opening: "Opening Music Assistant and waiting for the Mac player…", opened: "Opening Music Assistant on Mac.", accepted: "Music Assistant accepted the command to play KEXP on Mac.", offline: "The Mac player did not appear. Check the Music Assistant tab and SSH tunnel.", ambiguous: "More than one Mac player is connected. Leave one player tab open and retry.", unconfirmed: "Could not confirm KEXP started. Check the player before retrying." },
+  pl: { open: "Otwórz Music Assistant", play: "Otwórz odtwarzacz i włącz KEXP", blocked: "Przeglądarka zablokowała nową kartę.", opening: "Otwieram Music Assistant i czekam na odtwarzacz Mac…", opened: "Otwieram Music Assistant na Macu.", accepted: "Music Assistant przyjął polecenie włączenia KEXP na Macu.", offline: "Nie znaleziono odtwarzacza Mac. Sprawdź kartę Music Assistant i tunel SSH.", ambiguous: "Jest więcej niż jeden odtwarzacz Mac. Zostaw otwartą jedną kartę i spróbuj ponownie.", unconfirmed: "Nie udało się potwierdzić uruchomienia KEXP. Sprawdź odtwarzacz przed ponowieniem." },
+};
 
 interface ChatViewProps {
   musicProvider: MusicProvider;
@@ -174,8 +181,59 @@ export function ChatView({
   const [draft, setDraft] = useState("");
   const [mediaSearch, setMediaSearch] = useState<MediaSearch | null>(null);
   const [mediaNotice, setMediaNotice] = useState<{text: string; link: string | null} | null>(null);
+  const [radioNotice, setRadioNotice] = useState<{ text: string; retry?: () => void; label: string } | null>(null);
+  const macRadioTab = useRef<Window | null>(null);
+  const macRadioPending = useRef(false);
+
+  const launchMacRadio = (kind: "open" | "play", language: UiLang) => {
+    if (macRadioPending.current) return;
+    const copy = macRadioCopy[language];
+    const label = kind === "play" ? copy.play : copy.open;
+    macRadioTab.current = openMacRadio(window, macRadioTab.current);
+    if (!macRadioTab.current) {
+      setRadioNotice({ text: copy.blocked, label, retry: () => launchMacRadio(kind, language) });
+      return;
+    }
+    if (kind === "open") {
+      setRadioNotice({ text: copy.opened, label: copy.open });
+      return;
+    }
+    macRadioPending.current = true;
+    setRadioNotice({ text: copy.opening, label: copy.open });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 18_000);
+    let writeAttempted = false;
+    void playMacRadio(async (signal) => {
+      const response = await fetch("/api/media/music_assistant/devices", { credentials: "same-origin", signal });
+      if (!response.ok) throw new Error("cannot_check_devices");
+      const result = await response.json();
+      return Array.isArray(result.devices) ? result.devices : [];
+    }, async (deviceId, signal) => {
+      writeAttempted = true;
+      const response = await fetch("/api/media/music_assistant/control", {
+        method: "POST", credentials: "same-origin", signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ operation: "play", media_type: "radio", track: MAC_RADIO_DEFAULT, device_id: deviceId }),
+      });
+      return response.ok && (await response.json()).accepted === true;
+    }, controller.signal, (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)))
+      .then((status) => setRadioNotice({ text: copy[status], label: copy.open }))
+      .catch(() => setRadioNotice({ text: controller.signal.aborted && !writeAttempted ? copy.offline : copy.unconfirmed, label: copy.open }))
+      .finally(() => { window.clearTimeout(timer); macRadioPending.current = false; });
+  };
+  const handleMacRadioRequest = (text: string, language: UiLang) => {
+    if (!isMacRadioClient(navigator.platform, navigator.maxTouchPoints)) return false;
+    const kind = parseMacRadio(text);
+    if (!kind) return false;
+    setMediaNotice(null);
+    setMediaSearch(null);
+    launchMacRadio(kind, language);
+    return true;
+  };
+
   const mediaRequestBusy = useRef(false);
   const handleMediaRequest = async (text: string, language: UiLang) => {
+    if (handleMacRadioRequest(text, language)) return true;
     if ((musicProvider === "deezer" || musicProvider === "yandex-music") && !explicitlyNamesMediaService(text)) {
       setMediaNotice(null);
       return showMediaSearch(text);
@@ -585,7 +643,7 @@ export function ChatView({
         const extension = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
         try {
           const res = await api.transcribeAudio(blob, `mic.${extension}`, lang);
-          if (res.text?.trim()) {
+          if (res.text?.trim() && !handleMacRadioRequest(res.text, lang)) {
             setDraft((prev) => (prev ? `${prev} ${res.text.trim()}` : res.text.trim()));
           }
         } catch (err) {
@@ -645,7 +703,7 @@ export function ChatView({
         lang: string;
         continuous: boolean;
         interimResults: boolean;
-        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null;
         onerror: ((e: { error?: string }) => void) | null;
         onend: (() => void) | null;
         start: () => void;
@@ -656,11 +714,14 @@ export function ChatView({
       rec.interimResults = true;
       recRef.current = rec;
       const initialDraft = draft;
+      let finalDictation = "";
 
       rec.onresult = (ev) => {
         let transcript = "";
+        finalDictation = "";
         for (let i = 0; i < ev.results.length; ++i) {
           const item = ev.results[i]?.[0];
+          if (ev.results[i]?.isFinal && item?.transcript) finalDictation += item.transcript;
           if (item?.transcript) {
             transcript += item.transcript;
           }
@@ -676,7 +737,10 @@ export function ChatView({
           void startMediaRecorderFallback();
         }
       };
-      rec.onend = () => setListening(false);
+      rec.onend = () => {
+        setListening(false);
+        if (finalDictation && handleMacRadioRequest(finalDictation, lang)) setDraft(initialDraft);
+      };
       try {
         rec.start();
         setListening(true);
@@ -1906,6 +1970,19 @@ export function ChatView({
               </div>
             </div>
 
+        {radioNotice && (
+          <div role="status" className="flex items-start gap-3 border-t border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-100">
+            <div className="flex-1">
+              {radioNotice.text}
+              {radioNotice.retry ? (
+                <button type="button" className="mt-1 block font-semibold text-amber-300 underline" onClick={radioNotice.retry}>{radioNotice.label}</button>
+              ) : (
+                <a className="mt-1 block font-semibold text-amber-300 underline" href={MAC_RADIO_URL} target="_blank" rel="noopener noreferrer">{radioNotice.label}</a>
+              )}
+            </div>
+            <button type="button" onClick={() => setRadioNotice(null)} aria-label={t("media.close")}><X className="h-4 w-4" /></button>
+          </div>
+        )}
         {mediaNotice && (
           <div role="status" className="flex items-start gap-3 border-t border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-100">
             <div className="flex-1 whitespace-pre-line">
