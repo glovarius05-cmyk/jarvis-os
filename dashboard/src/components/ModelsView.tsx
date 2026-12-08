@@ -11,6 +11,7 @@ interface ModelsViewProps {
 
 export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
   const ui = useUiLabels();
+  const limitedOpenRouter = Boolean(data?.openrouter_nemotron_only);
   const [openrouterKey, setOpenrouterKey] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
   const [geminiKey, setGeminiKey] = useState("");
@@ -34,6 +35,10 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (limitedOpenRouter && (
+      (mainProvider === "openrouter" && !mainProviderModels.includes(mainModel)) ||
+      (auxProvider === "openrouter" && !auxProviderModels.includes(auxModel))
+    )) return;
     const updates: Record<string, unknown> = {
       model: {
         main_provider: mainProvider,
@@ -88,11 +93,13 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
   const rawMainModels = providers.find((p) => p.id === mainProvider)?.models ?? [];
   const mainProviderModels =
     mainProvider === "openrouter" ? rawMainModels.filter((m) => m.endsWith(":free")) : rawMainModels;
+  const allowCustomMain = mainProvider !== "openrouter" || !limitedOpenRouter;
   const isCustomMain = mainModel !== "" && !mainProviderModels.includes(mainModel);
 
   const rawAuxModels = providers.find((p) => p.id === auxProvider)?.models ?? [];
   const auxProviderModels =
     auxProvider === "openrouter" ? rawAuxModels.filter((m) => m.endsWith(":free")) : rawAuxModels;
+  const allowCustomAux = auxProvider !== "openrouter" || !limitedOpenRouter;
   const isCustomAux = auxModel !== "" && !auxProviderModels.includes(auxModel);
 
   return (
@@ -101,6 +108,8 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
         <h2 className="text-2xl font-semibold tracking-tight">{t("models.title")}</h2>
         <p className="mt-1 text-sm text-zinc-400">{t("models.subtitle")}</p>
       </header>
+
+      {limitedOpenRouter && <p className="text-xs text-zinc-400">{ui("Не отправляйте личные или конфиденциальные данные в бесплатные модели NVIDIA.")}</p>}
 
       {/* Provider readiness grid */}
       <section className="grid gap-3 md:grid-cols-2">
@@ -162,7 +171,7 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
               ))}
             </select>
             <select
-              value={isCustomMain ? "__custom__" : mainModel}
+              value={allowCustomMain && isCustomMain ? "__custom__" : mainModel}
               onChange={(e) => {
                 if (e.target.value === "__custom__") {
                   setMainModel("");
@@ -177,9 +186,9 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
                   {m}
                 </option>
               ))}
-              <option value="__custom__">{ui("✎ Custom model / Ввести вручную...")}</option>
+              {allowCustomMain && <option value="__custom__">{ui("✎ Custom model / Ввести вручную...")}</option>}
             </select>
-            {(isCustomMain || mainModel === "") && (
+            {allowCustomMain && (isCustomMain || mainModel === "") && (
               <input
                 value={mainModel}
                 onChange={(e) => setMainModel(e.target.value)}
@@ -210,7 +219,7 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
               ))}
             </select>
             <select
-              value={isCustomAux ? "__custom__" : auxModel}
+              value={allowCustomAux && isCustomAux ? "__custom__" : auxModel}
               onChange={(e) => {
                 if (e.target.value === "__custom__") {
                   setAuxModel("");
@@ -225,9 +234,9 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
                   {m}
                 </option>
               ))}
-              <option value="__custom__">{ui("✎ Custom model / Ввести вручную...")}</option>
+              {allowCustomAux && <option value="__custom__">{ui("✎ Custom model / Ввести вручную...")}</option>}
             </select>
-            {(isCustomAux || auxModel === "") && (
+            {allowCustomAux && (isCustomAux || auxModel === "") && (
               <input
                 value={auxModel}
                 onChange={(e) => setAuxModel(e.target.value)}
