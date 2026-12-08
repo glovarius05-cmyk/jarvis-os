@@ -120,6 +120,14 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
     "Allow microphone access for voice input.",
     "Zezwól na dostęp do mikrofonu, aby korzystać z dyktowania."
   ],
+  "Откройте Jarvis на экране и попробуйте снова.": [
+    "Bring Jarvis to the foreground and try again.",
+    "Otwórz Jarvis na ekranie i spróbuj ponownie.",
+  ],
+  "Не удалось начать запись. Попробуйте ещё раз.": [
+    "Could not start recording. Try again.",
+    "Nie udało się rozpocząć nagrywania. Spróbuj ponownie.",
+  ],
   "Ошибка микрофона": [
     "Microphone error",
     "Błąd mikrofonu"
@@ -167,6 +175,18 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
   "Чаты": [
     "Chats",
     "Czaty"
+  ],
+  "Проверить почту": ["Check email", "Sprawdź pocztę"],
+  "Проверить календарь": ["Check calendar", "Sprawdź kalendarz"],
+  "Сводка писем за сегодня": ["Summary of today's emails", "Podsumowanie dzisiejszych wiadomości"],
+  "Встречи и события на эту неделю": ["Meetings and events this week", "Spotkania i wydarzenia w tym tygodniu"],
+  "Проверь мою почту за сегодня: покажи отправителей, темы и краткое содержание. Не меняй статус писем, ничего не отправляй. Если почта не подключена, сообщи об этом.": [
+    "Check today's email: list senders, subjects and brief summaries. Do not mark messages as read or send anything. If email is not connected, say so.",
+    "Sprawdź dzisiejszą pocztę: podaj nadawców, tematy i krótkie streszczenia. Nie zmieniaj statusu wiadomości i nic nie wysyłaj. Jeśli poczta nie jest połączona, powiedz o tym.",
+  ],
+  "Какие встречи и события у меня в Google Календаре на этой неделе? Ничего не создавай и не меняй. Если календарь не подключён, сообщи об этом.": [
+    "What meetings and events are in my Google Calendar this week? Do not create or change events. If the calendar is not connected, say so.",
+    "Jakie spotkania i wydarzenia mam w Kalendarzu Google w tym tygodniu? Niczego nie twórz ani nie zmieniaj. Jeśli kalendarz nie jest połączony, powiedz o tym.",
   ],
   "Jarvis OS готов к работе": [
     "Jarvis OS is ready",
@@ -667,6 +687,10 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
   "Не удалось открыть ссылку. Проверь, что на телефоне есть браузер.": [
     "Could not open the link. Check that a browser is installed.",
     "Nie udało się otworzyć linku. Sprawdź, czy masz zainstalowaną przeglądarkę."
+  ],
+  "Не удалось открыть Square. Проверьте, что приложение установлено, и повторите.": [
+    "Could not open Square. Check that it is installed and try again.",
+    "Nie udało się otworzyć Square. Sprawdź, czy aplikacja jest zainstalowana, i spróbuj ponownie.",
   ],
   "Распознана команда телефона. Действие откроется после выбора.": [
     "Phone command recognized. Choose an action to continue.",

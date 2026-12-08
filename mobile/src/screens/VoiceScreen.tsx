@@ -36,11 +36,12 @@ import { VOICE_CATALOG } from "../constants/voices";
 import { useVoicePlayer } from "../hooks/useVoicePlayer";
 import type { VoiceLiveWsEvent } from "../types/api";
 import { waitForVoiceForeground } from "../utils/voiceStartup";
+import { openAndroidSquare } from "../utils/androidPhoneLauncher";
 import type { PhoneCommandResult } from "../utils/androidPhoneCommand";
 import { pushLiveTranscript, type TranscriptLine } from "../utils/liveTranscriptRows";
 import { createLiveUserTurn } from "../utils/liveUserTurn";
 import { dispatchMediaCommand, explicitlyNamesMediaService, formatMediaResult, isLikelyMediaCommand, safeSpotifySearchLink } from "../utils/mediaCommands";
-import { classifyLocalVoiceCommand, MEDIA_HOME, type LocalVoiceCommand, type MediaService } from "../utils/localVoiceCommand";
+import { classifyLocalVoiceCommand, MEDIA_HOME, openLocalMediaHome, type LocalVoiceCommand, type MediaService } from "../utils/localVoiceCommand";
 import { musicProviderSearchUrl, type MusicProvider } from "../utils/musicProviders";
 import { spotifyTrackUrl } from "../utils/spotifySearch";
 import { searchYoutube, youtubeSearchUrl, youtubeWatchUrl } from "../utils/youtubeSearch";
@@ -364,7 +365,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
               !localActionOpen.current && !mediaCommandBusy.current && finalUserInput) {
             mediaCommandBusy.current = true;
             void (async () => {
-              const result = (local && local.kind === "phone") || usesLegacyLocalPreference(musicProviderRef.current, finalUserInput)
+              const result = (local && (local.kind === "phone" || local.kind === "square")) || usesLegacyLocalPreference(musicProviderRef.current, finalUserInput)
                 ? null : await dispatchMediaCommand(client, finalUserInput, dictationLanguage);
               if (wsRef.current !== ws) return;
               if (result) {
@@ -478,17 +479,28 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
   };
 
   const applyLocalVoiceCommand = async (command: LocalVoiceCommand, text: string, source: "local" | "live") => {
-    if (command.kind === "phone") {
+    if (command.kind === "square") {
+      if (source === "local") appendLine("user", text);
+      const opened = await openAndroidSquare();
+      if (source === "live") localActionOpen.current = false;
+      if (!opened) {
+        appendLine("system", t("Не удалось открыть Square. Проверьте, что приложение установлено, и повторите."));
+      }
+    } else if (command.kind === "phone") {
       if (source === "local") appendLine("user", text);
       closeMediaSearch();
       appendLine("system", t("Распознана команда телефона. Действие откроется после выбора."));
       setPhoneDraft(command.command);
     } else if (command.kind === "open") {
-      if (source === "live") {
+      if (source === "local") appendLine("user", text);
+      const result = await openLocalMediaHome(command.service, source, (url) => Linking.openURL(url));
+      if (result === "show_button") {
         setMediaSheet({ state: "open", query: "", service: command.service });
       } else {
-        appendLine("user", text);
-        await openMediaUrl(MEDIA_HOME[command.service], command.service);
+        if (source === "live") localActionOpen.current = false;
+        if (result === "failed") {
+          Alert.alert(command.service, t("Не удалось открыть ссылку. Проверь, что на телефоне есть браузер."));
+        }
       }
     } else {
       await runMediaSearch(command.service, command.query, source === "local" ? text : undefined);
@@ -497,7 +509,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
 
   const dispatchLocalVoiceInput = async (text: string, language = dictationLanguage): Promise<boolean> => {
     const command = classifyLocalVoiceCommand(text, Platform.OS === "android", language, musicProviderRef.current);
-    if ((!command || command.kind !== "phone") && isLikelyMediaCommand(text) &&
+    if ((!command || (command.kind !== "phone" && command.kind !== "square")) && isLikelyMediaCommand(text) &&
         !usesLegacyLocalPreference(musicProviderRef.current, text)) {
       if (mediaCommandBusy.current) return true;
       mediaCommandBusy.current = true;
