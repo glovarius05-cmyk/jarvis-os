@@ -128,6 +128,7 @@ const QUICK_START_PROMPTS = [
 
 import { parseMediaSearch, type MediaSearch, type MusicProvider } from "../mediaSearch";
 import { MediaSearchCard } from "./MediaSearchCard";
+import { parseSpotifastSearch } from "../hooks/spotifastSearch";
 import { MAC_RADIO_DEFAULT, MAC_RADIO_URL, isMacRadioClient, openMacRadio, parseMacRadio, playMacRadio } from "../hooks/macRadio";
 
 const macRadioCopy = {
@@ -231,9 +232,23 @@ export function ChatView({
     return true;
   };
 
+  const [spotifastNotice, setSpotifastNotice] = useState<ReturnType<typeof parseSpotifastSearch>>(null);
+  const handleSpotifastRequest = (text: string) => {
+    if (!isMacRadioClient(navigator.platform, navigator.maxTouchPoints)) return false;
+    const link = parseSpotifastSearch(text);
+    if (!link) return false;
+    setMediaNotice(null);
+    setMediaSearch(null);
+    setSpotifastNotice(link);
+    try {
+      window.location.assign(link.uri);
+    } catch { /* Browsers can block external apps. Leave a user-clicked link visible. */ }
+    return true;
+  };
+
   const mediaRequestBusy = useRef(false);
   const handleMediaRequest = async (text: string, language: UiLang) => {
-    if (handleMacRadioRequest(text, language)) return true;
+    if (handleSpotifastRequest(text) || handleMacRadioRequest(text, language)) return true;
     if ((musicProvider === "deezer" || musicProvider === "yandex-music") && !explicitlyNamesMediaService(text)) {
       setMediaNotice(null);
       return showMediaSearch(text);
@@ -643,7 +658,7 @@ export function ChatView({
         const extension = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
         try {
           const res = await api.transcribeAudio(blob, `mic.${extension}`, lang);
-          if (res.text?.trim() && !handleMacRadioRequest(res.text, lang)) {
+          if (res.text?.trim() && !handleSpotifastRequest(res.text) && !handleMacRadioRequest(res.text, lang)) {
             setDraft((prev) => (prev ? `${prev} ${res.text.trim()}` : res.text.trim()));
           }
         } catch (err) {
@@ -739,7 +754,7 @@ export function ChatView({
       };
       rec.onend = () => {
         setListening(false);
-        if (finalDictation && handleMacRadioRequest(finalDictation, lang)) setDraft(initialDraft);
+        if (finalDictation && (handleSpotifastRequest(finalDictation) || handleMacRadioRequest(finalDictation, lang))) setDraft(initialDraft);
       };
       try {
         rec.start();
@@ -1981,6 +1996,22 @@ export function ChatView({
               )}
             </div>
             <button type="button" onClick={() => setRadioNotice(null)} aria-label={t("media.close")}><X className="h-4 w-4" /></button>
+          </div>
+        )}
+        {spotifastNotice && (
+          <div role="status" className="flex items-start gap-3 border-t border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-100">
+            <div className="flex-1">
+              <p>{lang === "ru" ? "Если приложение не открылось, нажми кнопку ниже и подтверди открытие в браузере." : lang === "pl" ? "Jeśli aplikacja się nie otworzyła, kliknij poniżej i potwierdź w przeglądarce." : "If the app did not open, click below and confirm in your browser."}</p>
+              <div className="mt-1 flex flex-wrap gap-x-4">
+                <a className="font-semibold text-amber-300 underline" href={spotifastNotice.uri}>
+                  {lang === "ru" ? "Открыть в Spotifast" : lang === "pl" ? "Otwórz w Spotifast" : "Open in Spotifast"}
+                </a>
+                <a className="text-amber-300 underline" href={spotifastNotice.web} target="_blank" rel="noopener noreferrer">
+                  {lang === "ru" ? "Открыть в браузере" : lang === "pl" ? "Otwórz w przeglądarce" : "Open in browser"}
+                </a>
+              </div>
+            </div>
+            <button type="button" onClick={() => setSpotifastNotice(null)} aria-label={t("media.close")}><X className="h-4 w-4" /></button>
           </div>
         )}
         {mediaNotice && (

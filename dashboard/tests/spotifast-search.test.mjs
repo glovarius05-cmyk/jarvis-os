@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+import ts from "typescript";
+const source = fs.readFileSync(new URL("../src/hooks/spotifastSearch.ts", import.meta.url), "utf8");
+const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }});
+const { parseSpotifastSearch } = await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
+
+test("explicit find intents route title and artist to native search", () => {
+  for (const text of [
+    "Джарвис, найди Get Lucky группы Daft Punk в Спотифасте!",
+    "Найди в Spotifast: Get Lucky Daft Punk",
+    "Find Get Lucky by Daft Punk in Spotifast",
+    "Znajdź Get Lucky Daft Punk w Spotifast",
+  ]) assert.deepEqual(parseSpotifastSearch(text), {
+    uri: "spotify:search:Get%20Lucky%20Daft%20Punk", web: "https://open.spotify.com/search/Get%20Lucky%20Daft%20Punk",
+  });
+  assert.equal(parseSpotifastSearch("Найди песню Гет Лаки в споти фасте")?.uri, "spotify:search:Get%20Lucky");
+  assert.equal(parseSpotifastSearch("Найди A&B в Спотифасте")?.uri, "spotify:search:A%26B");
+});
+
+test("does not interpret browser search, playback, or untrusted destinations as a native command", () => {
+  for (const text of [
+    "Найди песню Get Lucky в Spotify", "Включи Get Lucky в Spotifast",
+    "Найди Get Lucky в Spotifast и включи радио", "Найди https://example.com в Spotifast",
+    "Найди spotify:track:x в Spotifast", "Найди x;\n в Spotifast", "Что такое Spotifast",
+    "Найди в Spotifast",
+  ]) assert.equal(parseSpotifastSearch(text), null, text);
+});
