@@ -6,7 +6,7 @@ import unicodedata
 from dataclasses import dataclass
 
 SERVICES = {
-    "spotify": r"spotify|спотифай|спотифае|спотифи|spotifast",
+    "spotify": r"spotify|спотифай|спотифае|спотифи",
     "youtube_music": r"youtube\s+music|ютуб\s+(?:мьюзик|музык[ауе])",
     "apple_music": r"apple\s+music|эпп?л\s+(?:мьюзик|музык[ауе])",
     "music_assistant": r"music\s+assistant|музик\s+ассистент",

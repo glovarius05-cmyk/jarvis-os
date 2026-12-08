@@ -17,3 +17,12 @@ If the browser blocks opening a tab from dictation, the chat offers a
 clickable action that opens the tab and continues the original command.
 Enable pop-ups only for your trusted Jarvis dashboard if you want hands-free
 opening. The existing private SSH tunnel must still be active.
+
+### Search in the installed Spotifast app on Mac
+
+Say “Найди Get Lucky группы Daft Punk в Спотифасте”. Jarvis passes a
+Spotify search URI to the Mac. If the browser asks, choose **Open Spotifast.app**.
+If it blocks opening from voice, **Open in Spotifast** is available as a clickable
+fallback. The app executes its own search; Jarvis does not start playback.
+Requests naming Spotify rather than Spotifast still use web search.
+No Music Assistant or new OAuth connection is needed.
