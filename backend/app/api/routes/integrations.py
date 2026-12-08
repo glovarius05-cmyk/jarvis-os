@@ -497,8 +497,13 @@ async def handle_provider_webhook(
     container: AppContainer = Depends(get_container),
 ) -> dict[str, Any]:
     """Ingest external webhooks with signature verification and deduplication."""
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > 262_144:
+            raise HTTPException(status_code=413, detail="Webhook payload too large (max 256 KiB)")
+        raw.extend(chunk)
     try:
-        payload = await request.json()
+        payload = json.loads(bytes(raw).decode("utf-8", errors="replace")) if raw else {}
     except Exception:
         payload = {}
     headers = dict(request.headers)

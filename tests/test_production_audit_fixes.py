@@ -131,6 +131,12 @@ def test_webhook_and_stt_payload_limits_return_413(tmp_path: Path) -> None:
         )
         assert r_hook.status_code == 413
 
+        r_integ_hook = client.post(
+            "/api/integrations/webhooks/slack",
+            content=oversized_webhook,
+        )
+        assert r_integ_hook.status_code == 413
+
         oversized_b64 = "A" * (36 * 1024 * 1024)
         r_stt = client.post(
             "/api/voice/stt-base64",

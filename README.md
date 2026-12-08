@@ -76,7 +76,7 @@ Jarvis OS runs directly on a dedicated Linux host (no Docker Compose).
 1. Clone the repository and run the installation script (creates `.venv`, installs backend dependencies, builds `dashboard/dist` from `package-lock.json`):
 
 ```bash
-git clone --branch v1.0.0 --single-branch https://github.com/glovarius05-cmyk/jarvis-os.git
+git clone --branch main --single-branch https://github.com/glovarius05-cmyk/jarvis-os.git
 cd jarvis-os
 cp .env.example .env
 ./scripts/install.sh

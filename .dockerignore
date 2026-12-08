@@ -20,8 +20,10 @@ dashboard/node_modules
 dashboard/dist
 mobile/
 dist-apk/
+jarvis-os-android-apk/
 tests/
 docs/
 vendor/
+*.patch
 *.log
 .DS_Store

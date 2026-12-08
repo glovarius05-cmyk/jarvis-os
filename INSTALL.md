@@ -19,7 +19,7 @@ Direct host execution on a dedicated Linux server (via `systemd`, without Docker
 
 2. Clone the repository into `/opt/jarvis-os` and run installation (separated from launch):
    ```bash
-   sudo -u jarvis git clone --branch v1.0.0 --single-branch https://github.com/glovarius05-cmyk/jarvis-os.git /opt/jarvis-os
+   sudo -u jarvis git clone --branch main --single-branch https://github.com/glovarius05-cmyk/jarvis-os.git /opt/jarvis-os
    cd /opt/jarvis-os
    sudo -u jarvis ./scripts/install.sh
    ```

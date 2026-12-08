@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| `1.0.0-rc.1` | Yes (Release Candidate) |
-| `< 1.0.0-rc.1` | No |
+| `1.0.x` (`main`) | Yes (Production Release) |
+| `< 1.0.0` | No |
 
 ## Security Architecture Highlights
 

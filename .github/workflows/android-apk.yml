@@ -9,6 +9,9 @@ on:
       - "mobile/**"
       - ".github/workflows/android-apk.yml"
 
+permissions:
+  contents: read
+
 jobs:
   android-apk:
     runs-on: ubuntu-latest
@@ -54,6 +57,11 @@ jobs:
         run: ./gradlew assembleRelease --no-daemon
 
       - name: Ensure APK is signed for direct installation
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASS: ${{ secrets.ANDROID_STORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           set -euo pipefail
           OUT_DIR="mobile/android/app/build/outputs/apk/release"
@@ -64,7 +72,15 @@ jobs:
             exit 1
           fi
           BT_DIR="$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/"* | sort -V | tail -n 1)"
-          if "$BT_DIR/apksigner" verify "$RAW_APK" >/dev/null 2>&1; then
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_STORE_PASS" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            KEYSTORE="$RUNNER_TEMP/release.keystore"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+            "$BT_DIR/zipalign" -f -p 4 "$RAW_APK" dist-apk/aligned.apk
+            "$BT_DIR/apksigner" sign --ks "$KEYSTORE" --ks-pass "pass:$ANDROID_STORE_PASS" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" --key-pass "pass:${ANDROID_KEY_PASS:-$ANDROID_STORE_PASS}" \
+              --out dist-apk/jarvis-os-android.apk dist-apk/aligned.apk
+            rm -f dist-apk/aligned.apk "$KEYSTORE"
+          elif "$BT_DIR/apksigner" verify "$RAW_APK" >/dev/null 2>&1; then
             cp "$RAW_APK" dist-apk/jarvis-os-android.apk
           else
             KEYSTORE="$HOME/.android/debug.keystore"
