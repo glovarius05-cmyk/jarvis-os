@@ -20,6 +20,7 @@ import websockets
 
 from app.api.deps import get_container
 from app.container import AppContainer
+from app.voice.media_commands import SPOTIFY_LINK_TOOL, explicit_spotify_search_link, spotify_search_link
 from app.voice.radio_commands import RADIO_LIST_TOOL, gemini_radio_declarations, read_radio_catalog
 from app.hub.permissions import ExecutionContext
 from app.security.auth import extract_request_session_token
@@ -190,6 +191,10 @@ def _build_live_system_instruction(
                 "zoom_delete_meeting, gmail_search_messages, gmail_get_message, gmail_create_draft, integration_search_tools и integration_execute_tool. "
                 "Для удаления встречи в Zoom сначала найди meeting_id через zoom_list_meetings, затем вызови zoom_delete_meeting(meeting_id='...').",
                 "Если пользователь просит записать заметку, идею или найти/прочитать заметки во Втором мозге (Obsidian Vault) - ОБЯЗАТЕЛЬНО вызови vault_write (сохраняй в wiki/notes/<slug>.md), vault_edit, vault_search, vault_read или vault_list.",
+                "Если пользователь просит найти песню в Spotify, вызови jarvis_spotify_search_link "
+                "с названием песни и исполнителем, если назван. Это даёт ссылку на поиск; не отказывай, "
+                "не обещай найти точную запись в каталоге и не запускай воспроизведение. "
+                "После вызова скажи, что ссылка на поиск на экране; не читай URL вслух.",
                 "Для ясной явной команды включить радиостанцию на Mac или Android сразу вызови "
                 "mcp__music_assistant__radio_play с названием и устройством, без повторного подтверждения. "
                 "Не заменяй запуск показом каталога. Не говори «включаю», пока инструмент не подтвердит команду. "
@@ -632,6 +637,11 @@ def _build_live_tools(*, include_composio: bool = False, include_office: bool = 
         )
 
     decls.extend(gemini_radio_declarations())
+    decls.append({
+        "name": SPOTIFY_LINK_TOOL,
+        "description": "When the user asks to find music in Spotify, use this tool to show a clickable Spotify search link. Pass only the user's song title and artist if mentioned. This is a link creator, not an audio or catalog integration; never use it to claim playback.",
+        "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]},
+    })
     if include_office:
         decls.append({
             "name": _OFFICE_TOOL,
@@ -743,12 +753,12 @@ async def ws_voice_live(websocket: WebSocket) -> None:
     assistant_buf: list[str] = []
 
     def _flush_transcripts() -> None:
-        if not session_id:
-            return
         u_text = "".join(user_buf).strip()
         a_text = "".join(assistant_buf).strip()
         user_buf.clear()
         assistant_buf.clear()
+        if not session_id:
+            return
         try:
             if u_text:
                 container.sessions.add_message(session_id, "user", u_text, provider="gemini-live", model=model)
@@ -843,6 +853,7 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                 async def _gemini_to_browser() -> None:
                     nonlocal setup_complete, tool_pending, mobile_interruptions
                     mobile_playback_started = False
+                    spotify_turn_link = None
                     async for raw in gemini_ws:
                         data = json.loads(raw)
                         if "setupComplete" in data:
@@ -882,20 +893,25 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                                         await websocket.send_json({"type": "end_conversation", "reason": "tool_call"})
                                         return
                                     await websocket.send_json({"type": "tool", "name": fc_name, "status": "running"})
+                                    spotify_link = None
                                     try:
-                                        if fc_name == _OFFICE_TOOL and (native_android or legacy_mobile or not with_tools):
+                                        if fc_name == SPOTIFY_LINK_TOOL:
+                                            spotify_link = spotify_search_link(fc_args.get("query"), language) if with_tools and set(fc_args) == {"query"} else None
+                                            if spotify_link:
+                                                spotify_turn_link = spotify_link
+                                            result = spotify_link["message"] if spotify_link else "A valid song or artist name is required."
+                                        elif fc_name == _OFFICE_TOOL and (native_android or legacy_mobile or not with_tools):
                                             raise ValueError("LibreOffice is not enabled for this voice session")
-                                        result = await container.hub.call_tool(
-                                            brain=active_brain,
-                                            name=fc_name,
-                                            args=fc_args,
-                                            run_mode=voice_ctx.run_mode,
-                                            session_id=voice_ctx.session_id,
-                                            context=voice_ctx,
-                                            source="voice_live",
-                                        )
+                                        else:
+                                            result = await container.hub.call_tool(
+                                                brain=active_brain, name=fc_name, args=fc_args, run_mode=voice_ctx.run_mode,
+                                                session_id=voice_ctx.session_id, context=voice_ctx, source="voice_live",
+                                            )
                                     except Exception as exc:  # noqa: BLE001
                                         result = f"Tool error: {exc}"
+                                    # The client receives a fixed, clickable search link rather than raw tool output.
+                                    if spotify_link:
+                                        await websocket.send_json({"type": "spotify_search_link", **spotify_link})
                                     logger.info(
                                         "Gemini Live toolResult: %s len=%d",
                                         fc_name,
@@ -930,6 +946,7 @@ async def ws_voice_live(websocket: WebSocket) -> None:
 
                         interrupted = bool(sc.get("interrupted"))
                         if interrupted:
+                            spotify_turn_link = None
                             if mobile_audio is not None:
                                 mobile_interruptions += 1
                                 mobile_audio.reset()
@@ -974,6 +991,14 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                                             await websocket.send_json(packet)
 
                         if sc.get("turnComplete"):
+                            parsed_link = explicit_spotify_search_link("".join(user_buf), language)
+                            link = parsed_link or spotify_turn_link
+                            if link:
+                                if link != spotify_turn_link:
+                                    await websocket.send_json({"type": "spotify_search_link", **link})
+                                # Keep the verified link instead of a contradictory generated reply.
+                                assistant_buf[:] = [f"{link['message']} [{link['label']}]({link['open_url']})"]
+                            spotify_turn_link = None
                             has_tail = await _finish_mobile_audio()
                             _flush_transcripts()
                             if not mobile_playback_started or has_tail:

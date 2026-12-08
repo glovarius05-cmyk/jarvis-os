@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.api.deps import get_container
 from app.api.routes.integrations import spotify_redirect_uri
 from app.container import AppContainer
-from app.voice.media_commands import parse_command, select_device, select_track
+from app.voice.media_commands import explicit_spotify_search_link, parse_command, select_device, select_track
 
 router = APIRouter(prefix="/api/media", tags=["media"])
 Service = Literal["spotify", "music_assistant", "youtube_music", "apple_music"]
@@ -265,6 +265,9 @@ _COPY = {
 
 @router.post("/command")
 async def command(payload: Command, container: AppContainer = Depends(get_container)):
+    link = explicit_spotify_search_link(payload.text, payload.language)
+    if link:
+        return {"handled": True, **link}
     prefs = _prefs(container)
     intent = parse_command(payload.text, prefs["service"])
     if intent is None:

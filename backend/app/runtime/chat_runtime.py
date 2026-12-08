@@ -25,6 +25,7 @@ from app.runtime.honesty_guard import apply_honesty_guard
 from app.runtime.sessions import SessionStore
 from app.runtime.telemetry import TraceStore
 from app.runtime.usage import UsageStore
+from app.voice.media_commands import explicit_spotify_search_link
 from app.voice.radio_commands import parse_radio_command, run_radio_command
 
 Writer = Callable[[dict[str, Any]], Awaitable[None]]
@@ -299,11 +300,15 @@ class ChatRuntime:
 
         try:
             radio_command = parse_radio_command(user_text)
-            if radio_command is not None:
-                answer = await run_radio_command(
-                    self._hub, radio_command, brain=brain, session_id=session_id,
-                    run_mode=run_mode, language=language, source="chat",
-                )
+            spotify_link = explicit_spotify_search_link(user_text, language)
+            if spotify_link or radio_command is not None:
+                if spotify_link:
+                    answer = f"{spotify_link['message']} [{spotify_link['label']}]({spotify_link['open_url']})"
+                else:
+                    answer = await run_radio_command(
+                        self._hub, radio_command, brain=brain, session_id=session_id,
+                        run_mode=run_mode, language=language, source="chat",
+                    )
                 saved = self._sessions.add_message(
                     session_id, "assistant", answer, provider=provider, model=model,
                     meta={"trace_id": trace_handle.trace_id if trace_handle is not None else ""},
