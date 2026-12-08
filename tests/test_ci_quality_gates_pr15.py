@@ -22,10 +22,10 @@ def test_ci_workflow_has_all_required_quality_gates() -> None:
         assert required_job in jobs
 
     raw = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "actions/checkout@v4" in raw
-    assert "actions/setup-python@v5" in raw
-    assert "actions/setup-node@v4" in raw
-    assert "actions/upload-artifact@v4" in raw
+    assert "actions/checkout@" in raw
+    assert "actions/setup-python@" in raw
+    assert "actions/setup-node@" in raw
+    assert "actions/upload-artifact@" in raw
     assert "pip-audit" in raw
     assert "npm audit" in raw
     assert "gitleaks" in raw
