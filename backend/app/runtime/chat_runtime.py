@@ -299,7 +299,7 @@ class ChatRuntime:
 
         try:
             radio_command = parse_radio_command(user_text)
-            if radio_command is not None and radio_command[0] == 'list':
+            if radio_command is not None:
                 answer = await run_radio_command(
                     self._hub, radio_command, brain=brain, session_id=session_id,
                     run_mode=run_mode, language=language, source="chat",

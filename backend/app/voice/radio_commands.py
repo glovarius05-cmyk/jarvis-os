@@ -9,9 +9,9 @@ SHOW = re.compile(
     r'|(?:włącz|uruchom) radio|pokaż (?:stacje radiowe|listę stacji))$',
     re.IGNORECASE,
 )
-TARGET = r'(mac(?:u)?|мак(?:е)?|android(?:zie)?|андроид(?:е)?|телефон(?:е)?(?: android| андроид)?)'
-ON_DEVICE = re.compile(rf' (?:на|on|na) {TARGET}$', re.IGNORECASE)
-PLAY = re.compile(r'^(?:включи|запусти|поставь|play|włącz|uruchom) (?:(?:радио|radio) (.+)|(paradise|парадайз|парадайс))$', re.IGNORECASE)
+TARGET = r'(mac(?:book)?(?:u)?|мак(?:бук)?(?:е)?|android(?:zie)?|андроид(?:е)?|телефон(?:е)?(?: android| андроид)?)'
+ON_DEVICE = re.compile(rf' (?:на|on|na) (?:(?:мо[её]м|my|moim) )?{TARGET}$', re.IGNORECASE)
+PLAY = re.compile(r'^(?:включи|запусти|поставь|play|włącz|uruchom)(?:,? (?:мне|пожалуйста),?)* (?:(?:радио|radio) (.+)|(paradise|парадайз|парадайс))$', re.IGNORECASE)
 PAUSE = re.compile(r'^(?:поставь радио(?: .+)? на паузу|приостанови радио|pause (?:the )?radio|wstrzymaj radio)$', re.IGNORECASE)
 
 
