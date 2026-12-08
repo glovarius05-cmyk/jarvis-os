@@ -97,7 +97,7 @@ jobs:
           fi
 
       - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: jarvis-os-android-apk
           path: dist-apk/jarvis-os-android.apk
