@@ -96,9 +96,14 @@ jobs:
             rm -f dist-apk/aligned.apk
           fi
 
+      - name: Record the source revision
+        run: printf '%s\n' "$GITHUB_SHA" > dist-apk/source-revision.txt
+
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: jarvis-os-android-apk
-          path: dist-apk/jarvis-os-android.apk
+          path: |
+            dist-apk/jarvis-os-android.apk
+            dist-apk/source-revision.txt
           retention-days: 30
