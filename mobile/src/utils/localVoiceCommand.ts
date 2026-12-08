@@ -11,9 +11,25 @@ export const MEDIA_HOME: Record<MediaService, string> = {
   ...MUSIC_HOME,
 };
 export type LocalVoiceCommand =
+  | { kind: "square" }
   | { kind: "phone"; command: NonNullable<PhoneCommandResult> }
   | { kind: "open"; service: MediaService }
   | { kind: "search"; service: MediaService; query: string };
+
+/** Explicit YouTube launches use the same OS link in dictation and Gemini Live. */
+export async function openLocalMediaHome(
+  service: MediaService,
+  source: "local" | "live",
+  open: (url: string) => Promise<unknown>,
+): Promise<"opened" | "show_button" | "failed"> {
+  if (source === "live" && service !== "YouTube") return "show_button";
+  try {
+    await open(MEDIA_HOME[service]);
+    return "opened";
+  } catch {
+    return source === "live" ? "show_button" : "failed";
+  }
+}
 
 // Map only explicit, selected-language command heads; the existing Android parser
 // still validates the full action, number/name and draft. Never touch dictated content.
@@ -48,6 +64,9 @@ export function classifyLocalVoiceCommand(
   const normalized = mobileVoiceInput(text);
   const input = canonicalCommand(normalized, language);
   if (!input || /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(input)) return null;
+  if (isAndroid && /^(?:(?:открой|запусти)\s+(?:плеер|square|скв[эе]й?р)|(?:open|launch)\s+(?:(?:the\s+)?player|square)|(?:otwórz|uruchom)\s+(?:odtwarzacz|square))$/iu.test(normalized)) {
+    return { kind: "square" };
+  }
   const phone = isAndroid ? parsePhoneCommand(input) : null;
   if (phone) return { kind: "phone", command: phone };
   const explicitMusic = parseMusicCommand(normalized, language, musicProvider, true);

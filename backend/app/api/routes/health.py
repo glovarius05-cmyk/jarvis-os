@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 
@@ -57,6 +60,11 @@ def _check_readiness(container: AppContainer, *, include_details: bool = False) 
     return ready, checks
 
 
+def _release_identity() -> dict[str, str]:
+    revision = os.environ.get("JARVIS_RELEASE_SHA", "").strip()
+    return {"revision": revision} if re.fullmatch(r"[0-9a-f]{40}", revision) else {}
+
+
 @router.get("/health")
 @router.get("/api/health")
 def health(container: AppContainer = Depends(get_container)) -> dict:
@@ -64,6 +72,7 @@ def health(container: AppContainer = Depends(get_container)) -> dict:
         "status": "ok",
         "version": APP_VERSION,
         "fts_enabled": container.sessions.fts_enabled,
+        **_release_identity(),
     }
 
 
@@ -82,7 +91,7 @@ def ready(response: Response, container: AppContainer = Depends(get_container)) 
 
 @router.get("/api/version")
 def version() -> dict:
-    return {"version": APP_VERSION}
+    return {"version": APP_VERSION, **_release_identity()}
 
 
 @router.get("/api/system/status")

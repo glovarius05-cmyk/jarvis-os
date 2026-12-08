@@ -1,0 +1,10 @@
+# Direct-host release and rollback
+
+Use a single reviewed full Git commit for the server code, the dashboard, and the Android package. Docker Compose is not part of this deployment.
+
+1. Merge the reviewed PR only when the required GitHub checks are green. Record the full `main` commit. Download the dashboard from the successful CI run with the same `headSha`: its artifact is named `dashboard-dist-<sha>`.
+2. Use a successful Android build with the same `headSha`. The Android artifact contains `source-revision.txt`. Do not publish a CI APK merely because it is signed: verify the installed release's signer, the app ID, and that `versionCode` increased. If the CI signer is different, the authorized release operator signs locally with the existing key and verifies the result. Never publish or commit the keystore.
+3. Stage the checked-out code and web artifact; keep the prior Git revision, web entry point/assets and release environment. Validate tests and dependencies first. Use fast-forward deploys on the direct systemd host. Add new fingerprinted assets before atomically swapping the entry point. Do not change user state, credentials, integration settings, or erase old assets during this step.
+4. Set `JARVIS_RELEASE_SHA` to this full commit in the Jarvis systemd environment, then reload the unit and restart Jarvis only. Verify HTTPS, the intended dashboard file, `/api/health` and `/api/version` revisions, `/ready` when enabled, and that privileged settings still require authentication.
+5. Roll back immediately if a post-deployment check fails: restore the previous code pointer, dashboard entry point and release environment, then restart Jarvis and recheck. Do not restore user data as part of a code-only rollback. A separately reviewed schema migration must have its own tested rollback plan.
+6. Tag the exact verified revision and publish the signed APK, dashboard archive and a manifest with the full revision, SHA-256 sums, build links and device-test status. Mark physical checks as unverified until they are performed.
