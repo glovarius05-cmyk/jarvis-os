@@ -314,7 +314,12 @@ export function ChatView({
   selectedIdRef.current = selectedId;
 
   const geminiLive = useGeminiLive({
-    onUserTurn: (text) => { void handleMediaRequest(text, lang); },
+    onUserTurn: (text) => {
+      if (handleSpotifastRequest(text)) return true;
+      setSpotifastNotice(null);
+      void handleMediaRequest(text, lang);
+      return false;
+    },
     onTranscript: () => {
       const sid = selectedIdRef.current;
       if (sid) {
@@ -2005,9 +2010,6 @@ export function ChatView({
               <div className="mt-1 flex flex-wrap gap-x-4">
                 <a className="font-semibold text-amber-300 underline" href={spotifastNotice.uri}>
                   {lang === "ru" ? "Открыть в Spotifast" : lang === "pl" ? "Otwórz w Spotifast" : "Open in Spotifast"}
-                </a>
-                <a className="text-amber-300 underline" href={spotifastNotice.web} target="_blank" rel="noopener noreferrer">
-                  {lang === "ru" ? "Открыть в браузере" : lang === "pl" ? "Otwórz w przeglądarce" : "Open in browser"}
                 </a>
               </div>
             </div>
