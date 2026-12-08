@@ -39,20 +39,23 @@ def test_named_stations_replace_queue_without_touching_other_devices(adapter, mo
 
     dispatch = adapter["dispatch"]
     monkeypatch.setitem(dispatch.__globals__, "api", api)
-    for name in ("KEXP", "RMF FM"):
-        assert name in dispatch("radio_play", {"device": "mac", "station": name})["message"]
+    for name in ("KEXP", "KXP", "кей экс пи", "RMF FM"):
+        assert ("RMF FM" if name == "RMF FM" else "KEXP") in dispatch("radio_play", {"device": "mac", "station": name})["message"]
     assert writes == [
+        {"queue_id": "m", "media": "library://radio/3", "option": "replace"},
+        {"queue_id": "m", "media": "library://radio/3", "option": "replace"},
         {"queue_id": "m", "media": "library://radio/3", "option": "replace"},
         {"queue_id": "m", "media": radio_uri, "option": "replace"},
     ]
     for name in ("Station Not Found", "SomaFM", "http://localhost/test"):
         with pytest.raises(adapter["PlaybackError"]):
             dispatch("radio_play", {"device": "mac", "station": name})
-    assert len(writes) == 2
+    assert len(writes) == 4
 
 
 @pytest.mark.parametrize(("text", "expected"), [
     ("Джарвис, включи радио KEXP на Маке!", ("play", "mac", "KEXP")),
+    ("Включи мне, пожалуйста, радио KXP на моём Макбуке", ("play", "mac", "KXP")),
     ("play radio ESKA ROCK on Mac", ("play", "mac", "ESKA ROCK")),
     ("Włącz radio RMF FM na Macu", ("play", "mac", "RMF FM")),
     ("поставь радио на паузу", ("pause", None, None)),
@@ -138,3 +141,44 @@ def test_browser_and_stt_return_catalog_without_using_llm_or_enabling_playback(t
         assert final["content"].startswith("Stacje w Music Assistant")
         assert "- ESKA ROCK\n- KEXP" in final["content"]
     assert calls == ["mcp__music_assistant__radio_list"] * 2
+
+
+def test_mac_offline_says_how_to_reconnect_without_playing(adapter, monkeypatch):
+    def api(command, **args):
+        assert command == "players/all"
+        return [{"name": "Mac", "player_id": "m", "available": False}]
+    dispatch = adapter["dispatch"]
+    monkeypatch.setitem(dispatch.__globals__, "api", api)
+    with pytest.raises(adapter["PlaybackError"], match=r"127\.0\.0\.1:8095"):
+        dispatch("radio_play", {"device": "mac", "station": "KXP"})
+
+
+def test_named_radio_executes_through_chat_and_stt_without_llm(tmp_path, project_root, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.container import AppContainer
+    from app.main import create_app
+
+    ctr = AppContainer.build(code_dir=project_root, state_dir=tmp_path / "state", brains_dir=tmp_path / "brains")
+    calls = []
+
+    async def radio_play(**kwargs):
+        calls.append(kwargs["source"])
+        assert kwargs["name"] == "mcp__music_assistant__radio_play"
+        assert kwargs["args"] == {"station": "KXP", "device": "mac"}
+        return '{"message":"Music Assistant принял команду KEXP на Mac."}'
+
+    monkeypatch.setattr(ctr.hub, "call_tool", radio_play)
+    utterance = "Включи мне, пожалуйста, радио KXP на моём Макбуке"
+    with TestClient(create_app(ctr)) as client:
+        sid = client.post("/api/sessions", json={"title": "Radio"}).json()["id"]
+        voice = client.post("/api/voice/turn", json={"session_id": sid, "transcript": utterance, "language": "ru"})
+        assert voice.status_code == 200
+        assert "принял команду KEXP" in voice.json()["reply"]
+        with client.websocket_connect("/ws/chat") as socket:
+            assert socket.receive_json()["type"] == "hello"
+            socket.send_json({"type": "send", "session_id": sid, "content": utterance, "language": "ru"})
+            assert socket.receive_json()["type"] == "turn_start"
+            final = socket.receive_json()
+        assert final["type"] == "final"
+        assert "принял команду KEXP" in final["content"]
+    assert calls == ["voice", "chat"]

@@ -140,6 +140,14 @@ def resolve_station(value):
     if key in {'paradise', 'radio paradise', 'парадайз', 'парадайс', 'радио парадайз', 'радио парадайс'}:
         query, key = STATION, name_key(STATION)
     library = library_stations()
+    # Correct the known speech recognition error only for a saved KEXP.
+    if key in {'kxp', 'k xp', 'кей экс пи', 'кей и экс пи', 'кей е экс пи', 'к эксп'}:
+        exact = [item for item in library if name_key(item['name']) == key]
+        if exact:
+            return choose_station(exact)
+        saved_kexp = [item for item in library if name_key(item['name']) == 'kexp']
+        if saved_kexp:
+            return choose_station(saved_kexp)
     for items in (library, None):
         if items is None:
             result = api('music/search', search_query=query, media_types=['radio'], limit=8)
@@ -378,6 +386,8 @@ def dispatch(tool, args):
     if device:
         players = [p for p in players if player_alias(p) == device]
         if not players:
+            if device == 'mac':
+                raise PlaybackError('Music Assistant не видит плеер Mac. Открой Music Assistant (http://127.0.0.1:8095/) на Mac, оставь вкладку открытой и повтори команду. Если страница недоступна, восстанови SSH-туннель.')
             raise PlaybackError(f'Плеер {device_label(device)} не подключён к Music Assistant.')
         if len(players) != 1:
             raise PlaybackError(f'Подключено несколько плееров {device_label(device)}. Оставь один или переименуй нужный.')
