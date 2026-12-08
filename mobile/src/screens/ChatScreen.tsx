@@ -31,6 +31,7 @@ import {
 import type { JarvisApiClient } from "../api/client";
 import type { AppLanguage } from "../utils/appLanguage";
 import { COLORS } from "../constants/theme";
+import { QUICK_CHAT_CARDS } from "../utils/quickChatCards";
 import { ReplyText } from "../components/ReplyText";
 import { useChatSocket } from "../hooks/useChatSocket";
 import { createVoicePressGate, startVoiceRecorder, waitForVoiceForeground } from "../utils/voiceStartup";
@@ -94,6 +95,8 @@ export function ChatScreen({
   const [runMode, setRunMode] = useState<RunMode>("full");
   const [autoSpeak, setAutoSpeak] = useState(false);
 
+  const quickSendingRef = useRef(false);
+  const [quickSending, setQuickSending] = useState(false);
   const [inputText, setInputText] = useState("");
   const mediaCommandBusy = useRef(false);
   const [attachments, setAttachments] = useState<FileUploadResult[]>([]);
@@ -332,17 +335,20 @@ export function ChatScreen({
     ]);
   };
 
-  const handleSend = async () => {
+  const handleSend = async (quickPrompt?: string) => {
+    if (quickSendingRef.current && !quickPrompt) return;
     if (isStreaming) {
+      if (quickPrompt) return;
       if (sessionId) await stopTurn(sessionId);
       setIsStreaming(false);
       return;
     }
 
-    const rawText = inputText.trim();
-    if (!rawText && attachments.length === 0) return;
+    const rawText = (quickPrompt ?? inputText).trim();
+    const outgoingAttachments = quickPrompt ? [] : attachments;
+    if (!rawText && outgoingAttachments.length === 0) return;
 
-    if (!attachments.length && isLikelyMediaCommand(rawText)) {
+    if (!quickPrompt && !outgoingAttachments.length && isLikelyMediaCommand(rawText)) {
       if (mediaCommandBusy.current) return;
       mediaCommandBusy.current = true;
       try {
@@ -362,8 +368,8 @@ export function ChatScreen({
       } finally { mediaCommandBusy.current = false; }
     }
     let finalPrompt = rawText;
-    if (attachments.length > 0) {
-      const attLines = attachments.map((att) => {
+    if (outgoingAttachments.length > 0) {
+      const attLines = outgoingAttachments.map((att) => {
         if (att.is_text && att.text_content) {
           return `[Файл ${att.filename} (${att.path})]:\n\`\`\`\n${att.text_content.slice(0, 8000)}\n\`\`\``;
         }
@@ -393,8 +399,10 @@ export function ChatScreen({
     };
 
     setMessages((prev) => [...prev, optimisticMsg]);
-    setInputText("");
-    setAttachments([]);
+    if (!quickPrompt) {
+      setInputText("");
+      setAttachments([]);
+    }
     setIsStreaming(true);
     setStreamingText("");
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -405,11 +413,26 @@ export function ChatScreen({
         content: finalPrompt,
         provider,
         model,
-        mode: runMode,
+        mode: quickPrompt ? "suggest" : runMode,
       });
     } catch (e) {
       setIsStreaming(false);
+      if (quickPrompt) setMessages((previous) => previous.filter((item) => item.id !== optimisticMsg.id));
       Alert.alert(t("Ошибка отправки"), e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleQuickCard = async (prompt: string) => {
+    if (quickSendingRef.current || isStreaming) return;
+    quickSendingRef.current = true;
+    setQuickSending(true);
+    try {
+      await handleSend(prompt);
+    } catch (error) {
+      Alert.alert(t("Ошибка отправки"), error instanceof Error ? error.message : String(error));
+    } finally {
+      quickSendingRef.current = false;
+      setQuickSending(false);
     }
   };
 
@@ -655,6 +678,28 @@ export function ChatScreen({
             <Ionicons name="sparkles" size={32} color={COLORS.amber} />
             <Text style={styles.emptyTitle}>{t("Jarvis OS готов к работе")}</Text>
             <Text style={styles.emptySub}>{t("Спросите что угодно, продиктуйте голосом или прикрепите фото/файл.")}</Text>
+            <View style={styles.quickCards}>
+              {QUICK_CHAT_CARDS.map((card) => (
+                <Pressable
+                  key={card.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(card.title)}
+                  accessibilityHint={t(card.description)}
+                  disabled={quickSending || isStreaming}
+                  onPress={() => { void handleQuickCard(t(card.prompt)); }}
+                  style={({ pressed }) => [styles.quickCard, pressed && styles.quickCardPressed]}
+                >
+                  <View style={[styles.quickCardIcon, { borderColor: card.color }]}>
+                    <Ionicons name={card.icon} color={card.color} size={19} />
+                  </View>
+                  <View style={styles.quickCardBody}>
+                    <Text style={styles.quickCardTitle}>{t(card.title)}</Text>
+                    <Text style={styles.quickCardDescription}>{t(card.description)}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={COLORS.textMuted} />
+                </Pressable>
+              ))}
+            </View>
           </View>
         }
         renderItem={({ item }) => {
@@ -787,7 +832,7 @@ export function ChatScreen({
           </Pressable>
 
           <Pressable
-            onPress={handleSend}
+            onPress={() => { void handleSend(); }}
             style={[
               styles.composerSendBtn,
               isStreaming && { backgroundColor: COLORS.rose },
@@ -1107,6 +1152,13 @@ const styles = StyleSheet.create({
   emptyBox: { alignItems: "center", marginTop: 60, paddingHorizontal: 28, gap: 8 },
   emptyTitle: { color: COLORS.text, fontSize: 17, fontWeight: "700" },
   emptySub: { color: COLORS.textSecondary, fontSize: 13, textAlign: "center", lineHeight: 19 },
+  quickCards: { width: "100%", maxWidth: 520, gap: 8, marginTop: 12 },
+  quickCard: { minHeight: 56, borderRadius: 12, borderWidth: 1, borderColor: "#27272a", backgroundColor: "#18181b", flexDirection: "row", alignItems: "center", gap: 10, padding: 10 },
+  quickCardPressed: { borderColor: COLORS.amber },
+  quickCardIcon: { width: 34, height: 34, borderWidth: 1, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  quickCardBody: { flex: 1 },
+  quickCardTitle: { color: COLORS.text, fontSize: 13, fontWeight: "700" },
+  quickCardDescription: { color: COLORS.textSecondary, fontSize: 12, lineHeight: 17, marginTop: 2 },
   bubbleWrap: { gap: 4 },
   bubbleWrapUser: { alignItems: "flex-end" },
   bubbleWrapBot: { alignItems: "flex-start" },
