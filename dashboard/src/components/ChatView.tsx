@@ -2093,6 +2093,13 @@ export function ChatView({
           onDrop={handleDrop}
         >
           {/* Wake Word Standby Banner */}
+          {geminiLive.spotifySearch && (
+            <div role="status" className="mx-auto mb-2 max-w-3xl rounded border border-green-500/30 px-3 py-2 text-sm text-green-300">
+              <a className="font-semibold underline" href={geminiLive.spotifySearch} target="_blank" rel="noopener noreferrer">
+                {t("media.search").replace("{service}", "Spotify")}
+              </a>
+            </div>
+          )}
           {geminiLive.officeDownload && (
             <div className="px-3 py-2 text-sm">
               <a href={geminiLive.officeDownload} download className="text-blue-400 underline">

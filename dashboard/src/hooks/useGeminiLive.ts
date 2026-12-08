@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createLiveUserTurn } from "../liveUserTurn";
+import { safeSpotifySearchLink } from "./mediaCommands";
 import { getSavedVoice } from "../voiceCatalog";
 
 export type GeminiLiveState = "off" | "connecting" | "listening" | "speaking";
@@ -64,6 +65,7 @@ export function useGeminiLive({ onTranscript, onUserTurn }: UseGeminiLiveOptions
   const [liveError, setLiveError] = useState<string>("");
   const [toolsEnabled, setToolsEnabled] = useState<boolean>(true);
   const [officeDownload, setOfficeDownload] = useState("");
+  const [spotifySearch, setSpotifySearch] = useState<string | null>(null);
   const [radioCatalog, setRadioCatalog] = useState<{stations: string[]; total: number} | null>(null);
   const [lastToolAction, setLastToolAction] = useState<string>("");
 
@@ -234,6 +236,7 @@ export function useGeminiLive({ onTranscript, onUserTurn }: UseGeminiLiveOptions
               setToolsEnabled(msg.tools_enabled !== false);
               setLastToolAction("");
               setOfficeDownload("");
+              setSpotifySearch(null);
               setRadioCatalog(null);
               setLiveState("listening");
               // Start microphone streaming once Gemini setup is complete
@@ -253,6 +256,9 @@ export function useGeminiLive({ onTranscript, onUserTurn }: UseGeminiLiveOptions
               };
               source.connect(proc);
               proc.connect(captureCtx.destination);
+            } else if (msg.type === "spotify_search_link") {
+              const link = safeSpotifySearchLink(msg.open_url);
+              if (link) setSpotifySearch(link);
             } else if (msg.type === "tool") {
               if (msg.status === "running") {
                 setLastToolAction(`Выполняю ${msg.name}...`);
@@ -314,6 +320,7 @@ export function useGeminiLive({ onTranscript, onUserTurn }: UseGeminiLiveOptions
     toolsEnabled,
     lastToolAction,
     officeDownload,
+    spotifySearch,
     radioCatalog,
     startLive,
     stopLive,

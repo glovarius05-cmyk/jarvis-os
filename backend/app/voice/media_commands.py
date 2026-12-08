@@ -109,3 +109,60 @@ def select_track(tracks, query):
     if len(identities) == 1:
         return exact[0]
     return None
+
+
+SPOTIFY_LINK_TOOL = "jarvis_spotify_search_link"
+
+_SPOTIFY_SEARCH_SUFFIX = re.compile(
+    rf"(?P<query>.+?)\s*,?\s+(?:в|на|через|in|on|via|w|na|przez)\s+(?:{SERVICES['spotify']})$",
+    re.I,
+)
+_SPOTIFY_SEARCH_FRONT = re.compile(
+    rf"(?:(?:в|на|in|on|w|na)\s+)?(?:{SERVICES['spotify']})(?:\s*[:—-]\s*|\s+)(?P<query>.+)$",
+    re.I,
+)
+_SPOTIFY_SEARCH_VERB = re.compile(rf"^(?:{FIND})(?:\s+мне)?[,\s]+", re.I)
+_SPOTIFY_FILLER = re.compile(r"^(?:пожалуйста|please|proszę)[,\s]+", re.I)
+_SPOTIFY_SONG_NOUN = re.compile(rf"^{NOUNS}\s+", re.I)
+_SPOTIFY_COMPOUND = re.compile(
+    r"\b(?:и затем|а затем|затем|и (?:включи|открой|отправь|позвони)|and then|then (?:play|open|send)|"
+    r"and (?:play|open|send|call)|a następnie|i (?:włącz|otwórz|wyślij))\b", re.I,
+)
+_SPOTIFY_COPY = {
+    "ru": ("Открыть поиск в Spotify", "Вот ссылка на поиск в Spotify."),
+    "en": ("Open Spotify search", "Here's the Spotify search link."),
+    "pl": ("Otwórz wyszukiwanie w Spotify", "Oto link do wyszukiwania w Spotify."),
+}
+
+
+def spotify_search_link(query, language=""):
+    """Generate an ordinary user-clicked search URL; no API access or playback."""
+    from urllib.parse import quote
+
+    if not isinstance(query, str) or any(ord(c) < 32 for c in query) or ";" in query:
+        return None
+    query = " ".join(query.split()).strip(" ,.?!«»“”\"'")
+    if not query or len(query) > 120 or not re.search(r"\w", query) or _SPOTIFY_COMPOUND.search(query):
+        return None
+    # Common recognition variants of the requested track, without fuzzy substitution.
+    if query.casefold() in {"гет лаки", "гэт лаки", "гет лакки"}:
+        query = "Get Lucky"
+    try:
+        url = "https://open.spotify.com/search/" + quote(query, safe="")
+    except UnicodeError:
+        return None
+    label, message = _SPOTIFY_COPY.get(language, _SPOTIFY_COPY["ru"])
+    return {"open_url": url, "label": label, "message": message}
+
+
+def explicit_spotify_search_link(text, language=""):
+    if not text or len(text) > 400 or any(ord(c) < 32 for c in text) or ";" in text:
+        return None
+    clean = re.sub(PREFIX, "", text.strip(" ,.?!"), flags=re.I)
+    clean = _SPOTIFY_FILLER.sub("", clean, count=1)
+    verb = _SPOTIFY_SEARCH_VERB.match(clean)
+    if not verb or _SPOTIFY_COMPOUND.search(clean):
+        return None
+    term = _SPOTIFY_SONG_NOUN.sub("", _SPOTIFY_FILLER.sub("", clean[verb.end():], count=1), count=1)
+    match = _SPOTIFY_SEARCH_SUFFIX.fullmatch(term) or _SPOTIFY_SEARCH_FRONT.fullmatch(term)
+    return spotify_search_link(match.group("query"), language) if match else None

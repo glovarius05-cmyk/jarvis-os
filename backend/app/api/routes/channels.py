@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_container
 from app.container import AppContainer
+from app.voice.media_commands import explicit_spotify_search_link
 from app.voice.radio_commands import parse_radio_command, run_radio_command
 from app.voice.voice_brain import VoiceTurnResult
 from app.voice.tts import resolve_edge_voice_and_pitch, strip_markdown_for_tts, synthesize_edge_tts
@@ -77,6 +78,11 @@ async def voice_turn(
     payload: VoiceTurnPayload,
     container: AppContainer = Depends(get_container),
 ) -> dict:
+    link = explicit_spotify_search_link(payload.transcript, payload.language)
+    if link:
+        text = f"{link['message']} [{link['label']}]({link['open_url']})"
+        result = VoiceTurnResult(skipped=False, spoken_text=link["message"], raw_text=text)
+        return {**result.to_dict(), "reply": text, "open_url": link["open_url"]}
     brain = payload.brain or container.settings.load_public()["active_brain"]
     command = parse_radio_command(payload.transcript)
     if command is not None:
