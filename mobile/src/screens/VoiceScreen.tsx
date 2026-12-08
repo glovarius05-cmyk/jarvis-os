@@ -39,9 +39,10 @@ import { waitForVoiceForeground } from "../utils/voiceStartup";
 import type { PhoneCommandResult } from "../utils/androidPhoneCommand";
 import { pushLiveTranscript, type TranscriptLine } from "../utils/liveTranscriptRows";
 import { createLiveUserTurn } from "../utils/liveUserTurn";
+import { dispatchMediaCommand, explicitlyNamesMediaService, formatMediaResult, isLikelyMediaCommand, safeSpotifySearchLink } from "../utils/mediaCommands";
 import { classifyLocalVoiceCommand, MEDIA_HOME, type LocalVoiceCommand, type MediaService } from "../utils/localVoiceCommand";
 import { musicProviderSearchUrl, type MusicProvider } from "../utils/musicProviders";
-import { searchSpotify, spotifyTrackUrl } from "../utils/spotifySearch";
+import { spotifyTrackUrl } from "../utils/spotifySearch";
 import { searchYoutube, youtubeSearchUrl, youtubeWatchUrl } from "../utils/youtubeSearch";
 import { base64ToBytes, bytesToBase64, pcm16ChunksToWavBase64, resampleInt16To16k } from "../utils/pcmWav";
 
@@ -55,6 +56,8 @@ const livePcm = requireOptionalNativeModule<LivePcm>("JarvisLivePcm");
 const MAX_FALLBACK_BASE64 = 6 * 1024 * 1024;
 
 type MediaCard = { id: string; title: string; subtitle: string };
+const usesLegacyLocalPreference = (provider: MusicProvider, command: string) =>
+  (provider === "deezer" || provider === "yandex_music") && !explicitlyNamesMediaService(command);
 
 interface Props {
   client: JarvisApiClient;
@@ -98,6 +101,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
   const transcriptTurn = useRef(0);
   const [activeTranscriptTurn, setActiveTranscriptTurn] = useState(0);
   const localActionOpen = useRef(false);
+  const mediaCommandBusy = useRef(false);
 
   useEffect(() => {
     localActionOpen.current = phoneDraft !== null || mediaSheet !== null || voicePickerOpen;
@@ -356,14 +360,28 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
           skipCurrentReply.current = false;
           const local = !localActionOpen.current && Platform.OS === "android" && finalUserInput &&
             classifyLocalVoiceCommand(finalUserInput, true, dictationLanguage, musicProviderRef.current);
-          if (local && finalUserInput) {
-            localActionOpen.current = true;
-            cancelLiveAudio();
-            void applyLocalVoiceCommand(local, finalUserInput, "live").catch(() => {
+          if ((local || (finalUserInput && isLikelyMediaCommand(finalUserInput))) &&
+              !localActionOpen.current && !mediaCommandBusy.current && finalUserInput) {
+            mediaCommandBusy.current = true;
+            void (async () => {
+              const result = (local && local.kind === "phone") || usesLegacyLocalPreference(musicProviderRef.current, finalUserInput)
+                ? null : await dispatchMediaCommand(client, finalUserInput, dictationLanguage);
+              if (wsRef.current !== ws) return;
+              if (result) {
+                cancelLiveAudio();
+                appendLine("assistant", [formatMediaResult(result), safeSpotifySearchLink(result.open_url)].filter(Boolean).join("\n"));
+              } else if (local) {
+                localActionOpen.current = true;
+                cancelLiveAudio();
+                await applyLocalVoiceCommand(local, finalUserInput, "live");
+              } else {
+                flushLiveAudio();
+              }
+            })().catch(() => {
               if (wsRef.current !== ws) return;
               localActionOpen.current = false;
               appendLine("system", t("Не удалось открыть действие. Повтори команду."));
-            });
+            }).finally(() => { mediaCommandBusy.current = false; });
           } else {
             flushLiveAudio();
           }
@@ -419,7 +437,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
   const runMediaSearch = async (service: MediaService, query: string, userText?: string) => {
     const requestKey = service + ":" + query;
     if (activeMediaQuery.current === requestKey) return;
-    if (service !== "Spotify" && service !== "YouTube") {
+    if (service !== "YouTube") {
       mediaGeneration.current += 1;
       activeMediaQuery.current = null;
       if (userText) appendLine("user", userText);
@@ -431,9 +449,9 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
     if (userText) appendLine("user", userText);
     setMediaSheet({ state: "loading", query, service });
     try {
-      const items = service === "Spotify"
-        ? (await searchSpotify(client, query)).map(({ id, title, artist }) => ({ id, title, subtitle: artist }))
-        : (await searchYoutube(client, query, activeBrain, sessionId)).map(({ id, title, channel }) => ({ id, title: t(title), subtitle: channel }));
+      const items = (await searchYoutube(client, query, activeBrain, sessionId)).map(
+        ({ id, title, channel }) => ({ id, title: t(title), subtitle: channel }),
+      );
       if (mediaGeneration.current === generation) setMediaSheet({ state: "ready", query, service, items });
     } catch (error) {
       if (mediaGeneration.current === generation) {
@@ -479,6 +497,21 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
 
   const dispatchLocalVoiceInput = async (text: string, language = dictationLanguage): Promise<boolean> => {
     const command = classifyLocalVoiceCommand(text, Platform.OS === "android", language, musicProviderRef.current);
+    if ((!command || command.kind !== "phone") && isLikelyMediaCommand(text) &&
+        !usesLegacyLocalPreference(musicProviderRef.current, text)) {
+      if (mediaCommandBusy.current) return true;
+      mediaCommandBusy.current = true;
+      try {
+        const result = await dispatchMediaCommand(client, text, language);
+        if (result) {
+          appendLine("user", text);
+          const message = formatMediaResult(result);
+          appendLine("assistant", [message, safeSpotifySearchLink(result.open_url)].filter(Boolean).join("\n"));
+          if (mode === "turn" && message) await speakText(message, `media_${Date.now()}`, selectedVoice, language);
+          return true;
+        }
+      } finally { mediaCommandBusy.current = false; }
+    }
     if (!command) return false;
     await applyLocalVoiceCommand(command, text, "local");
     return true;

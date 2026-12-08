@@ -303,7 +303,7 @@ class MCPClientPool:
                 conn.id == 'music_assistant' and conn.transport == 'stdio'
                 and conn.command == '/usr/bin/python3'
                 and conn.args == ['/opt/jarvis-music-assistant/mcp.py'] and not conn.env
-                and remote_name in {'radio_play', 'radio_pause'}
+                and remote_name in {'radio_play', 'radio_pause', 'media_play', 'media_control'}
             ):
                 req_perm = PermLevel.SAFE
             # The installed no-network Writer only creates new files in a fixed private export folder.

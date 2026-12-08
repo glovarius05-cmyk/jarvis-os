@@ -26,6 +26,7 @@ from app.api.routes import (
     hub,
     integrations,
     learn,
+    media,
     models,
     onboarding,
     sessions,
@@ -128,6 +129,7 @@ def create_app(container: AppContainer | None = None, *, enable_scheduler: bool 
     application.include_router(chat.router)
     application.include_router(hub.router)
     application.include_router(integrations.router)
+    application.include_router(media.router)
     application.include_router(studio.router)
     application.include_router(work.router)
     application.include_router(learn.router)

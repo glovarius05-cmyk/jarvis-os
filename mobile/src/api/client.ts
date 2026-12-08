@@ -1,3 +1,4 @@
+import type { MediaCommandResult, MediaDevice, MediaPreferences, SharedMediaService } from "../utils/mediaCommands";
 import type { AppLanguage } from "../utils/appLanguage";
 import { Platform } from "react-native";
 import type {
@@ -319,6 +320,17 @@ export class JarvisApiClient {
 
   // ---- Voice ----
   getVoiceLiveStatus = () => this.requestJson<VoiceLiveStatus>("/api/voice/live/status");
+
+  runMediaCommand = (text: string, language: AppLanguage) =>
+    this.requestJson<MediaCommandResult>("/api/media/command", { method: "POST", body: JSON.stringify({ text, language }) });
+
+  getMediaPreferences = () => this.requestJson<MediaPreferences>("/api/media/preferences");
+
+  updateMediaPreferences = (settings: Partial<MediaPreferences>) =>
+    this.requestJson<MediaPreferences>("/api/media/preferences", { method: "PATCH", body: JSON.stringify(settings) });
+
+  getMediaDevices = (service: SharedMediaService) =>
+    this.requestJson<{ devices: MediaDevice[] }>(`/api/media/${encodeURIComponent(service)}/devices`);
 
   requestSpotifySearch = (query: string) =>
     this.requestJson<unknown>("/api/integrations/media/spotify/search", {
