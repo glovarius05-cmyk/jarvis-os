@@ -93,7 +93,7 @@ test("only a completed Gemini user turn can show a music action, and both Androi
   assert.match(screen, /classifyLocalVoiceCommand\(finalUserInput, true, dictationLanguage, musicProviderRef\.current\)/);
   assert.match(screen, /classifyLocalVoiceCommand\(text, Platform\.OS === "android", language, musicProviderRef\.current\)/);
   assert.match(screen, /state: "external", service, query/);
-  assert.match(screen, /await searchSpotify\(client, query\)/);
+  assert.doesNotMatch(screen, /await searchSpotify\(client, query\)/);
   const app = readFileSync(join(__dirname, "../App.tsx"), "utf8");
   assert.match(app, /loadMusicProvider\(\)/);
   assert.match(app, /saveMusicProvider\(provider\)/);

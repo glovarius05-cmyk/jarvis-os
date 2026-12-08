@@ -1,4 +1,5 @@
 import { translate } from "../utils/uiLanguage";
+import { dispatchMediaCommand, formatMediaResult, isLikelyMediaCommand, safeSpotifySearchLink } from "../utils/mediaCommands";
 import { Ionicons } from "@expo/vector-icons";
 import {
   RecordingPresets,
@@ -92,6 +93,7 @@ export function ChatScreen({
   const [autoSpeak, setAutoSpeak] = useState(false);
 
   const [inputText, setInputText] = useState("");
+  const mediaCommandBusy = useRef(false);
   const [attachments, setAttachments] = useState<FileUploadResult[]>([]);
   const [uploading, setUploading] = useState(false);
 
@@ -336,6 +338,25 @@ export function ChatScreen({
     const rawText = inputText.trim();
     if (!rawText && attachments.length === 0) return;
 
+    if (!attachments.length && isLikelyMediaCommand(rawText)) {
+      if (mediaCommandBusy.current) return;
+      mediaCommandBusy.current = true;
+      try {
+        const result = await dispatchMediaCommand(client, rawText, dictationLanguage);
+        if (result) {
+          setInputText((current) => current.trim() === rawText ? "" : current);
+          const reply = formatMediaResult(result);
+          const stamp = Date.now();
+          const meta = { session_id: sessionId, provider, model, meta: {}, created_at: stamp / 1000 };
+          setMessages((prev) => [...prev,
+            { ...meta, id: `media_user_${stamp}`, role: "user", content: rawText },
+            { ...meta, id: `media_result_${stamp}`, role: "assistant", content: [reply, safeSpotifySearchLink(result.open_url)].filter(Boolean).join("\n") },
+          ]);
+          if (autoSpeakRef.current && reply) void speakText(reply, `media_result_${stamp}`, selectedVoice);
+          return;
+        }
+      } finally { mediaCommandBusy.current = false; }
+    }
     let finalPrompt = rawText;
     if (attachments.length > 0) {
       const attLines = attachments.map((att) => {

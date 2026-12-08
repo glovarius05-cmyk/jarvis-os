@@ -42,6 +42,7 @@ import {
 } from "../api/client";
 import type { LiveTurnState } from "../hooks/useChatSocket";
 import { useGeminiLive } from "../hooks/useGeminiLive";
+import { dispatchMediaCommand, explicitlyNamesMediaService, formatMediaResult, safeSpotifySearchLink, webMediaCommandClient } from "../hooks/mediaCommands";
 import { getSavedVoice, isFemaleVoice, VOICE_CATALOG } from "../voiceCatalog";
 import { speechLocale, type UiLang } from "../i18n";
 import { MarkdownText } from "./MarkdownText";
@@ -172,6 +173,28 @@ export function ChatView({
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [draft, setDraft] = useState("");
   const [mediaSearch, setMediaSearch] = useState<MediaSearch | null>(null);
+  const [mediaNotice, setMediaNotice] = useState<{text: string; link: string | null} | null>(null);
+  const mediaRequestBusy = useRef(false);
+  const handleMediaRequest = async (text: string, language: UiLang) => {
+    if ((musicProvider === "deezer" || musicProvider === "yandex-music") && !explicitlyNamesMediaService(text)) {
+      setMediaNotice(null);
+      return showMediaSearch(text);
+    }
+    if (mediaRequestBusy.current) return true;
+    mediaRequestBusy.current = true;
+    try {
+      const result = await dispatchMediaCommand(webMediaCommandClient, text, language);
+      if (!result) {
+        setMediaNotice(null);
+        return showMediaSearch(text);
+      }
+      setMediaSearch(null);
+      setMediaNotice({text: formatMediaResult(result), link: safeSpotifySearchLink(result.open_url)});
+      return true;
+    } finally {
+      mediaRequestBusy.current = false;
+    }
+  };
   const showMediaSearch = (text: string) => {
     const result = parseMediaSearch(text, musicProvider);
     if (!result) return false;
@@ -218,7 +241,7 @@ export function ChatView({
   selectedIdRef.current = selectedId;
 
   const geminiLive = useGeminiLive({
-    onUserTurn: showMediaSearch,
+    onUserTurn: (text) => { void handleMediaRequest(text, lang); },
     onTranscript: () => {
       const sid = selectedIdRef.current;
       if (sid) {
@@ -1320,7 +1343,7 @@ export function ChatView({
   };
 
   submitVoiceRef.current = async (transcript, language) => {
-    if (showMediaSearch(transcript)) {
+    if (await handleMediaRequest(transcript, language)) {
       setDraft("");
       // A link is shown instead of starting a chat turn; stop the listening loop.
       return false;
@@ -1343,7 +1366,7 @@ export function ChatView({
     const text = (overrideText !== undefined ? overrideText : draft).trim();
     if (attachedFiles.some((f) => f.uploading)) return;
     if (!text && attachedFiles.length === 0) return;
-    if (attachedFiles.length === 0 && showMediaSearch(text)) {
+    if (attachedFiles.length === 0 && await handleMediaRequest(text, lang)) {
       setDraft("");
       return;
     }
@@ -1883,6 +1906,19 @@ export function ChatView({
               </div>
             </div>
 
+        {mediaNotice && (
+          <div role="status" className="flex items-start gap-3 border-t border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-100">
+            <div className="flex-1 whitespace-pre-line">
+              {mediaNotice.text}
+              {mediaNotice.link && <a className="mt-1 block font-semibold text-amber-300 underline" href={mediaNotice.link} target="_blank" rel="noopener noreferrer">
+                {t("media.search").replace("{service}", "Spotify")}
+              </a>}
+            </div>
+            <button type="button" onClick={() => setMediaNotice(null)} aria-label={t("media.close")}>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
         {mediaSearch && (
           <MediaSearchCard media={mediaSearch} t={t} onClose={() => setMediaSearch(null)} />
         )}

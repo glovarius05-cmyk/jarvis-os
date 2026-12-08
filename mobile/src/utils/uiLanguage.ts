@@ -936,6 +936,12 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
     "Spotify temporarily limited search. You can open the query in Spotify.",
     "Spotify tymczasowo ograniczył wyszukiwanie. Możesz otworzyć zapytanie w Spotify."
   ],
+  "Медиа": ["Media", "Multimedia"],
+  "Устройство по умолчанию": ["Default device", "Urządzenie domyślne"],
+  "Без устройства по умолчанию": ["No default device", "Brak urządzenia domyślnego"],
+  "Не удалось получить устройства": ["Could not load devices", "Nie udało się pobrać urządzeń"],
+  "Нет доступных устройств": ["No devices available", "Brak dostępnych urządzeń"],
+  "Не удалось сохранить настройки на сервере": ["Could not save settings to the server", "Nie udało się zapisać ustawień na serwerze"],
   "Каталог Spotify ещё не подключён к Jarvis. Можно открыть поиск в Spotify.": [
     "Spotify's catalog isn't connected to Jarvis. You can search inside Spotify.",
     "Katalog Spotify nie jest połączony z Jarvisem. Możesz wyszukać w Spotify."

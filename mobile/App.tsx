@@ -2,7 +2,7 @@ import { translate } from "./src/utils/uiLanguage";
 import { Ionicons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, AppState, Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { JarvisApiClient, JarvisApiError } from "./src/api/client";
 import { COLORS } from "./src/constants/theme";
@@ -26,10 +26,12 @@ import {
   saveVoice,
 } from "./src/storage/credentials";
 import { DEFAULT_MUSIC_PROVIDER, MUSIC_PROVIDERS, MUSIC_PROVIDER_NAMES, type MusicProvider } from "./src/utils/musicProviders";
+import { SHARED_MEDIA_SERVICES, type MediaDevice, type MediaPreferences, type SharedMediaService } from "./src/utils/mediaCommands";
 import type { BrainItem, ObsidianSyncConfig, ProviderStatus, ServerConfig, SystemStatus } from "./src/types/api";
 import { pickObsidianVaultFolder, syncObsidianVault } from "./src/utils/obsidianSync";
 
 type TabId = "chat" | "voice" | "vault" | "tasks";
+const isLegacyMusic = (provider: MusicProvider) => provider === "yandex_music" || provider === "deezer";
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -41,6 +43,11 @@ export default function App() {
   const saveLanguageRef = useRef(Promise.resolve());
   const [musicProvider, setMusicProvider] = useState<MusicProvider>(DEFAULT_MUSIC_PROVIDER);
   const saveMusicProviderRef = useRef(Promise.resolve());
+  const [sharedMedia, setSharedMedia] = useState<MediaPreferences | null>(null);
+  const [mediaDevices, setMediaDevices] = useState<MediaDevice[]>([]);
+  const [deviceStatus, setDeviceStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const mediaPreferenceGeneration = useRef(0);
+  const mediaService = !isLegacyMusic(musicProvider) && sharedMedia?.service === "music_assistant" ? "music_assistant" : musicProvider;
   const [tab, setTab] = useState<TabId>("chat");
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [brains, setBrains] = useState<BrainItem[]>([]);
@@ -136,10 +143,68 @@ export default function App() {
     saveLanguageRef.current = saveLanguageRef.current.then(() => saveAppLanguage(code)).catch(() => {});
   };
 
-  const handleSelectMusicProvider = (provider: MusicProvider) => {
-    setMusicProvider(provider);
-    saveMusicProviderRef.current = saveMusicProviderRef.current
-      .then(() => saveMusicProvider(provider)).catch(() => {});
+  useEffect(() => {
+    if (!client) return;
+    let live = true;
+    let generation = 0;
+    const refresh = () => {
+      const current = ++generation;
+      const preferenceGeneration = mediaPreferenceGeneration.current;
+      void client.getMediaPreferences().then((prefs) => {
+        if (!live || current !== generation || preferenceGeneration !== mediaPreferenceGeneration.current || !SHARED_MEDIA_SERVICES.includes(prefs?.service)) return;
+        setSharedMedia(prefs);
+        const service = prefs.service;
+        if (service !== "music_assistant") setMusicProvider((provider) => isLegacyMusic(provider) ? provider : service);
+      }).catch(() => { /* Known legacy servers keep local preferences. */ });
+    };
+    refresh();
+    const sub = AppState.addEventListener("change", (state) => { if (state === "active") refresh(); });
+    return () => { live = false; sub.remove(); };
+  }, [client, settingsOpen]);
+
+  useEffect(() => {
+    setMediaDevices([]);
+    setDeviceStatus("idle");
+    if (!client || !sharedMedia || !settingsOpen || sharedMedia.service !== mediaService) return;
+    let live = true;
+    setDeviceStatus("loading");
+    void client.getMediaDevices(sharedMedia.service).then((data) => {
+      if (!live) return;
+      setMediaDevices(Array.isArray(data.devices) ? data.devices.filter((device) =>
+        device && typeof device.id === "string" && typeof device.name === "string" && !device.is_restricted) : []);
+      setDeviceStatus("ready");
+    }).catch(() => { if (live) setDeviceStatus("error"); });
+    return () => { live = false; };
+  }, [client, sharedMedia?.service, mediaService, settingsOpen]);
+
+  const handleSelectMusicProvider = (provider: MusicProvider | "music_assistant") => {
+    ++mediaPreferenceGeneration.current;
+    const usesSharedService = (SHARED_MEDIA_SERVICES as readonly string[]).includes(provider);
+    if (provider !== "music_assistant") {
+      setMusicProvider(provider);
+      saveMusicProviderRef.current = saveMusicProviderRef.current.then(() => saveMusicProvider(provider)).catch(() => {});
+    }
+    if (!usesSharedService) return;
+    if (!client) return;
+    const service = provider as SharedMediaService;
+    saveMusicProviderRef.current = saveMusicProviderRef.current.then(async () => {
+      const prefs = await client.updateMediaPreferences({service});
+      setSharedMedia(prefs);
+      setMusicProvider(prefs.service === "music_assistant" ? DEFAULT_MUSIC_PROVIDER : prefs.service);
+    }).catch(() => {
+      if (provider === "music_assistant" || sharedMedia) Alert.alert(t("Медиа"), t("Не удалось сохранить настройки на сервере"));
+    });
+  };
+
+  const handleSelectMediaDevice = (device: MediaDevice | null) => {
+    if (!client || !sharedMedia || sharedMedia.service !== mediaService) return;
+    ++mediaPreferenceGeneration.current;
+    saveMusicProviderRef.current = saveMusicProviderRef.current.then(async () => {
+      const prefs = await client.updateMediaPreferences({
+        service: sharedMedia.service, device_id: device?.id ?? "", device_name: device?.name ?? "",
+      });
+      setSharedMedia(prefs);
+    }).catch(() => Alert.alert(t("Медиа"), t("Не удалось сохранить настройки на сервере")));
   };
 
   const handleSelectVoice = async (voiceId: string) => {
@@ -317,17 +382,38 @@ export default function App() {
 
               <Text style={styles.dropdownSection}>{t("Музыка по умолчанию")}</Text>
               <View style={styles.musicProviderRow}>
-                {MUSIC_PROVIDERS.map(provider => (
+                {[...MUSIC_PROVIDERS, ...(sharedMedia ? ["music_assistant" as const] : [])].map(provider => (
                   <Pressable key={provider} accessibilityRole="button"
-                    accessibilityState={{ selected: musicProvider === provider }}
+                    accessibilityState={{ selected: mediaService === provider }}
                     onPress={() => handleSelectMusicProvider(provider)}
-                    style={[styles.langPill, styles.musicProviderPill, musicProvider === provider && styles.langPillActive]}>
-                    <Text style={[styles.langPillText, musicProvider === provider && styles.langPillTextActive]}>
-                      {MUSIC_PROVIDER_NAMES[provider]}
+                    style={[styles.langPill, styles.musicProviderPill, mediaService === provider && styles.langPillActive]}>
+                    <Text style={[styles.langPillText, mediaService === provider && styles.langPillTextActive]}>
+                      {provider === "music_assistant" ? "Music Assistant" : MUSIC_PROVIDER_NAMES[provider]}
                     </Text>
                   </Pressable>
                 ))}
               </View>
+
+              {sharedMedia?.service === mediaService && (
+                <>
+                  <Text style={styles.dropdownSection}>{t("Устройство по умолчанию")}</Text>
+                  {deviceStatus === "loading" && <ActivityIndicator size="small" color={COLORS.amber} />}
+                  {deviceStatus === "error" && <Text style={styles.langPillText}>{t("Не удалось получить устройства")}</Text>}
+                  {deviceStatus === "ready" && !mediaDevices.length && <Text style={styles.langPillText}>{t("Нет доступных устройств")}</Text>}
+                  <ScrollView style={{ maxHeight: 92 }} nestedScrollEnabled>
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: !sharedMedia.device_id }}
+                      onPress={() => handleSelectMediaDevice(null)} style={[styles.langPill, !sharedMedia.device_id && styles.langPillActive]}>
+                      <Text style={styles.langPillText}>{t("Без устройства по умолчанию")}</Text>
+                    </Pressable>
+                    {mediaDevices.map((device) => (
+                      <Pressable key={device.id} accessibilityRole="button" accessibilityState={{ selected: sharedMedia.device_id === device.id }}
+                        onPress={() => handleSelectMediaDevice(device)} style={[styles.langPill, sharedMedia.device_id === device.id && styles.langPillActive]}>
+                        <Text style={styles.langPillText}>{device.name}</Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                </>
+              )}
 
               <Pressable
                 style={styles.menuItem}
