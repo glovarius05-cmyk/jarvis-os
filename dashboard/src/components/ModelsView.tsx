@@ -9,19 +9,9 @@ interface ModelsViewProps {
   t: (key: string) => string;
 }
 
-export function ModelsView(props: ModelsViewProps) {
-  return <ModelsSettingsForm key={String(Boolean(props.data?.nemotron_picker_only))} {...props} />;
-}
-
-const nemotronLabel: Record<string, string> = {
-  "nvidia/nemotron-3-ultra-550b-a55b:free": "NVIDIA Nemotron 3 Ultra (Free)",
-  "nvidia/nemotron-3.5-lightning:free": "NVIDIA Nemotron 3.5 Lightning (Free)",
-};
-
-function ModelsSettingsForm({ data, onUpdated, t }: ModelsViewProps) {
+export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
   const ui = useUiLabels();
-  const limited = Boolean(data?.nemotron_picker_only);
-  const limitedModels = data?.providers.find((p) => p.id === "openrouter")?.models ?? [];
+  const limitedOpenRouter = Boolean(data?.openrouter_nemotron_only);
   const [openrouterKey, setOpenrouterKey] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
   const [geminiKey, setGeminiKey] = useState("");
@@ -30,10 +20,9 @@ function ModelsSettingsForm({ data, onUpdated, t }: ModelsViewProps) {
   const [moonshotKey, setMoonshotKey] = useState("");
   const [dashscopeKey, setDashscopeKey] = useState("");
   const [localUrl, setLocalUrl] = useState(data?.local_llama.base_url ?? "http://127.0.0.1:11434/v1");
-  const [mainProvider, setMainProvider] = useState(limited ? "openrouter" : data?.model.main_provider ?? "openrouter");
+  const [mainProvider, setMainProvider] = useState(data?.model.main_provider ?? "openrouter");
   const [mainModel, setMainModel] = useState(
-    limited ? (limitedModels.find((m) => m === data?.model.main_model) ?? limitedModels[0] ?? "") :
-      (data?.model.main_provider ?? "openrouter") === "openrouter" &&
+    (data?.model.main_provider ?? "openrouter") === "openrouter" &&
       !(data?.model.main_model ?? "").endsWith(":free")
       ? "baidu/ernie-5.5-flash-preview:free"
       : (data?.model.main_model ?? "baidu/ernie-5.5-flash-preview:free")
@@ -46,20 +35,26 @@ function ModelsSettingsForm({ data, onUpdated, t }: ModelsViewProps) {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (limitedOpenRouter && (
+      (mainProvider === "openrouter" && !mainProviderModels.includes(mainModel)) ||
+      (auxProvider === "openrouter" && !auxProviderModels.includes(auxModel))
+    )) return;
     const updates: Record<string, unknown> = {
-      model: limited
-        ? { main_provider: "openrouter", main_model: mainModel }
-        : { main_provider: mainProvider, main_model: mainModel, aux_provider: auxProvider, aux_model: auxModel },
-      ...(!limited ? { local_llama: {
+      model: {
+        main_provider: mainProvider,
+        main_model: mainModel,
+        aux_provider: auxProvider,
+        aux_model: auxModel,
+      },
+      local_llama: {
         base_url: localUrl,
         model: auxProvider === "local-llama" ? auxModel : data?.local_llama.model ?? "llama3.1:8b",
         num_ctx: data?.local_llama.num_ctx ?? 16384,
-      } } : {}),
+      },
       browser: {
         engine: browserEngine,
       },
     };
-    if (limited && !limitedModels.includes(mainModel)) return;
     if (openrouterKey.trim()) updates.openrouter_api_key = openrouterKey.trim();
     if (openaiKey.trim()) updates.openai_api_key = openaiKey.trim();
     if (geminiKey.trim()) updates.gemini_api_key = geminiKey.trim();
@@ -98,11 +93,13 @@ function ModelsSettingsForm({ data, onUpdated, t }: ModelsViewProps) {
   const rawMainModels = providers.find((p) => p.id === mainProvider)?.models ?? [];
   const mainProviderModels =
     mainProvider === "openrouter" ? rawMainModels.filter((m) => m.endsWith(":free")) : rawMainModels;
+  const allowCustomMain = mainProvider !== "openrouter" || !limitedOpenRouter;
   const isCustomMain = mainModel !== "" && !mainProviderModels.includes(mainModel);
 
   const rawAuxModels = providers.find((p) => p.id === auxProvider)?.models ?? [];
   const auxProviderModels =
     auxProvider === "openrouter" ? rawAuxModels.filter((m) => m.endsWith(":free")) : rawAuxModels;
+  const allowCustomAux = auxProvider !== "openrouter" || !limitedOpenRouter;
   const isCustomAux = auxModel !== "" && !auxProviderModels.includes(auxModel);
 
   return (
@@ -112,8 +109,10 @@ function ModelsSettingsForm({ data, onUpdated, t }: ModelsViewProps) {
         <p className="mt-1 text-sm text-zinc-400">{t("models.subtitle")}</p>
       </header>
 
+      {limitedOpenRouter && <p className="text-xs text-zinc-400">{ui("Не отправляйте личные или конфиденциальные данные в бесплатные модели NVIDIA.")}</p>}
+
       {/* Provider readiness grid */}
-      {!limited && <section className="grid gap-3 md:grid-cols-2">
+      <section className="grid gap-3 md:grid-cols-2">
         {providers.map((p) => (
           <div
             key={p.id}
@@ -146,22 +145,11 @@ function ModelsSettingsForm({ data, onUpdated, t }: ModelsViewProps) {
             </div>
           </div>
         ))}
-      </section>}
+      </section>
 
       {/* Main / Aux + Keys Form */}
       <form onSubmit={handleSave} className="space-y-5 rounded-xl border border-zinc-800 bg-zinc-900/50 p-6">
-        {limited ? (
-          <fieldset className="space-y-2">
-            <legend className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-400">{t("models.main")}</legend>
-            {limitedModels.map((id) => (
-              <label key={id} className="flex cursor-pointer items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 text-sm">
-                <input type="radio" name="nemotron-model" value={id} checked={mainModel === id} onChange={() => setMainModel(id)} />
-                {nemotronLabel[id] ?? id}
-              </label>
-            ))}
-            <p className="text-xs text-zinc-400">{ui("Не отправляйте личные или конфиденциальные данные в бесплатные модели NVIDIA.")}</p>
-          </fieldset>
-        ) : <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
             <label className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
               {t("models.main")}
@@ -183,7 +171,7 @@ function ModelsSettingsForm({ data, onUpdated, t }: ModelsViewProps) {
               ))}
             </select>
             <select
-              value={isCustomMain ? "__custom__" : mainModel}
+              value={allowCustomMain && isCustomMain ? "__custom__" : mainModel}
               onChange={(e) => {
                 if (e.target.value === "__custom__") {
                   setMainModel("");
@@ -198,9 +186,9 @@ function ModelsSettingsForm({ data, onUpdated, t }: ModelsViewProps) {
                   {m}
                 </option>
               ))}
-              <option value="__custom__">{ui("✎ Custom model / Ввести вручную...")}</option>
+              {allowCustomMain && <option value="__custom__">{ui("✎ Custom model / Ввести вручную...")}</option>}
             </select>
-            {(isCustomMain || mainModel === "") && (
+            {allowCustomMain && (isCustomMain || mainModel === "") && (
               <input
                 value={mainModel}
                 onChange={(e) => setMainModel(e.target.value)}
@@ -231,7 +219,7 @@ function ModelsSettingsForm({ data, onUpdated, t }: ModelsViewProps) {
               ))}
             </select>
             <select
-              value={isCustomAux ? "__custom__" : auxModel}
+              value={allowCustomAux && isCustomAux ? "__custom__" : auxModel}
               onChange={(e) => {
                 if (e.target.value === "__custom__") {
                   setAuxModel("");
@@ -246,9 +234,9 @@ function ModelsSettingsForm({ data, onUpdated, t }: ModelsViewProps) {
                   {m}
                 </option>
               ))}
-              <option value="__custom__">{ui("✎ Custom model / Ввести вручную...")}</option>
+              {allowCustomAux && <option value="__custom__">{ui("✎ Custom model / Ввести вручную...")}</option>}
             </select>
-            {(isCustomAux || auxModel === "") && (
+            {allowCustomAux && (isCustomAux || auxModel === "") && (
               <input
                 value={auxModel}
                 onChange={(e) => setAuxModel(e.target.value)}
@@ -257,7 +245,7 @@ function ModelsSettingsForm({ data, onUpdated, t }: ModelsViewProps) {
               />
             )}
           </div>
-        </div>}
+        </div>
 
         <div className="space-y-3 border-t border-zinc-800 pt-4">
           <div className="space-y-1.5">
@@ -278,7 +266,6 @@ function ModelsSettingsForm({ data, onUpdated, t }: ModelsViewProps) {
             />
           </div>
 
-          {!limited && <>
           <div className="space-y-1.5">
             <label className="flex items-center justify-between text-xs font-medium text-zinc-300">
               <span className="flex items-center gap-1.5">
@@ -416,7 +403,6 @@ function ModelsSettingsForm({ data, onUpdated, t }: ModelsViewProps) {
             {localProbe && <p className="text-xs text-zinc-400">{localProbe}</p>}
           </div>
 
-          </>}
           <div className="space-y-2 border-t border-zinc-800 pt-4">
             <div className="flex items-center justify-between">
               <label className="flex items-center gap-1.5 text-xs font-medium text-zinc-300">
