@@ -1,4 +1,9 @@
 {
+  "Не отправляйте личные или конфиденциальные данные в бесплатные модели NVIDIA.": {
+    "ru": "Не отправляйте личные или конфиденциальные данные в бесплатные модели NVIDIA.",
+    "en": "Do not send personal or confidential data to free NVIDIA models.",
+    "pl": "Nie wysyłaj danych osobowych ani poufnych do bezpłatnych modeli NVIDIA."
+  },
   "Медиа": {"ru": "Медиа", "en": "Media", "pl": "Multimedia"},
   "Открыть меню": {
     "ru": "Открыть меню",

@@ -87,6 +87,7 @@ export interface BrowserCapabilitiesInfo {
 }
 
 export interface ProvidersResponse {
+  nemotron_picker_only?: boolean;
   providers: ProviderStatus[];
   model: SystemStatus["model"];
   local_llama: SystemStatus["local_llama"];
