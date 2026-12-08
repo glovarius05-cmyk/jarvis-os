@@ -15,6 +15,21 @@ export type LocalVoiceCommand =
   | { kind: "open"; service: MediaService }
   | { kind: "search"; service: MediaService; query: string };
 
+/** Explicit YouTube launches use the same OS link in dictation and Gemini Live. */
+export async function openLocalMediaHome(
+  service: MediaService,
+  source: "local" | "live",
+  open: (url: string) => Promise<unknown>,
+): Promise<"opened" | "show_button" | "failed"> {
+  if (source === "live" && service !== "YouTube") return "show_button";
+  try {
+    await open(MEDIA_HOME[service]);
+    return "opened";
+  } catch {
+    return source === "live" ? "show_button" : "failed";
+  }
+}
+
 // Map only explicit, selected-language command heads; the existing Android parser
 // still validates the full action, number/name and draft. Never touch dictated content.
 function canonicalCommand(text: string, language: AppLanguage): string {
