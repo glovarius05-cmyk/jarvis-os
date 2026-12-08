@@ -123,3 +123,33 @@ test("named dialing and media commands respect the selected language and use the
   assert.equal(classifyLocalVoiceCommand("Don't call Alex", true, "en"), null);
   assert.equal(classifyLocalVoiceCommand("Otwórz obcą stronę", true, "pl"), null);
 });
+
+test("a completed explicit Gemini Live YouTube command opens the same destination as STT", async () => {
+  const { openLocalMediaHome } = load("localVoiceCommand");
+  for (const [language, parts] of [
+    ["ru", ["Открой ", "Ють", "юб."]],
+    ["en", ["Open ", "YouTube."]],
+    ["pl", ["Otwórz ", "YouTube."]],
+  ]) {
+    const turn = createLiveUserTurn();
+    for (const part of parts) assert.equal(turn.accept(transcript("user", part)), null);
+    const command = classifyLocalVoiceCommand(turn.accept(completed), true, language);
+    assert.equal(command.kind, "open");
+    const calls = [];
+    const open = async (url) => { calls.push(url); };
+    assert.equal(await openLocalMediaHome(command.service, "live", open), "opened");
+    assert.equal(await openLocalMediaHome(command.service, "local", open), "opened");
+    assert.deepEqual(calls, ["https://www.youtube.com/", "https://www.youtube.com/"]);
+    assert.equal(turn.accept(completed), null);
+  }
+});
+
+test("Gemini Live offers a button if YouTube cannot launch and does not auto-open other services", async () => {
+  const { openLocalMediaHome } = load("localVoiceCommand");
+  let launches = 0;
+  const blocked = async () => { launches++; throw new Error("Android rejected the link"); };
+  assert.equal(await openLocalMediaHome("YouTube", "live", blocked), "show_button");
+  assert.equal(await openLocalMediaHome("Spotify", "live", blocked), "show_button");
+  assert.equal(launches, 1);
+  assert.equal(await openLocalMediaHome("YouTube", "local", blocked), "failed");
+});

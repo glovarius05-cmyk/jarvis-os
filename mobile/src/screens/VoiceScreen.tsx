@@ -40,7 +40,7 @@ import type { PhoneCommandResult } from "../utils/androidPhoneCommand";
 import { pushLiveTranscript, type TranscriptLine } from "../utils/liveTranscriptRows";
 import { createLiveUserTurn } from "../utils/liveUserTurn";
 import { dispatchMediaCommand, explicitlyNamesMediaService, formatMediaResult, isLikelyMediaCommand, safeSpotifySearchLink } from "../utils/mediaCommands";
-import { classifyLocalVoiceCommand, MEDIA_HOME, type LocalVoiceCommand, type MediaService } from "../utils/localVoiceCommand";
+import { classifyLocalVoiceCommand, MEDIA_HOME, openLocalMediaHome, type LocalVoiceCommand, type MediaService } from "../utils/localVoiceCommand";
 import { musicProviderSearchUrl, type MusicProvider } from "../utils/musicProviders";
 import { spotifyTrackUrl } from "../utils/spotifySearch";
 import { searchYoutube, youtubeSearchUrl, youtubeWatchUrl } from "../utils/youtubeSearch";
@@ -484,11 +484,15 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
       appendLine("system", t("Распознана команда телефона. Действие откроется после выбора."));
       setPhoneDraft(command.command);
     } else if (command.kind === "open") {
-      if (source === "live") {
+      if (source === "local") appendLine("user", text);
+      const result = await openLocalMediaHome(command.service, source, (url) => Linking.openURL(url));
+      if (result === "show_button") {
         setMediaSheet({ state: "open", query: "", service: command.service });
       } else {
-        appendLine("user", text);
-        await openMediaUrl(MEDIA_HOME[command.service], command.service);
+        if (source === "live") localActionOpen.current = false;
+        if (result === "failed") {
+          Alert.alert(command.service, t("Не удалось открыть ссылку. Проверь, что на телефоне есть браузер."));
+        }
       }
     } else {
       await runMediaSearch(command.service, command.query, source === "local" ? text : undefined);
