@@ -120,6 +120,14 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
     "Allow microphone access for voice input.",
     "Zezwól na dostęp do mikrofonu, aby korzystać z dyktowania."
   ],
+  "Откройте Jarvis на экране и попробуйте снова.": [
+    "Bring Jarvis to the foreground and try again.",
+    "Otwórz Jarvis na ekranie i spróbuj ponownie.",
+  ],
+  "Не удалось начать запись. Попробуйте ещё раз.": [
+    "Could not start recording. Try again.",
+    "Nie udało się rozpocząć nagrywania. Spróbuj ponownie.",
+  ],
   "Ошибка микрофона": [
     "Microphone error",
     "Błąd mikrofonu"

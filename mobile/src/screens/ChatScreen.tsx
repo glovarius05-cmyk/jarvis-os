@@ -14,6 +14,7 @@ import * as ImagePicker from "expo-image-picker";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Alert,
   FlatList,
   Keyboard,
@@ -32,6 +33,7 @@ import type { AppLanguage } from "../utils/appLanguage";
 import { COLORS } from "../constants/theme";
 import { ReplyText } from "../components/ReplyText";
 import { useChatSocket } from "../hooks/useChatSocket";
+import { createVoicePressGate, startVoiceRecorder, waitForVoiceForeground } from "../utils/voiceStartup";
 import { useVoicePlayer } from "../hooks/useVoicePlayer";
 import { loadLastSessionId, saveLastSessionId } from "../storage/credentials";
 import type {
@@ -97,6 +99,8 @@ export function ChatScreen({
   const [attachments, setAttachments] = useState<FileUploadResult[]>([]);
   const [uploading, setUploading] = useState(false);
 
+  const dictationPress = useRef(createVoicePressGate());
+  const [preparingDictation, setPreparingDictation] = useState(false);
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
 
@@ -411,24 +415,31 @@ export function ChatScreen({
 
   const recordingLanguage = useRef<AppLanguage>(dictationLanguage);
 
-  const toggleDictation = async () => {
+  const toggleDictation = () => dictationPress.current(async () => {
     if (transcribing) return;
     if (!recording) {
       recordingLanguage.current = dictationLanguage;
+      setPreparingDictation(true);
       try {
-        const perm = await requestRecordingPermissionsAsync();
-        if (!perm.granted) {
-          Alert.alert(t("Микрофон"), t("Разрешите доступ к микрофону для голосового ввода."));
+        const result = await startVoiceRecorder({
+          requestPermission: requestRecordingPermissionsAsync,
+          waitForForeground: () => Platform.OS !== "android" ? Promise.resolve(true) : waitForVoiceForeground(AppState, 1600),
+          setRecordingMode: (allowsRecording) => setAudioModeAsync({ allowsRecording, playsInSilentMode: true }),
+          recorder,
+        });
+        if (result !== "started") {
+          Alert.alert(t("Микрофон"), t(result === "permission_denied"
+            ? "Разрешите доступ к микрофону для голосового ввода."
+            : "Откройте Jarvis на экране и попробуйте снова."));
           return;
         }
-        await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-        await recorder.prepareToRecordAsync();
-        recorder.record();
         setRecording(true);
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-      } catch (e) {
+        void Promise.resolve().then(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)).catch(() => {});
+      } catch {
         setRecording(false);
-        Alert.alert(t("Ошибка микрофона"), e instanceof Error ? e.message : String(e));
+        Alert.alert(t("Ошибка микрофона"), t("Не удалось начать запись. Попробуйте ещё раз."));
+      } finally {
+        setPreparingDictation(false);
       }
       return;
     }
@@ -454,7 +465,7 @@ export function ChatScreen({
       setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
       setTranscribing(false);
     }
-  };
+  });
 
   useEffect(() => {
     if (Platform.OS !== "android") return;
@@ -758,10 +769,10 @@ export function ChatScreen({
 
           <Pressable
             onPress={toggleDictation}
-            disabled={transcribing}
+            disabled={transcribing || preparingDictation}
             style={[styles.composerToolBtn, recording && styles.composerToolRecording]}
           >
-            {transcribing ? (
+            {transcribing || preparingDictation ? (
               <ActivityIndicator size="small" color={COLORS.amber} />
             ) : (
               <Ionicons
