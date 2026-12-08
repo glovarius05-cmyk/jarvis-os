@@ -36,6 +36,7 @@ import { VOICE_CATALOG } from "../constants/voices";
 import { useVoicePlayer } from "../hooks/useVoicePlayer";
 import type { VoiceLiveWsEvent } from "../types/api";
 import { waitForVoiceForeground } from "../utils/voiceStartup";
+import { openAndroidSquare } from "../utils/androidPhoneLauncher";
 import type { PhoneCommandResult } from "../utils/androidPhoneCommand";
 import { pushLiveTranscript, type TranscriptLine } from "../utils/liveTranscriptRows";
 import { createLiveUserTurn } from "../utils/liveUserTurn";
@@ -364,7 +365,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
               !localActionOpen.current && !mediaCommandBusy.current && finalUserInput) {
             mediaCommandBusy.current = true;
             void (async () => {
-              const result = (local && local.kind === "phone") || usesLegacyLocalPreference(musicProviderRef.current, finalUserInput)
+              const result = (local && (local.kind === "phone" || local.kind === "square")) || usesLegacyLocalPreference(musicProviderRef.current, finalUserInput)
                 ? null : await dispatchMediaCommand(client, finalUserInput, dictationLanguage);
               if (wsRef.current !== ws) return;
               if (result) {
@@ -478,7 +479,14 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
   };
 
   const applyLocalVoiceCommand = async (command: LocalVoiceCommand, text: string, source: "local" | "live") => {
-    if (command.kind === "phone") {
+    if (command.kind === "square") {
+      if (source === "local") appendLine("user", text);
+      const opened = await openAndroidSquare();
+      if (source === "live") localActionOpen.current = false;
+      if (!opened) {
+        appendLine("system", t("Не удалось открыть Square. Проверьте, что приложение установлено, и повторите."));
+      }
+    } else if (command.kind === "phone") {
       if (source === "local") appendLine("user", text);
       closeMediaSearch();
       appendLine("system", t("Распознана команда телефона. Действие откроется после выбора."));
@@ -501,7 +509,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
 
   const dispatchLocalVoiceInput = async (text: string, language = dictationLanguage): Promise<boolean> => {
     const command = classifyLocalVoiceCommand(text, Platform.OS === "android", language, musicProviderRef.current);
-    if ((!command || command.kind !== "phone") && isLikelyMediaCommand(text) &&
+    if ((!command || (command.kind !== "phone" && command.kind !== "square")) && isLikelyMediaCommand(text) &&
         !usesLegacyLocalPreference(musicProviderRef.current, text)) {
       if (mediaCommandBusy.current) return true;
       mediaCommandBusy.current = true;

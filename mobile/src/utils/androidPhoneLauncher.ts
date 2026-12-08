@@ -5,6 +5,7 @@ import type { AppPhoneAction } from "./androidPhoneCommand";
 
 type PhoneBridge = {
   lookupContactNumbers(filters: string[]): Promise<unknown>;
+  openSquare(): Promise<boolean>;
   openCamera(): Promise<boolean>;
   openWifi(): Promise<boolean>;
   openDialer(number: string): Promise<boolean>;
@@ -22,6 +23,17 @@ export async function openConfirmedPhoneAction(action: AppPhoneAction): Promise<
     case "dial": return module.openDialer(action.phone);
     case "sms": return module.openSmsDraft(action.phone, action.message);
     case "alarm": return module.openAlarm(action.hours, action.minutes);
+  }
+}
+
+/** The native bridge has one fixed destination and accepts no package input. */
+export async function openAndroidSquare(): Promise<boolean> {
+  if (Platform.OS !== "android") return false;
+  try {
+    const module = requireOptionalNativeModule<PhoneBridge>("JarvisPhoneActions");
+    return Boolean(await module?.openSquare?.());
+  } catch {
+    return false;
   }
 }
 

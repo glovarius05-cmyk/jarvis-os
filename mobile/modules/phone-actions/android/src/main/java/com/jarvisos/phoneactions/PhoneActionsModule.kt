@@ -56,6 +56,11 @@ class PhoneActionsModule : Module() {
       result.values.sortedByDescending { it.first }.take(240).map { it.second }
     }
 
+    AsyncFunction("openSquare") { ->
+      val intent = appContext.currentActivity?.packageManager?.getLaunchIntentForPackage(SQUARE_PACKAGE)
+      intent != null && launch(intent)
+    }.runOnQueue(Queues.MAIN)
+
     AsyncFunction("openCamera") { ->
       launch(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
     }.runOnQueue(Queues.MAIN)
@@ -103,6 +108,7 @@ class PhoneActionsModule : Module() {
     Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT).replace('ё', 'е')
 
   private companion object {
+    const val SQUARE_PACKAGE = "dev.lelonio.square"
     val NAME_TOKEN = Regex("""\p{L}+""")
     val NAME_FILTER = Regex("""\p{L}{2,75}""")
     val FORMATTED_PHONE = Regex("""\+?[0-9() .\s-]{7,30}""")
