@@ -1,0 +1,30 @@
+[Unit]
+Description=Jarvis LibreOffice extract isolated worker
+
+[Service]
+User=jarvis-office
+Group=jarvis-office
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+MemoryMax=512M
+TasksMax=64
+CPUQuota=100%
+LimitFSIZE=64M
+TimeoutStopSec=3
+UMask=0077
+RuntimeMaxSec=24
+InaccessiblePaths=-/etc/jarvis -/var/lib/jarvis -/opt/jarvis-os
+ExecStart=/usr/bin/python3 -I /opt/jarvis-libreoffice/extract_socket.py

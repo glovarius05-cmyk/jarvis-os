@@ -53,7 +53,7 @@ def write_document(args, directory, brain, soffice):
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                               start_new_session=True) as proc:
             try:
-                code = proc.wait(timeout=8)
+                code = proc.wait(timeout=22 if os.environ.get("JARVIS_OFFICE_SHARED_EXPORTS") == "1" else 8)
             except subprocess.TimeoutExpired:
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
@@ -66,9 +66,10 @@ def write_document(args, directory, brain, soffice):
             raise RuntimeError("Unexpected LibreOffice output format.")
         dfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         staging = "." + name + ".tmp"
+        mode = 0o640 if os.environ.get("JARVIS_OFFICE_SHARED_EXPORTS") == "1" else 0o600
         try:
             fd = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                         0o600, dir_fd=dfd)
+                         mode, dir_fd=dfd)
             try:
                 with os.fdopen(fd, "wb") as dst:
                     dst.write(data)

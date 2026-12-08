@@ -1,6 +1,10 @@
+import json
+import os
+import socket
 import subprocess
 from pathlib import Path
 from threading import BoundedSemaphore
+from time import monotonic
 
 OFFICE_FORMATS={
     **dict.fromkeys('.doc .docx .docm .dot .dotx .odt .ott .fodt .rtf .html .htm .xhtml .wps .wpd .sxw'.split(),'fodt'),
@@ -13,8 +17,48 @@ PLAIN_FORMATS=set('.txt .md .markdown .rst .log .csv .tsv .json .jsonl .xml .yam
 SLOTS=BoundedSemaphore(2)
 WORKER = Path("/opt/jarvis-libreoffice/extract_upload.py")
 
+MAX_UPLOAD = 50 * 1024 * 1024
+MAX_REPLY = 400001
+
 def office_available():
-    return WORKER.is_file() and Path("/usr/bin/systemd-run").is_file()
+    endpoint = os.environ.get("JARVIS_OFFICE_EXTRACT_SOCKET")
+    if endpoint:
+        return Path(endpoint).is_absolute() and Path(endpoint).is_socket()
+    return os.geteuid() == 0 and WORKER.is_file() and Path("/usr/bin/systemd-run").is_file()
+
+def _read_socket(endpoint, kind, ext, data):
+    if not Path(endpoint).is_absolute() or len(data) > MAX_UPLOAD:
+        return None, 'unreadable'
+    header = (json.dumps({"kind": kind, "ext": ext}, ensure_ascii=True) + "\n").encode()
+    if len(header) > 128:
+        return None, 'unreadable'
+    deadline = monotonic() + 27
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        def remaining():
+            seconds = deadline - monotonic()
+            if seconds <= 0:
+                raise TimeoutError("Office conversion timed out")
+            conn.settimeout(seconds)
+        remaining()
+        conn.connect(endpoint)
+        remaining()
+        conn.sendall(header)
+        remaining()
+        conn.sendall(data)
+        conn.shutdown(socket.SHUT_WR)
+        reply = bytearray()
+        while len(reply) <= MAX_REPLY:
+            remaining()
+            chunk = conn.recv(min(65536, MAX_REPLY + 1 - len(reply)))
+            if not chunk:
+                break
+            reply.extend(chunk)
+    if reply == b'3':
+        return None, 'no_text'
+    if not reply or reply[0] != ord('0') or len(reply) > MAX_REPLY:
+        return None, 'unreadable'
+    value = reply[1:].decode('utf-8', errors='strict').strip()
+    return (value[:100000], None) if value else (None, 'no_text')
 
 def office_kind(ext, mime, data):
     if ext in OFFICE_FORMATS:
@@ -31,6 +75,11 @@ def office_kind(ext, mime, data):
 def read_upload(kind, ext, data):
     if not SLOTS.acquire(timeout=3): return None,'busy'
     try:
+        endpoint = os.environ.get("JARVIS_OFFICE_EXTRACT_SOCKET")
+        if endpoint:
+            return _read_socket(endpoint, kind, ext, data)
+        if os.geteuid() != 0:
+            return None, 'unreadable'
         props=['User=jarvis-office','Group=jarvis-office','ProtectHome=yes','ProtectSystem=strict','PrivateTmp=yes','PrivateNetwork=yes','PrivateDevices=yes','NoNewPrivileges=yes','RestrictAddressFamilies=AF_UNIX','ProtectKernelTunables=yes','ProtectControlGroups=yes','RestrictSUIDSGID=yes','LockPersonality=yes','MemoryMax=512M','TasksMax=48','CPUQuota=100%','RuntimeMaxSec=24','LimitFSIZE=64M','UMask=0077']
         command=['/usr/bin/systemd-run','--quiet','--collect','--wait','--pipe','--service-type=exec']
         for prop in props: command+=['-p',prop]

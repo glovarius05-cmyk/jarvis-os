@@ -55,13 +55,25 @@ Direct host execution on a dedicated Linux server (via `systemd`, without Docker
 
 ## Upgrade Procedure
 
-1. Create and verify a pre-upgrade encrypted backup (`sudo systemctl start jarvis-backup.service`).
-2. Pull the target release tag in `/opt/jarvis-os`, rebuild dependencies & `dashboard/dist`, and restart `jarvis.service`:
+1. Run and verify a fresh encrypted backup: `sudo systemctl start jarvis-backup.service`.
+2. Prepare a separate trusted checkout of the exact reviewed GitHub commit and
+   the dashboard artifact from the GitHub Actions run for that commit. Do not
+   use the retired root checkout, a mutable branch on the server, or an APK
+   release as the web artifact.
+3. From the trusted checkout, verify the release without restarting. Only then
+   apply the same inputs and verify the live service:
    ```bash
-   cd /opt/jarvis-os
-   sudo -u jarvis ./scripts/deploy.sh --build-ui
-   curl -fsS http://127.0.0.1:7777/ready
+   sudo /path/to/checkout/scripts/deploy.sh --check "$SHA" /path/to/checkout /path/to/verified-dashboard
+   sudo /path/to/checkout/scripts/deploy.sh --apply "$SHA" /path/to/checkout /path/to/verified-dashboard
+   curl -fsS http://127.0.0.1:7777/api/health
    ```
+   This guarded upgrade targets the root-owned `/opt/jarvis-os` installation
+   running as `jarvis`, with persistent state in `/var/lib/jarvis` and the
+   separate LibreOffice v2 systemd workers. It refuses the old root service,
+   checks a candidate with isolated test data, preserves the Python environment
+   and host-local settings, and reverts the code and revision on a failed
+   post-start check. Changes to worker code or dependencies require a separate
+   staged migration. Keep the previous code directory and encrypted backup.
 
 ## Local Development / Single-Host Launch
 

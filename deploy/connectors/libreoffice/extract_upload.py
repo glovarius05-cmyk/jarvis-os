@@ -1,4 +1,4 @@
-import subprocess, sys, tempfile
+import os, subprocess, sys, tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -57,13 +57,22 @@ def main():
         (profile/'user'/'registrymodifications.xcu').write_text('''<?xml version="1.0" encoding="UTF-8"?><oor:items xmlns:oor="http://openoffice.org/2001/registry"><item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item></oor:items>''')
         env={'PATH':'/usr/bin:/bin','HOME':tmp,'TMPDIR':tmp,'LANG':'C.UTF-8','SAL_USE_VCLPLUGIN':'svp'}
         target='fodg' if kind=='pdf' else ('fodt' if kind=='plain' else kind)
-        args=['/usr/bin/soffice','-env:UserInstallation='+profile.as_uri(),'--headless','--nologo','--nodefault','--norestore','--nolockcheck']
+        soffice=os.environ.get('JARVIS_OFFICE_SOFFICE','/usr/bin/soffice')
+        if not Path(soffice).is_absolute(): return 2
+        args=[soffice,'-env:UserInstallation='+profile.as_uri(),'--headless','--nologo','--nodefault','--norestore','--nolockcheck']
         if kind=='plain': args+=['--infilter=Text (encoded):UTF8']
         if kind=='pdf': args+=['--infilter=draw_pdf_import']
         out=d/'output'; out.mkdir()
         filters={'fodt':'OpenDocument Text Flat XML','fods':'OpenDocument Spreadsheet Flat XML','fodp':'OpenDocument Presentation Flat XML','fodg':'OpenDocument Drawing Flat XML'}
         args+=['--convert-to',target+':'+filters[target],'--outdir',str(out),str(src)]
-        subprocess.run(args,cwd=tmp,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15,check=True)
+        try:
+            subprocess.run(args,cwd=tmp,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL,timeout=15,check=True)
+        except subprocess.SubprocessError:
+            if kind!='pdf':
+                raise
+            # LibreOffice Draw may be unavailable; retain the existing text-layer
+            # fallback rather than rejecting a valid PDF before reaching it.
         converted=out/('source.'+target); text=''
         if converted.is_file() and converted.stat().st_size<24*1024*1024:
             try:

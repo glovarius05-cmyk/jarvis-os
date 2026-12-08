@@ -1,0 +1,32 @@
+[Unit]
+Description=Jarvis LibreOffice export isolated worker
+
+[Service]
+User=jarvis-office
+Group=jarvis-office
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+MemoryMax=512M
+TasksMax=64
+CPUQuota=100%
+LimitFSIZE=64M
+TimeoutStopSec=3
+UMask=0027
+RuntimeMaxSec=28
+Environment=JARVIS_OFFICE_SHARED_EXPORTS=1
+InaccessiblePaths=-/etc/jarvis -/var/lib/jarvis -/opt/jarvis-os
+BindPaths="/var/lib/jarvis/brains/Brain Default/attachments/office-exports":/var/lib/jarvis-office/office-exports
+ReadWritePaths=/var/lib/jarvis-office/office-exports
+ExecStart=/usr/bin/python3 -I /opt/jarvis-libreoffice/libreoffice_mcp.py /var/lib/jarvis-office/office-exports "Brain Default"
