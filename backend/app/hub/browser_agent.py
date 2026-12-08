@@ -200,6 +200,7 @@ def _build_browser_use_llm(cfg: dict[str, Any]) -> Any:
 
 async def _run_with_playwright(*, url: str, headless: bool) -> dict[str, Any]:
     from playwright.async_api import async_playwright  # type: ignore[import-not-found]
+
     from app.hub.builtin_tools import is_safe_public_url
 
     async with async_playwright() as p:

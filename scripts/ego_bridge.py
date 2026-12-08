@@ -99,7 +99,7 @@ class EgoBrowserBridge:
         self._closed = False
         self._active_procs: set[subprocess.Popen[str]] = set()
 
-    def __enter__(self) -> "EgoBrowserBridge":
+    def __enter__(self) -> EgoBrowserBridge:
         self.start_session()
         return self
 

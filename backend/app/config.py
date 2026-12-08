@@ -142,7 +142,7 @@ class AppPaths:
     dashboard_dist_dir: Path
 
     @classmethod
-    def from_env(cls, code_dir: Path | None = None) -> "AppPaths":
+    def from_env(cls, code_dir: Path | None = None) -> AppPaths:
         root = (code_dir or Path(__file__).resolve().parents[2]).resolve()
         state = Path(os.getenv("JARVIS_STATE_DIR", str(root / "state"))).expanduser().resolve()
         brains = Path(os.getenv("JARVIS_BRAINS_DIR", str(root / "brains"))).expanduser().resolve()
