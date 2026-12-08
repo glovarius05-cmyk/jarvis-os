@@ -7,7 +7,7 @@ export type GeminiLiveState = "off" | "connecting" | "listening" | "speaking";
 
 interface UseGeminiLiveOptions {
   onTranscript?: () => void;
-  onUserTurn?: (text: string) => void;
+  onUserTurn?: (text: string) => boolean;
 }
 
 function downsampleTo16kPcm16(input: Float32Array, inputRate: number): ArrayBuffer {
@@ -226,6 +226,7 @@ export function useGeminiLive({ onTranscript, onUserTurn }: UseGeminiLiveOptions
         const ws = new WebSocket(`${proto}//${window.location.host}/ws/voice/live${qs}`);
         wsRef.current = ws;
         const userTurn = createLiveUserTurn();
+        let pendingSpotifySearch: string | null = null;
 
         ws.onmessage = (ev) => {
           if (wsRef.current !== ws) return;
@@ -258,7 +259,7 @@ export function useGeminiLive({ onTranscript, onUserTurn }: UseGeminiLiveOptions
               proc.connect(captureCtx.destination);
             } else if (msg.type === "spotify_search_link") {
               const link = safeSpotifySearchLink(msg.open_url);
-              if (link) setSpotifySearch(link);
+              if (link) pendingSpotifySearch = link;
             } else if (msg.type === "tool") {
               if (msg.status === "running") {
                 setLastToolAction(`Выполняю ${msg.name}...`);
@@ -277,10 +278,15 @@ export function useGeminiLive({ onTranscript, onUserTurn }: UseGeminiLiveOptions
             } else if (msg.type === "audio" && msg.data) {
               schedulePcmPlayback(msg.data, Number(msg.rate) || 24000);
             } else if (msg.type === "interrupted") {
+              pendingSpotifySearch = null;
               clearAudioQueue();
               setLiveState("listening");
             } else if (msg.type === "turn_complete") {
-              if (finalSpeech) onUserTurnRef.current?.(finalSpeech);
+              const handledOnMac = finalSpeech ? onUserTurnRef.current?.(finalSpeech) : false;
+              // Gemini can emit a web-search tool result before finishing the user's
+              // transcript. A verified local route wins over that speculative link.
+              setSpotifySearch(handledOnMac ? null : pendingSpotifySearch);
+              pendingSpotifySearch = null;
               onTranscript?.();
             } else if (msg.type === "end_conversation") {
               onTranscript?.();
