@@ -1,0 +1,52 @@
+/* Jarvis OS GOLD v1.0 — semantic tokens */
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --j-background: #09090B;
+  --j-surface: #121214;
+  --j-card: #18181B;
+  --j-elevated: #27272A;
+  --j-text: #F3EFE6;
+  --j-secondary: #A1A1AA;
+  --j-muted: #8B8B94;
+  --j-border: #3F3F46;
+  --j-brand: #C69A50;
+  --j-accent: #E8BD74;
+  --j-on-brand: #09090B;
+  --j-focus: #E8BD74;
+  --j-success: #10B981;
+  --j-warning: #F59E0B;
+  --j-danger: #FB7185;
+  --j-info: #38BDF8;
+  --j-font: "Manrope", system-ui, sans-serif;
+  --j-mono: "JetBrains Mono", ui-monospace, monospace;
+  --j-radius-sm: 6px;
+  --j-radius-md: 10px;
+  --j-radius-lg: 16px;
+  --j-radius-xl: 24px;
+  --j-space: 4px;
+  --j-fast: 120ms;
+  --j-normal: 220ms;
+  --j-slow: 400ms;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --j-background: #F3EFE6;
+  --j-surface: #E9E5DC;
+  --j-card: #FFFFFF;
+  --j-elevated: #FCFAF5;
+  --j-text: #18181B;
+  --j-secondary: #52525B;
+  --j-muted: #6D685F;
+  --j-border: #AFA594;
+  --j-brand: #8C622B;
+  --j-accent: #80551F;
+  --j-on-brand: #FFFFFF;
+  --j-focus: #80551F;
+  --j-success: #047857;
+  --j-warning: #92400E;
+  --j-danger: #BE123C;
+  --j-info: #0369A1;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --j-fast: 0ms; --j-normal: 0ms; --j-slow: 0ms; }
+}
