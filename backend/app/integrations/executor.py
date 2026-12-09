@@ -370,6 +370,25 @@ class IntegrationExecutor:
                 return a, ""
         return accounts[0], ""
 
+    async def background_oauth_access_token(
+        self, provider_id: str, account_id: str, allowed_scopes: frozenset[str],
+    ) -> str:
+        """Use the same encrypted store and refresh lock as ordinary integrations."""
+        account = self._storage.get_account(account_id)
+        provider = self._registry.get_provider(provider_id)
+        if (
+            provider is None or account is None or account.provider_id != provider_id
+            or account.status not in (AccountStatus.CONNECTED, AccountStatus.EXPIRED)
+        ):
+            raise ValueError("background_oauth_account_unavailable")
+        if not allowed_scopes.intersection(account.scopes):
+            raise ValueError("background_oauth_read_scope_missing")
+        credentials = self._storage.get_credentials(account_id)
+        if not credentials or not credentials.get("access_token"):
+            raise ValueError("background_oauth_credentials_missing")
+        fresh = await self._ensure_fresh_token(provider, account, credentials)
+        return str(fresh["access_token"])
+
     async def _ensure_fresh_token(
         self,
         provider: BaseProvider,

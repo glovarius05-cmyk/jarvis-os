@@ -39,6 +39,7 @@ from app.api.routes import (
     work,
 )
 from app.container import AppContainer
+from app.integrations.gmail_telegram_watch import run_configured
 from app.integrations.token_monitor import TokenMonitor
 from app.security.middleware import SecurityMiddleware
 from app.security.redaction import redact_text
@@ -80,6 +81,9 @@ def create_app(container: AppContainer | None = None, *, enable_scheduler: bool 
         application.state.container = ctr
         sched_task = asyncio.create_task(_scheduler_loop(ctr)) if enable_scheduler else None
         watcher_task = asyncio.create_task(ctr.watcher.start()) if enable_scheduler else None
+        mail_task = None
+        if enable_scheduler and os.getenv("JARVIS_GMAIL_TELEGRAM_MODE", "off").strip() != "off":
+            mail_task = asyncio.create_task(run_configured(ctr))
         token_task = None
         if enable_scheduler and os.getenv("JARVIS_TOKEN_MONITOR") == "1":
             brain = str(ctr.settings.load().get("active_brain") or "Brain Default")
@@ -93,6 +97,9 @@ def create_app(container: AppContainer | None = None, *, enable_scheduler: bool 
         try:
             yield
         finally:
+            if mail_task is not None:
+                mail_task.cancel()
+                await asyncio.gather(mail_task, return_exceptions=True)
             if token_task is not None:
                 token_task.cancel()
                 await asyncio.gather(token_task, return_exceptions=True)
