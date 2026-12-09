@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.api.deps import get_container
 from app.container import AppContainer
+from app.engines.router import OPENROUTER_QWEN_FLASH
 from app.hub.browser_agent import detect_browser_backend, get_browser_capabilities
 
 router = APIRouter(prefix="/api/models", tags=["models"])
@@ -21,6 +22,8 @@ NEMOTRON_FREE = (
     "nvidia/nemotron-3.5-lightning:free",
 )
 
+OPENROUTER_PICKER_MODELS = (*NEMOTRON_FREE, OPENROUTER_QWEN_FLASH)
+
 
 @router.get("/providers")
 async def list_providers(catalog: bool = False, container: AppContainer = Depends(get_container)) -> dict:
@@ -32,10 +35,10 @@ async def list_providers(catalog: bool = False, container: AppContainer = Depend
         providers = [
             {
                 **p,
-                "models": list(NEMOTRON_FREE),
+                "models": list(OPENROUTER_PICKER_MODELS),
                 "default_model": (
                     model_cfg.get("main_model")
-                    if model_cfg.get("main_provider") == "openrouter" and model_cfg.get("main_model") in NEMOTRON_FREE
+                    if model_cfg.get("main_provider") == "openrouter" and model_cfg.get("main_model") in OPENROUTER_PICKER_MODELS
                     else NEMOTRON_FREE[0]
                 ),
             } if p["id"] == "openrouter" else p

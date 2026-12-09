@@ -25,9 +25,11 @@ export function filterProvidersForPicker(providers: ProviderStatus[]): ProviderS
   return providers.filter((p) => p.id !== "local-llama" && p.id !== "perplexity");
 }
 
+export const OPENROUTER_QWEN_FLASH = "qwen/qwen3.8-flash";
+
 export function getVisibleModelsForProvider(provider: ProviderStatus): string[] {
   if (provider.id === "openrouter") {
-    return provider.models.filter((m) => m.endsWith(":free"));
+    return provider.models.filter((m) => m.endsWith(":free") || m === OPENROUTER_QWEN_FLASH);
   }
   return provider.models;
 }

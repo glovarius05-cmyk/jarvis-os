@@ -41,10 +41,13 @@ MAC_OLLAMA_BASE_URL = "http://127.0.0.1:11435/v1"
 MAC_OLLAMA_MODEL = "deepseek-r1:1.5b"
 
 
+OPENROUTER_QWEN_FLASH = "qwen/qwen3.8-flash"
+
+
 PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
     ProviderSpec(
         id="openrouter",
-        label="OpenRouter (Free models)",
+        label="OpenRouter",
         kind="api",
         default_model="baidu/ernie-5.5-flash-preview:free",
         suggested_models=(
@@ -53,6 +56,7 @@ PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
             "qwen/qwen-2.5-7b-instruct:free",
             "nvidia/nemotron-3-ultra-550b-a55b:free",
             "nvidia/nemotron-3.5-lightning:free",
+            OPENROUTER_QWEN_FLASH,
             "google/gemma-4-31b-it:free",
             "google/gemma-4-26b-a4b-it:free",
             "cohere/north-mini-code:free",

@@ -1,3 +1,4 @@
+import { isOpenRouterPickerModel, pickerModelLabel } from "../hooks/openrouterPicker";
 import { useUiLabels } from "../i18n/ui";
 import { useState } from "react";
 import { CheckCircle2, Cpu, Globe, KeyRound, RefreshCw, Server, Terminal } from "lucide-react";
@@ -23,7 +24,7 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
   const [mainProvider, setMainProvider] = useState(data?.model.main_provider ?? "openrouter");
   const [mainModel, setMainModel] = useState(
     (data?.model.main_provider ?? "openrouter") === "openrouter" &&
-      !(data?.model.main_model ?? "").endsWith(":free")
+      !isOpenRouterPickerModel(data?.model.main_model ?? "")
       ? "baidu/ernie-5.5-flash-preview:free"
       : (data?.model.main_model ?? "baidu/ernie-5.5-flash-preview:free")
   );
@@ -92,13 +93,13 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
   );
   const rawMainModels = providers.find((p) => p.id === mainProvider)?.models ?? [];
   const mainProviderModels =
-    mainProvider === "openrouter" ? rawMainModels.filter((m) => m.endsWith(":free")) : rawMainModels;
+    mainProvider === "openrouter" ? rawMainModels.filter(isOpenRouterPickerModel) : rawMainModels;
   const allowCustomMain = mainProvider !== "openrouter" || !limitedOpenRouter;
   const isCustomMain = mainModel !== "" && !mainProviderModels.includes(mainModel);
 
   const rawAuxModels = providers.find((p) => p.id === auxProvider)?.models ?? [];
   const auxProviderModels =
-    auxProvider === "openrouter" ? rawAuxModels.filter((m) => m.endsWith(":free")) : rawAuxModels;
+    auxProvider === "openrouter" ? rawAuxModels.filter(isOpenRouterPickerModel) : rawAuxModels;
   const allowCustomAux = auxProvider !== "openrouter" || !limitedOpenRouter;
   const isCustomAux = auxModel !== "" && !auxProviderModels.includes(auxModel);
 
@@ -183,7 +184,7 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
             >
               {mainProviderModels.map((m) => (
                 <option key={m} value={m}>
-                  {m}
+                  {pickerModelLabel(mainProvider, m, ui("Платная"))}
                 </option>
               ))}
               {allowCustomMain && <option value="__custom__">{ui("✎ Custom model / Ввести вручную...")}</option>}
@@ -231,7 +232,7 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
             >
               {auxProviderModels.map((m) => (
                 <option key={m} value={m}>
-                  {m}
+                  {pickerModelLabel(auxProvider, m, ui("Платная"))}
                 </option>
               ))}
               {allowCustomAux && <option value="__custom__">{ui("✎ Custom model / Ввести вручную...")}</option>}

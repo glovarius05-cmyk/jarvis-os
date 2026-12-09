@@ -1,6 +1,7 @@
 import type { AppLanguage } from './appLanguage';
 
 const labels: Readonly<Record<string, readonly [string, string]>> = {
+  "Платная": ["Paid", "Płatny"],
   "Музыка по умолчанию": ["Default music service", "Domyślny serwis muzyczny"],
   "Результаты откроются в выбранном сервисе. Воспроизведение не запускается автоматически.": ["Results open in the selected service. Playback does not start automatically.", "Wyniki otworzą się w wybranej usłudze. Odtwarzanie nie rozpocznie się automatycznie."],
   "Подключаюсь к Jarvis OS...": [

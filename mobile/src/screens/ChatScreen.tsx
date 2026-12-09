@@ -51,6 +51,7 @@ import {
   filterProvidersForPicker,
   formatRelativeTime,
   getVisibleModelsForProvider,
+  OPENROUTER_QWEN_FLASH,
   shortProviderLabel,
 } from "../utils/voiceHelpers";
 
@@ -888,7 +889,8 @@ export function ChatScreen({
                           style={[styles.modelItem, active && styles.modelItemActive]}
                         >
                           <Text style={[styles.modelItemText, active && { color: COLORS.amber }]}>
-                            {m}
+                            {p.id === "openrouter" && m === OPENROUTER_QWEN_FLASH
+                              ? `Qwen3.8-Flash · ${t("Платная")}` : m}
                           </Text>
                           {active && <Ionicons name="checkmark" size={18} color={COLORS.amber} />}
                         </Pressable>

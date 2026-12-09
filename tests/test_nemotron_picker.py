@@ -41,7 +41,7 @@ def test_restricted_picker_filters_only_openrouter_and_preserves_other_providers
     assert data["openrouter_nemotron_only"]
     assert data["providers"][0]["id"] == "openrouter"
     assert data["providers"][0]["default_model"] == models.NEMOTRON_FREE[1]
-    assert tuple(data["providers"][0]["models"]) == models.NEMOTRON_FREE
+    assert tuple(data["providers"][0]["models"]) == (*models.NEMOTRON_FREE, "qwen/qwen3.8-flash")
     assert data["providers"][1:] == (original[1:] if catalog else original[1:3])
     assert original[0]["default_model"] == "legacy:free"
     assert data["model"]["aux_provider"] == "codex-cli"
@@ -59,3 +59,11 @@ def test_restriction_is_opt_in_for_other_installations():
     data = asyncio.run(models.list_providers(True, app))
     assert not data["openrouter_nemotron_only"]
     assert data["providers"] == original
+
+
+def test_paid_qwen_can_be_selected_without_changing_the_free_list():
+    app, _ = context(True, True)
+    app.settings.load_public()["model"]["main_model"] = "qwen/qwen3.8-flash"
+    provider = asyncio.run(models.list_providers(False, app))["providers"][0]
+    assert provider["default_model"] == "qwen/qwen3.8-flash"
+    assert tuple(m for m in provider["models"] if m.endswith(":free")) == models.NEMOTRON_FREE

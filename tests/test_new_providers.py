@@ -27,7 +27,8 @@ def test_provider_specs_registered() -> None:
 
     or_spec = PROVIDER_MAP["openrouter"]
     assert len(or_spec.suggested_models) > 0
-    assert all(m.endswith(":free") for m in or_spec.suggested_models)
+    assert tuple(m for m in or_spec.suggested_models if not m.endswith(":free")) == ("qwen/qwen3.8-flash",)
+    assert or_spec.default_model.endswith(":free")
 
     assert PROVIDER_MAP["gemini-api"].suggested_models == (
         "gemini-3.8-flash",
