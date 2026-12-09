@@ -1,4 +1,5 @@
 {
+  "Платная": {"ru": "Платная", "en": "Paid", "pl": "Płatny"},
   "Не отправляйте личные или конфиденциальные данные в бесплатные модели NVIDIA.": {
     "ru": "Не отправляйте личные или конфиденциальные данные в бесплатные модели NVIDIA.",
     "en": "Do not send personal or confidential data to free NVIDIA models.",

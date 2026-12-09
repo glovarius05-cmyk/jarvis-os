@@ -1,3 +1,4 @@
+import { isOpenRouterPickerModel, pickerModelLabel } from "../hooks/openrouterPicker";
 import { useUiLabels } from "../i18n/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -417,7 +418,7 @@ export function ChatView({
 
   useEffect(() => {
     setProvider(defaultProvider);
-    if (defaultProvider === "openrouter" && !defaultModel.endsWith(":free")) {
+    if (defaultProvider === "openrouter" && !isOpenRouterPickerModel(defaultModel)) {
       setModel("baidu/ernie-5.5-flash-preview:free");
     } else {
       setModel(defaultModel);
@@ -1516,13 +1517,13 @@ export function ChatView({
   const activeProviderSpec = providers.find((p) => p.id === provider);
   const selectableProviders = providers
     .filter((p) => p.ready)
-    .map((p) => ({ ...p, models: p.id === "openrouter" ? p.models.filter((m) => m.endsWith(":free")) : p.models }))
+    .map((p) => ({ ...p, models: p.id === "openrouter" ? p.models.filter(isOpenRouterPickerModel) : p.models }))
     .filter((p) => p.models.length > 0);
   const selectedModelKey = provider === "codex-cli" && model === "gpt-6-luna-extrahigh"
     ? "codex-cli::gpt-6-luna" : provider + "::" + model;
   const modelIsSelectable = selectableProviders.some((p) => p.models.some((m) => p.id + "::" + m === selectedModelKey));
   const consensusOptions = selectableProviders.filter((p) => p.kind !== "cli").flatMap((p) =>
-    p.models.map((m) => ({ provider: p.id, model: m, label: p.label + " · " + m })));
+    p.models.map((m) => ({ provider: p.id, model: m, label: p.label + " · " + pickerModelLabel(p.id, m, ui("Платная")) })));
   const consensusKeys = new Set(consensusOptions.map(consensusTargetKey));
   const pairSelection = consensusSelection ?? { first: selectedModelKey, second: "" };
   const consensusPair = runMode === "consensus"
@@ -1713,7 +1714,7 @@ export function ChatView({
                     <optgroup key={p.id} label={`${icon} ${p.label}`}>
                       {p.models.map((m) => (
                         <option key={`${p.id}::${m}`} value={`${p.id}::${m}`}>
-                          {icon} {shortProvider}: {m}
+                          {icon} {shortProvider}: {pickerModelLabel(p.id, m, ui("Платная"))}
                         </option>
                       ))}
                     </optgroup>
