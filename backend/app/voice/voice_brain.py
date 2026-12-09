@@ -132,7 +132,7 @@ class VoiceBrain:
         engine = self._engine_override or self._router.build_luna_voice_engine()
         req = EngineRequest(
             session_id=f"voice:luna:{session_id}", brain="", system_prompt=prompt,
-            messages=history, provider=LUNA_VOICE_PROVIDER, model=LUNA_VOICE_MODEL,
+            messages=list(history), provider=LUNA_VOICE_PROVIDER, model=LUNA_VOICE_MODEL,
             tools=[], tool_executor=None, max_tool_rounds=1,
         )
         parts: list[str] = []
