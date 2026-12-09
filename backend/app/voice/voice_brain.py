@@ -9,6 +9,8 @@ via `JARVIS_ASK_MAIN: <self-contained request>`.
 
 from __future__ import annotations
 
+import asyncio
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,6 +25,8 @@ from app.voice.tts import strip_markdown_for_tts
 ASK_MAIN_MARKER = "JARVIS_ASK_MAIN:"
 UI_MARKER = "JARVIS_UI:"
 SKIP_MARKER = "JARVIS_SKIP:"
+LUNA_VOICE_PROVIDER = "codex-cli"
+LUNA_VOICE_MODEL = "gpt-6-luna"
 
 
 @dataclass(frozen=True)
@@ -105,6 +109,53 @@ class VoiceBrain:
         self._chat_runtime = chat_runtime
         self._engine_override = engine_override
         self._recent_turns: dict[str, list[dict[str, str]]] = {}
+        self._luna_turns: OrderedDict[str, list[dict[str, str]]] = OrderedDict()
+
+    async def process_luna_utterance(
+        self, *, transcript: str, session_id: str, language: str = "",
+    ) -> VoiceTurnResult:
+        """Send only this voice conversation to Luna; never dispatch model control markers."""
+        clean = transcript.strip()
+        if not clean:
+            return VoiceTurnResult(skipped=True, spoken_text="", raw_text="")
+        instruction = reply_instruction(language)
+        prompt = (
+            "You are the Fast Voice Brain: a conversational assistant for spoken replies. "
+            "Answer naturally in one to three short sentences. Use no tools and do not "
+            "claim to have performed actions or accessed personal data. Return only the "
+            "answer to be spoken, without control markers."
+        )
+        if instruction:
+            prompt += "\n\n" + instruction
+        history = list(self._luna_turns.get(session_id, []))[-8:]
+        history.append({"role": "user", "content": clean})
+        engine = self._engine_override or self._router.build_luna_voice_engine()
+        req = EngineRequest(
+            session_id=f"voice:luna:{session_id}", brain="", system_prompt=prompt,
+            messages=history, provider=LUNA_VOICE_PROVIDER, model=LUNA_VOICE_MODEL,
+            tools=[], tool_executor=None, max_tool_rounds=1,
+        )
+        parts: list[str] = []
+        final_text = ""
+        async with asyncio.timeout(50):
+            async for ev in engine.stream(req):
+                if ev.type == "error":
+                    raise RuntimeError("Luna voice engine unavailable")
+                if ev.type == "text":
+                    parts.append(ev.content)
+                if ev.type == "final":
+                    final_text = ev.content
+        parsed = parse_voice_output(final_text or "".join(parts))
+        if not parsed.spoken_text:
+            return VoiceTurnResult(skipped=True, spoken_text="", raw_text="")
+        spoken = parsed.spoken_text[:2400]
+        history.append({"role": "assistant", "content": spoken})
+        self._luna_turns[session_id] = history[-8:]
+        self._luna_turns.move_to_end(session_id)
+        while len(self._luna_turns) > 96:
+            self._luna_turns.popitem(last=False)
+        return VoiceTurnResult(skipped=False, spoken_text=spoken, raw_text=spoken)
+
 
     async def process_utterance(
         self,

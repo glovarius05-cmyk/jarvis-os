@@ -278,7 +278,9 @@ class BaseCliEngine:
         run_mode: str = "full",
         redact_fn=None,
         extra_env: dict[str, str] | None = None,
+        conversation_only: bool = False,
     ) -> None:
+        self._conversation_only = conversation_only
         self._binary = binary
         self._hub_url = hub_url
         self._hub_token = hub_token
@@ -294,6 +296,10 @@ class BaseCliEngine:
         return None
 
     def _build_env(self, request: EngineRequest, mcp_config_path: Path) -> dict[str, str]:
+        if self._conversation_only:
+            # Authentication stays in Codex's normal home, without Jarvis integration secrets.
+            allowed = {"HOME", "PATH", "USER", "LOGNAME", "CODEX_HOME", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR"}
+            return {key: value for key, value in os.environ.items() if key in allowed}
         env = dict(os.environ)
         env["JARVIS_HUB_URL"] = self._hub_url
         env["JARVIS_HUB_TOKEN"] = self._hub_token
@@ -338,6 +344,7 @@ class BaseCliEngine:
         except OSError:
             pass
 
+        scratch: tempfile.TemporaryDirectory | None = None
         proc: asyncio.subprocess.Process | None = None
         stderr_task: asyncio.Task[None] | None = None
         acc_text: list[str] = []
@@ -352,9 +359,11 @@ class BaseCliEngine:
             cmd = self._build_command(prompt, request, mcp_cfg_path)
             cmd[0] = resolved_bin
             env = self._build_env(request, mcp_cfg_path)
+            if self._conversation_only:
+                scratch = tempfile.TemporaryDirectory(prefix="jarvis_voice_")
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
-                cwd=str(self._cwd),
+                cwd=scratch.name if scratch else str(self._cwd),
                 env=env,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
@@ -479,6 +488,8 @@ class BaseCliEngine:
                 stderr_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await stderr_task
+            if scratch is not None:
+                scratch.cleanup()
             try:
                 mcp_cfg_path.unlink(missing_ok=True)
             except OSError:
@@ -509,6 +520,16 @@ class CodexCliEngine(BaseCliEngine):
             cmd += ["-m", effective_model]
         if model_name.lower() == "gpt-6-luna-extrahigh":
             cmd += ["-c", 'model_reasoning_effort="xhigh"']
+        if self._conversation_only:
+            return cmd + [
+                "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
+                "--sandbox", "read-only",
+                "-c", 'model_reasoning_effort="low"',
+                "-c", "features.shell_tool=false",
+                "-c", 'web_search="disabled"',
+                "-c", "mcp_servers={}",
+                "--", prompt,
+            ]
         # Wire Jarvis MCP Hub dynamically via Codex -c override
         cmd += [
             "-c",

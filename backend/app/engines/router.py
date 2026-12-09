@@ -464,6 +464,16 @@ class EngineRouter:
             return BudgetEnforcedEngine(eng, self._usage)
         return eng
 
+    def build_luna_voice_engine(self) -> EngineProtocol:
+        """Explicit subscription-backed voice conversation, without CLI/MCP tool context."""
+        engine = getattr(self, "_engine_override", None) or CodexCliEngine(
+            binary="codex", hub_url="", hub_token="", cwd=Path("/"),
+            run_mode="suggest", conversation_only=True,
+        )
+        if self._usage is not None and not isinstance(engine, BudgetEnforcedEngine):
+            return BudgetEnforcedEngine(engine, self._usage)
+        return engine
+
     def _build_engine_inner(
         self,
         provider: str,

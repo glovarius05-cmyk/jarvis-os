@@ -111,9 +111,9 @@ export class JarvisApiClient {
     return hdrs;
   }
 
-  private async requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  private async requestJson<T>(path: string, init?: RequestInit, timeoutMs = 15000): Promise<T> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const headers = this.authHeaders({
         "Content-Type": "application/json",
@@ -348,11 +348,11 @@ export class JarvisApiClient {
     body: JSON.stringify({ ...payload, action_id: "youtube_search_videos" }),
   });
 
-  voiceTurn = (payload: { transcript: string; brain?: string; session_id?: string; language?: AppLanguage }) =>
-    this.requestJson<{ transcript: string; reply: string; provider: string; model: string }>("/api/voice/turn", {
+  voiceTurn = (payload: { transcript: string; brain?: string; session_id?: string; language?: AppLanguage; voice_model?: "luna" }) =>
+    this.requestJson<{ reply: string; provider?: string; model?: string }>("/api/voice/turn", {
       method: "POST",
       body: JSON.stringify(payload),
-    });
+    }, payload.voice_model === "luna" ? 60000 : undefined);
 
   synthesizeTtsBytes = async (
     text: string,

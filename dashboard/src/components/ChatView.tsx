@@ -282,6 +282,9 @@ export function ChatView({
   const [consensusSelection, setConsensusSelection] = useState<{ first: string; second: string } | null>(null);
   const [listening, setListening] = useState(false);
   const [qaMode, setQaMode] = useState(false);
+  const lunaSessionRef = useRef("");
+  const [lunaLine, setLunaLine] = useState<{ question: string; reply: string; failed?: boolean } | null>(null);
+  const [lunaVoice, setLunaVoice] = useState(false);
   const [qaStatus, setQaStatus] = useState<"idle" | "listening" | "thinking" | "speaking">("idle");
   const qaModeRef = useRef(false);
   const qaAttemptRef = useRef(0);
@@ -553,7 +556,7 @@ export function ChatView({
   };
 
   const playSpeech = useCallback(
-    async (messageId: number | string, text: string, onEnded?: () => void) => {
+    async (messageId: number | string, text: string, onEnded?: () => void, shouldPlay?: () => boolean) => {
       if (playingMessageId === messageId && !onEnded) {
         stopSpeech();
         return;
@@ -563,6 +566,10 @@ export function ChatView({
       try {
         const savedVoice = selectedVoiceRef.current || getSavedVoice();
         const res = await api.synthesizeTTS(text, savedVoice, "", lang);
+        if (shouldPlay && !shouldPlay()) {
+          if (res.audioUrl) URL.revokeObjectURL(res.audioUrl);
+          return;
+        }
         setLoadingAudioId(null);
         if (res.audioUrl) {
           const objectUrl = res.audioUrl;
@@ -583,12 +590,12 @@ export function ChatView({
           };
           audio.onerror = () => {
             releaseAudio();
-            speakBrowserFallback(text, messageId, onEnded);
+            if (!shouldPlay || shouldPlay()) speakBrowserFallback(text, messageId, onEnded);
           };
           setPlayingMessageId(messageId);
           await audio.play().catch(() => {
             releaseAudio();
-            speakBrowserFallback(text, messageId, onEnded);
+            if (!shouldPlay || shouldPlay()) speakBrowserFallback(text, messageId, onEnded);
           });
         } else {
           speakBrowserFallback(res.fallbackText || text, messageId, onEnded);
@@ -605,7 +612,7 @@ export function ChatView({
   useEffect(() => {
     if (prevTurnRef.current && !activeTurn) {
       const finishedText = prevTurnRef.current.text;
-      if (qaModeRef.current) {
+      if (qaModeRef.current && !lunaSessionRef.current) {
         if (finishedText && finishedText.trim()) {
           qaStatusRef.current = "speaking";
           setQaStatus("speaking");
@@ -617,7 +624,7 @@ export function ChatView({
         } else {
           startQaListeningRef.current();
         }
-      } else if (autoSpeak && finishedText && finishedText.trim()) {
+      } else if (!qaModeRef.current && autoSpeak && finishedText && finishedText.trim()) {
         void playSpeech("latest", finishedText);
       }
     }
@@ -778,6 +785,8 @@ export function ChatView({
   };
 
   const stopQaMode = useCallback(() => {
+    lunaSessionRef.current = "";
+    setLunaVoice(false);
     qaModeRef.current = false;
     qaAttemptRef.current += 1;
     if (qaAudioRef.current && qaAudioRef.current.state !== "closed") {
@@ -923,7 +932,7 @@ export function ChatView({
     startQaListeningRef.current = startQaListening;
   }, [startQaListening]);
 
-  const handleQaToggle = async (forceStt = false) => {
+  const handleQaToggle = async (forceStt = false, useLuna = false) => {
     if (geminiLive.liveState !== "off") {
       geminiLive.stopLive();
       return;
@@ -949,6 +958,9 @@ export function ChatView({
       return;
     }
     geminiLive.clearLiveError();
+    lunaSessionRef.current = useLuna ? crypto.randomUUID() : "";
+    setLunaVoice(useLuna);
+    setLunaLine(null);
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (AudioCtx) {
       qaAudioRef.current = new AudioCtx();
@@ -1431,6 +1443,35 @@ export function ChatView({
   };
 
   submitVoiceRef.current = async (transcript, language) => {
+    const lunaSession = lunaSessionRef.current;
+    if (lunaSession) {
+      const attempt = qaAttemptRef.current;
+      const stillCurrent = () => qaModeRef.current && qaAttemptRef.current === attempt && lunaSessionRef.current === lunaSession;
+      setLunaLine({ question: transcript, reply: "" });
+      try {
+        const result = await api.voiceTurn(transcript, lunaSession, "luna", language);
+        if (!stillCurrent()) return true;
+        if (result.provider !== "codex-cli" || result.model !== "gpt-6-luna") {
+          throw new Error("Luna voice is not available on this server");
+        }
+        if (!result.spoken_text) {
+          startQaListeningRef.current();
+          return true;
+        }
+        setLunaLine({ question: transcript, reply: result.spoken_text });
+        qaStatusRef.current = "speaking";
+        setQaStatus("speaking");
+        void playSpeech("luna-voice", result.spoken_text, () => {
+          if (stillCurrent()) startQaListeningRef.current();
+        }, stillCurrent);
+      } catch {
+        if (stillCurrent()) {
+          setLunaLine({ question: transcript, reply: "", failed: true });
+          stopQaMode();
+        }
+      }
+      return true;
+    }
     if (!canSendConsensus) return false;
     if (await handleMediaRequest(transcript, language)) {
       setDraft("");
@@ -2296,6 +2337,7 @@ export function ChatView({
                   <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
                 )}
                 <span className="truncate font-medium">
+                  {lunaVoice && <strong className="mr-2">ChatGPT Luna</strong>}
                   {geminiLive.liveError && geminiLive.liveState === "off"
                     ? geminiLive.liveError
                     : geminiLive.liveState === "connecting"
@@ -2334,6 +2376,17 @@ export function ChatView({
                     {ui("Завершить")}</button>
                 )}
               </div>
+            </div>
+          )}
+
+          {lunaLine && (
+            <div aria-live="polite" className="mx-auto mb-2 max-w-3xl rounded-xl border border-zinc-800 px-3 py-2 text-xs text-zinc-300">
+              <p className="break-words text-zinc-400">{lunaLine.question}</p>
+              <p className="mt-1 break-words"><strong>ChatGPT Luna:</strong>{" "}
+                {lunaLine.failed
+                  ? (lang === "ru" ? "Не удалось получить ответ." : lang === "pl" ? "Nie udało się uzyskać odpowiedzi." : "Could not get a reply.")
+                  : lunaLine.reply}
+              </p>
             </div>
           )}
 
@@ -2495,6 +2548,17 @@ export function ChatView({
                   className="h-10 shrink-0 rounded-xl border border-zinc-800 px-2 text-xs text-zinc-300 hover:border-emerald-500 sm:h-11"
                 >
                   STT + TTS
+                </button>
+              )}
+
+              {!qaMode && geminiLive.liveState === "off" && (
+                <button
+                  type="button"
+                  onClick={() => void handleQaToggle(true, true)}
+                  title={lang === "ru" ? "Голосовой чат ChatGPT Luna" : lang === "pl" ? "Rozmowa głosowa z ChatGPT Luna" : "ChatGPT Luna voice chat"}
+                  className="h-10 shrink-0 rounded-xl border border-zinc-800 px-2 text-xs text-zinc-300 hover:border-emerald-500 sm:h-11"
+                >
+                  ChatGPT Luna
                 </button>
               )}
 
