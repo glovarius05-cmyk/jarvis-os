@@ -526,6 +526,7 @@ class CodexCliEngine(BaseCliEngine):
                 "--sandbox", "read-only",
                 "-c", 'model_reasoning_effort="low"',
                 "-c", "features.shell_tool=false",
+                "-c", "features.apps=false",
                 "-c", 'web_search="disabled"',
                 "-c", "mcp_servers={}",
                 "--", prompt,

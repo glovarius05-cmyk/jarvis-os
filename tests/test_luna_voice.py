@@ -75,6 +75,7 @@ def test_luna_cli_flags_remove_shell_mcp_and_integration_secrets(monkeypatch, tm
     assert cmd[-2:] == ["--", "- test"]
     assert "--ignore-user-config" in cmd and "--ephemeral" in cmd and "read-only" in cmd
     assert "features.shell_tool=false" in cmd and "mcp_servers={}" in cmd
+    assert "features.apps=false" in cmd
     assert not any("mcp_servers.jarvis." in arg for arg in cmd)
     env = engine._build_env(req, Path("/tmp/not-used.json"))
     assert env["CODEX_HOME"] == "/some/auth-only-codex-home"
