@@ -86,6 +86,7 @@ export function useChatSocket(
       provider: string;
       model: string;
       mode: RunMode;
+      public_text_only?: boolean;
     }): Promise<void> => {
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {

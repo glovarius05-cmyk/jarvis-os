@@ -51,6 +51,7 @@ import {
   filterProvidersForPicker,
   formatRelativeTime,
   getVisibleModelsForProvider,
+  isPublicTextProvider,
   OPENROUTER_QWEN_FLASH,
   shortProviderLabel,
 } from "../utils/voiceHelpers";
@@ -348,6 +349,11 @@ export function ChatScreen({
     const rawText = (quickPrompt ?? inputText).trim();
     const outgoingAttachments = quickPrompt ? [] : attachments;
     if (!rawText && outgoingAttachments.length === 0) return;
+    const restricted = isPublicTextProvider(provider);
+    if (restricted && (outgoingAttachments.length || quickPrompt)) {
+      Alert.alert(t("Ошибка отправки"), t("Только текущий текст. История, вложения и интеграции недоступны. Не вставляйте личные данные."));
+      return;
+    }
 
     if (!quickPrompt && !outgoingAttachments.length && isLikelyMediaCommand(rawText)) {
       if (mediaCommandBusy.current) return;
@@ -415,6 +421,7 @@ export function ChatScreen({
         provider,
         model,
         mode: quickPrompt ? "suggest" : runMode,
+        ...(restricted ? { public_text_only: true } : {}),
       });
     } catch (e) {
       setIsStreaming(false);
@@ -785,6 +792,11 @@ export function ChatScreen({
       })}
 
       {/* Attachments Strip */}
+      {isPublicTextProvider(provider) && (
+        <Text style={[styles.modelItemText, { color: COLORS.amber, paddingHorizontal: 12, paddingVertical: 4 }]}>
+          {t("Только текущий текст. История, вложения и интеграции недоступны. Не вставляйте личные данные.")}
+        </Text>
+      )}
       {attachments.length > 0 && (
         <ScrollView horizontal contentContainerStyle={styles.attStrip}>
           {attachments.map((att) => (

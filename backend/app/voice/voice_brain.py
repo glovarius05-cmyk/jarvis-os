@@ -181,12 +181,15 @@ class VoiceBrain:
             if not target_sid or self._sessions.get_session(target_sid) is None:
                 created = self._sessions.create_session(brain=brain, title="Voice session", channel="web")
                 target_sid = created.id
-            self._chat_runtime.start_turn(
-                session_id=target_sid,
-                user_text=parsed.delegated_request,
-                run_mode="full",
-                **({"language": language} if instruction else {}),
-            )
+            try:
+                self._chat_runtime.start_turn(
+                    session_id=target_sid,
+                    user_text=parsed.delegated_request,
+                    run_mode="full",
+                    **({"language": language} if instruction else {}),
+                )
+            except ValueError as exc:
+                return VoiceTurnResult(skipped=False, spoken_text=str(exc), raw_text=str(exc))
             delegated_sid = target_sid
 
         return VoiceTurnResult(

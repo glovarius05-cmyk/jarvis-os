@@ -1,4 +1,4 @@
-import { isOpenRouterPickerModel, pickerModelLabel } from "../hooks/openrouterPicker";
+import { isOpenRouterPickerModel, isPublicTextProvider, pickerModelLabel } from "../hooks/openrouterPicker";
 import { useUiLabels } from "../i18n/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -149,7 +149,7 @@ interface ChatViewProps {
   wsConnected: boolean;
   liveTurns: Record<string, LiveTurnState>;
   errors: Record<string, string>;
-  onSend: (sessionId: string, content: string, provider: string, model: string, mode: string, language?: UiLang, consensusPeer?: ConsensusTarget) => boolean;
+  onSend: (sessionId: string, content: string, provider: string, model: string, mode: string, language?: UiLang, consensusPeer?: ConsensusTarget, publicTextOnly?: boolean) => boolean;
   onStop: (sessionId: string) => void;
   onNavigate?: (page: string) => void;
   pendingApprovals?: ApprovalItem[];
@@ -1455,6 +1455,7 @@ export function ChatView({
     if (!canSendConsensus) return;
     const text = (overrideText !== undefined ? overrideText : draft).trim();
     if (attachedFiles.some((f) => f.uploading)) return;
+    if (isPublicTextProvider(provider) && runMode !== "consensus" && attachedFiles.length) return;
     if (!text && attachedFiles.length === 0) return;
     if (attachedFiles.length === 0 && await handleMediaRequest(text, lang)) {
       setDraft("");
@@ -1493,7 +1494,8 @@ export function ChatView({
       }
     }
 
-    const ok = sendChatTurn(sid, fullContent);
+    const publicTextOnly = overrideText === undefined && attachedFiles.length === 0 && isPublicTextProvider(provider);
+    const ok = sendChatTurn(sid, fullContent, undefined, publicTextOnly);
     if (ok) {
       setDraft("");
       setAttachedFiles([]);
@@ -1522,15 +1524,15 @@ export function ChatView({
   const selectedModelKey = provider === "codex-cli" && model === "gpt-6-luna-extrahigh"
     ? "codex-cli::gpt-6-luna" : provider + "::" + model;
   const modelIsSelectable = selectableProviders.some((p) => p.models.some((m) => p.id + "::" + m === selectedModelKey));
-  const consensusOptions = selectableProviders.filter((p) => p.kind !== "cli").flatMap((p) =>
+  const consensusOptions = selectableProviders.filter((p) => p.kind !== "cli" && !isPublicTextProvider(p.id)).flatMap((p) =>
     p.models.map((m) => ({ provider: p.id, model: m, label: p.label + " · " + pickerModelLabel(p.id, m, ui("Платная")) })));
   const consensusKeys = new Set(consensusOptions.map(consensusTargetKey));
   const pairSelection = consensusSelection ?? { first: selectedModelKey, second: "" };
   const consensusPair = runMode === "consensus"
     ? resolveConsensusPair(consensusOptions, pairSelection.first, pairSelection.second) : null;
   const canSendConsensus = runMode !== "consensus" || consensusPair !== null;
-  const sendChatTurn = (sid: string, text: string, language?: UiLang): boolean => {
-    if (runMode !== "consensus") return onSend(sid, text, provider, model, runMode, language);
+  const sendChatTurn = (sid: string, text: string, language?: UiLang, publicTextOnly = false): boolean => {
+    if (runMode !== "consensus") return onSend(sid, text, provider, model, runMode, language, undefined, publicTextOnly);
     if (!consensusPair) return false;
     return onSend(sid, text, consensusPair.first.provider, consensusPair.first.model, runMode, language, consensusPair.second);
   };
@@ -2401,6 +2403,12 @@ export function ChatView({
                 </button>
               </div>
             </div>
+          )}
+
+          {isPublicTextProvider(provider) && runMode !== "consensus" && (
+            <p className="mx-auto mb-2 max-w-3xl text-xs text-amber-300" role="status">
+              {ui("Только текущий текст. История, вложения и интеграции недоступны. Не вставляйте личные данные.")}
+            </p>
           )}
 
           <div className="mx-auto grid w-full max-w-3xl grid-cols-5 items-center gap-1.5 sm:flex sm:items-end sm:gap-2">

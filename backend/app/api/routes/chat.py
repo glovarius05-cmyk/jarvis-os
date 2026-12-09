@@ -43,6 +43,7 @@ class SendChatPayload(BaseModel):
     model: str = ""
     mode: str = Field(default="full", pattern="^(suggest|auto|full|consensus|debate)$")
     consensus_peer: ConsensusPeerPayload | None = None
+    public_text_only: bool = Field(default=False, strict=True)
 
 
 class UploadBase64Payload(BaseModel):
@@ -128,6 +129,7 @@ async def send_chat(payload: SendChatPayload, container: AppContainer = Depends(
             provider=payload.provider,
             model=payload.model,
             run_mode=payload.mode,
+            **({"public_text_only": True} if payload.public_text_only else {}),
             consensus_peer=(payload.consensus_peer.provider, payload.consensus_peer.model) if payload.consensus_peer else None,
         )
     except KeyError as exc:
@@ -266,6 +268,7 @@ async def ws_chat(websocket: WebSocket) -> None:
                         provider=provider,
                         model=model,
                         run_mode=mode,
+                        **({"public_text_only": True} if msg.get("public_text_only") is True else {}),
                         **({"consensus_peer": (peer.provider, peer.model)} if peer else {}),
                         **({"language": language} if language else {}),
                     )

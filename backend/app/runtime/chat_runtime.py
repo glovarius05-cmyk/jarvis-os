@@ -19,6 +19,12 @@ from typing import Any, Awaitable, Callable
 from app.brain.prompt_builder import PromptBuilder
 from app.engines.base import EngineEvent, EngineProtocol, EngineRequest
 from app.engines.compaction import SessionCompactor
+from app.engines.data_boundary import (
+    PUBLIC_TEXT_CONSENSUS,
+    PUBLIC_TEXT_REQUIRED,
+    is_public_text_provider,
+    valid_public_text,
+)
 from app.engines.router import EngineRouter
 from app.hub.gateway import MCPHubGateway
 from app.runtime.honesty_guard import apply_honesty_guard
@@ -178,6 +184,7 @@ class ChatRuntime:
         run_mode: str = "full",
         language: str = "",
         consensus_peer: tuple[str, str] | None = None,
+        public_text_only: bool = False,
     ) -> ChatJob:
         text = (user_text or "").strip()
         if not text:
@@ -197,6 +204,14 @@ class ChatRuntime:
             role="main",
         )
         normalized_mode = run_mode if run_mode in {"suggest", "auto", "full", "consensus", "debate"} else "suggest"
+
+        restricted = is_public_text_provider(resolved_provider)
+        if restricted and normalized_mode in {"consensus", "debate"}:
+            raise ValueError(PUBLIC_TEXT_CONSENSUS)
+        if restricted and (not public_text_only or not valid_public_text(text)):
+            # These deterministic media shortcuts return before a model is created.
+            if not valid_public_text(text) or not (explicit_spotify_search_link(text, language) or parse_radio_command(text)):
+                raise ValueError(PUBLIC_TEXT_REQUIRED)
 
         if consensus_peer is not None:
             if normalized_mode != "consensus":
@@ -238,6 +253,7 @@ class ChatRuntime:
                     user_text=text,
                     language=language,
                     consensus_peer=consensus_peer,
+                    public_text_only=restricted and public_text_only,
                 )
             ),
             cancel_event=cancel_event,
@@ -282,6 +298,7 @@ class ChatRuntime:
         user_text: str = "",
         language: str = "",
         consensus_peer: tuple[str, str] | None = None,
+        public_text_only: bool = False,
     ) -> None:
         trace_handle = (
             self._telemetry.start_trace(
@@ -335,51 +352,58 @@ class ChatRuntime:
                 provider, brain=brain, run_mode=run_mode, model=model,
                 **({"consensus_peer": consensus_peer} if consensus_peer else {}),
             )
-            history = self._sessions.list_messages(session_id, limit=HISTORY_MAX_MESSAGES)
-            if self._compactor is not None:
-                if self._compactor.needs_compaction(session_id, history):
-                    try:
-                        await self._compactor.compact_session(session_id, force=False)
-                    except Exception:  # noqa: BLE001
-                        pass
-                messages_payload = self._compactor.build_model_messages(session_id, history)
+            if public_text_only:
+                # Do not even assemble private history or discover connector tools in this mode.
+                messages_payload = [{"role": "user", "content": user_text}]
+                system_prompt = ""
+                tools = []
+                tool_executor = None
             else:
-                messages_payload = [{"role": m.role, "content": m.content} for m in history]
-            system_prompt = self._prompt_builder.build(
-                brain=brain,
-                provider=provider,
-                model=model,
-                channel=channel,
-                session_id=session_id,
-            )
+                history = self._sessions.list_messages(session_id, limit=HISTORY_MAX_MESSAGES)
+                if self._compactor is not None:
+                    if self._compactor.needs_compaction(session_id, history):
+                        try:
+                            await self._compactor.compact_session(session_id, force=False)
+                        except Exception:  # noqa: BLE001
+                            pass
+                    messages_payload = self._compactor.build_model_messages(session_id, history)
+                else:
+                    messages_payload = [{"role": m.role, "content": m.content} for m in history]
+                system_prompt = self._prompt_builder.build(
+                    brain=brain,
+                    provider=provider,
+                    model=model,
+                    channel=channel,
+                    session_id=session_id,
+                )
 
-            tools = (
-                await self._hub.discover_schemas(brain=brain, run_mode=run_mode)
-                if self._hub is not None and provider != "ollama-mac"
-                else []
-            )
-            if provider == "local-llama" and tools:
-                # Local models (2B-8B parameter) have limited context windows and reasoning budgets.
-                # Exclude heavy external remote MCP tools (like Composio Remote MCP with huge multi-kilobyte schemas)
-                # while preserving all native built-in tools (vault, web, run_command, jarvis_task) and bundled plugins.
-                tools = [t for t in tools if not t.get("name", "").startswith("mcp__")]
-            tool_executor = (
-                self._hub.make_executor(brain=brain, run_mode=run_mode, session_id=session_id)
-                if self._hub is not None and provider != "ollama-mac"
-                else None
-            )
+                tools = (
+                    await self._hub.discover_schemas(brain=brain, run_mode=run_mode)
+                    if self._hub is not None and provider != "ollama-mac"
+                    else []
+                )
+                if provider == "local-llama" and tools:
+                    # Local models (2B-8B parameter) have limited context windows and reasoning budgets.
+                    # Exclude heavy external remote MCP tools (like Composio Remote MCP with huge multi-kilobyte schemas)
+                    # while preserving all native built-in tools (vault, web, run_command, jarvis_task) and bundled plugins.
+                    tools = [t for t in tools if not t.get("name", "").startswith("mcp__")]
+                tool_executor = (
+                    self._hub.make_executor(brain=brain, run_mode=run_mode, session_id=session_id)
+                    if self._hub is not None and provider != "ollama-mac"
+                    else None
+                )
 
-            # Inform LLM of active MCP tools and integrations so it answers accurately about its abilities
-            if tools:
-                tool_lines = [
-                    "\n# === ACTIVE MCP TOOLS & INTEGRATIONS ===",
-                    "You have direct access to the following tools in this turn:",
-                ]
-                for t in tools:
-                    tname = t.get("name", "")
-                    tdesc = (t.get("description") or "").replace("\n", " ").strip()
-                    tool_lines.append(f"- `{tname}`: {tdesc[:120]}")
-                system_prompt = f"{system_prompt}\n" + "\n".join(tool_lines)
+                # Inform LLM of active MCP tools and integrations so it answers accurately about its abilities
+                if tools:
+                    tool_lines = [
+                        "\n# === ACTIVE MCP TOOLS & INTEGRATIONS ===",
+                        "You have direct access to the following tools in this turn:",
+                    ]
+                    for t in tools:
+                        tname = t.get("name", "")
+                        tdesc = (t.get("description") or "").replace("\n", " ").strip()
+                        tool_lines.append(f"- `{tname}`: {tdesc[:120]}")
+                    system_prompt = f"{system_prompt}\n" + "\n".join(tool_lines)
 
             instruction = reply_instruction(language)
             if instruction:
@@ -395,6 +419,7 @@ class ChatRuntime:
                 tools=tools,
                 tool_executor=tool_executor,
                 cancel_event=cancel_event,
+                public_chat_text=user_text if public_text_only else None,
             )
 
             final_text = ""

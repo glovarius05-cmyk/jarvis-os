@@ -44,7 +44,7 @@ async def test_telemetry_trace_lifecycle_and_api(tmp_path: Path) -> None:
         engine_override=_SuccessEngine("Hello from traced engine"),
     )
     session = ctr.sessions.create_session(brain="Brain Default", title="Trace test")
-    ctr.chat_runtime.start_turn(session_id=session.id, user_text="Ping telemetry")
+    ctr.chat_runtime.start_turn(session_id=session.id, provider="local-llama", user_text="Ping telemetry")
     await ctr.chat_runtime.wait_turn(session.id, timeout=5.0)
 
     traces = ctr.telemetry.list_traces(session_id=session.id)
@@ -155,7 +155,7 @@ async def test_fallback_engine_cascades_on_transient_error(tmp_path: Path) -> No
         primary_engine=_FailingEngine("HTTP 503 Service Unavailable"),
         primary_provider="gemini-api",
         primary_model="gemini-3-flash-preview",
-        fallback_targets=[("openrouter", "deepseek/deepseek-chat")],
+        fallback_targets=[("openrouter", "deepseek/deepseek-chat"), ("local-llama", "llama3.1:8b")],
         router=_StubRouter(),  # type: ignore[arg-type]
         brain="Brain Default",
         telemetry=ctr.telemetry,
@@ -173,9 +173,9 @@ async def test_fallback_engine_cascades_on_transient_error(tmp_path: Path) -> No
         async for ev in fb.stream(req):
             events.append(ev)
 
-    assert any(e.type == "text" and "Recovered via openrouter" in e.content for e in events)
+    assert any(e.type == "text" and "Recovered via local-llama" in e.content for e in events)
     final_ev = next(e for e in events if e.type == "final")
-    assert final_ev.usage["provider"] == "openrouter"
+    assert final_ev.usage["provider"] == "local-llama"
     assert final_ev.usage["fallback_from"] == "gemini-api/gemini-3-flash-preview"
 
     trace = ctr.telemetry.get_trace(handle.trace_id)

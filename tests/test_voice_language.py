@@ -88,7 +88,7 @@ def test_selected_language_reaches_voice_turn_live_and_browser_chat(tmp_path, pr
         assert client.post("/api/voice/turn", json={"transcript": "Hi", "language": "invalid"}).status_code == 422
         with client.websocket_connect("/ws/chat") as ws:
             assert ws.receive_json()["type"] == "hello"
-            ws.send_json({"type": "send", "session_id": session.id, "content": "Dzień dobry", "language": "pl"})
+            ws.send_json({"type": "send", "session_id": session.id, "content": "Dzień dobry", "language": "pl", "provider": "local-llama"})
             frames = []
             for _ in range(15):
                 frame = ws.receive_json()

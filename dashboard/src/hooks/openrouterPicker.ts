@@ -9,3 +9,7 @@ export function pickerModelLabel(provider: string, model: string, paid: string):
     ? `Qwen3.8-Flash · ${paid}`
     : model;
 }
+
+export function isPublicTextProvider(provider: string): boolean {
+  return provider === "openrouter" || provider === "dashscope";
+}

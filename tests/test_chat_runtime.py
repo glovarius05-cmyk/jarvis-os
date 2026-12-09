@@ -59,7 +59,7 @@ async def test_chat_runtime_survives_client_disconnect_and_persists(tmp_path: Pa
         received.append(ev)
 
     ctr.chat_runtime.add_client("tab1", writer)
-    ctr.chat_runtime.start_turn(session_id=session.id, user_text="Поздоровайся")
+    ctr.chat_runtime.start_turn(session_id=session.id, provider="local-llama", user_text="Поздоровайся")
 
     # Simulate browser tab closing / F5 mid-stream
     await asyncio.sleep(0.03)
@@ -88,7 +88,7 @@ async def test_chat_runtime_stop_cancels_in_flight_turn(tmp_path: Path, project_
         engine_override=_SlowFakeEngine(["a", "b", "c", "d", "e", "f"], delay=0.05),
     )
     session = ctr.sessions.create_session(brain="Brain Default", title="Cancel test")
-    ctr.chat_runtime.start_turn(session_id=session.id, user_text="Long answer")
+    ctr.chat_runtime.start_turn(session_id=session.id, provider="local-llama", user_text="Long answer")
 
     await asyncio.sleep(0.07)
     assert ctr.chat_runtime.stop_turn(session.id) is True
@@ -127,7 +127,7 @@ def test_websocket_chat_end_to_end_and_providers_endpoint(tmp_path: Path, projec
             hello = ws.receive_json()
             assert hello["type"] == "hello"
 
-            ws.send_json({"type": "send", "session_id": sid, "content": "Say hello"})
+            ws.send_json({"type": "send", "session_id": sid, "content": "Say hello", "provider": "local-llama"})
             seen_types: list[str] = []
             final_ev: dict | None = None
             for _ in range(10):
@@ -168,7 +168,7 @@ async def test_chat_runtime_never_saves_empty_assistant_bubble(tmp_path: Path, p
         engine_override=_EmptyAfterToolEngine(),
     )
     s1 = ctr1.sessions.create_session(brain="Brain Default", title="Tool fallback")
-    ctr1.chat_runtime.start_turn(session_id=s1.id, user_text="Удали письмо")
+    ctr1.chat_runtime.start_turn(session_id=s1.id, provider="local-llama", user_text="Удали письмо")
     await ctr1.chat_runtime.wait_turn(s1.id, timeout=5.0)
     msgs1 = ctr1.sessions.list_messages(s1.id)
     assert len(msgs1) == 2
@@ -190,7 +190,7 @@ async def test_chat_runtime_never_saves_empty_assistant_bubble(tmp_path: Path, p
         published.append(ev)
 
     ctr2.chat_runtime.add_client("c1", _cap)
-    ctr2.chat_runtime.start_turn(session_id=s2.id, user_text="Удали письмо")
+    ctr2.chat_runtime.start_turn(session_id=s2.id, provider="local-llama", user_text="Удали письмо")
     await ctr2.chat_runtime.wait_turn(s2.id, timeout=5.0)
     msgs2 = ctr2.sessions.list_messages(s2.id)
     assert len(msgs2) == 1  # only user message, no blank assistant message
@@ -202,7 +202,7 @@ def test_explicit_consensus_pair_reaches_both_models_and_first_arbitrates(
     tmp_path: Path, project_root: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "fixture-gemini")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "fixture-router")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-openai")
     ctr = AppContainer.build(code_dir=project_root, state_dir=tmp_path / "state", brains_dir=tmp_path / "brains")
     calls: list[tuple[str, str, str]] = []
     router = ctr.engine_router
@@ -227,12 +227,13 @@ def test_explicit_consensus_pair_reaches_both_models_and_first_arbitrates(
 
     monkeypatch.setattr(router, "build_engine", build)
     left = {"provider": "gemini-api", "model": "gemini-3.5-flash-lite"}
-    right = {"provider": "openrouter", "model": "google/gemma-4-31b-it:free"}
+    right = {"provider": "openai", "model": "gpt-4o"}
 
     with TestClient(create_app(ctr)) as client:
         rejected_sid = client.post("/api/sessions", json={"title": "Rejected pair"}).json()["id"]
         for peer, mode in [
             (left, "consensus"),
+            ({"provider": "openrouter", "model": "qwen/qwen3.8-flash"}, "consensus"),
             (right, "full"),
             ({"provider": "codex-cli", "model": "gpt-6-luna"}, "consensus"),
             ({"provider": "invalid", "model": "anything"}, "consensus"),
