@@ -124,6 +124,8 @@ async def test_voice_v2_skip_ui_and_main_brain_delegation(
         engine_override=_ChannelVoiceFakeEngine(),
     )
 
+    ctr.settings.update({"model": {"main_provider": "local-llama", "main_model": "llama3.1:8b"}})
+
     # 1. Background TV noise -> skipped silently
     r_skip = await ctr.voice_brain.process_utterance(brain="Brain Default", transcript="random TV noise")
     assert r_skip.skipped is True

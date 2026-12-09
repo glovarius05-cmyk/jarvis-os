@@ -209,7 +209,9 @@ class ChatRuntime:
         if restricted and normalized_mode in {"consensus", "debate"}:
             raise ValueError(PUBLIC_TEXT_CONSENSUS)
         if restricted and (not public_text_only or not valid_public_text(text)):
-            raise ValueError(PUBLIC_TEXT_REQUIRED)
+            # These deterministic media shortcuts return before a model is created.
+            if not valid_public_text(text) or not (explicit_spotify_search_link(text, language) or parse_radio_command(text)):
+                raise ValueError(PUBLIC_TEXT_REQUIRED)
 
         if consensus_peer is not None:
             if normalized_mode != "consensus":
