@@ -188,3 +188,60 @@ async def test_real_telegram_method_mock_transport(chat_type, allowed, expected_
                 await bot.send_private_owner_notification("123", "<b>synthetic</b>")
     assert len(calls) == expected_calls
     assert "very-private-token-fake" not in caplog.text
+
+
+def test_daily_slot_uses_minsk_time():
+    from datetime import UTC, datetime
+
+    cfg = Config("dry-run", "acc", "", DOMAINS)
+    before = datetime(2026, 12, 9, 5, 59, tzinfo=UTC)
+    target = cfg.next_run(before.timestamp())
+    assert target.isoformat() == "2026-12-09T09:00:00+03:00"
+    assert cfg.next_run(target.timestamp()).isoformat() == "2026-12-10T09:00:00+03:00"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("restart", [False, True])
+async def test_scheduler_waits_for_daily_slot(tmp_path, restart):
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 12, 9, 5, 56, tzinfo=UTC).timestamp()
+    calls = []
+
+    async def pause(seconds):
+        nonlocal now
+        now += seconds
+
+    def handle(request):
+        assert request.url.path.endswith("/profile")
+        return httpx.Response(200, json={"historyId": "100"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+        cfg = Config("dry-run", "acc", "", DOMAINS)
+        watch = Watcher(cfg, fake_stack(tmp_path), http, sleep=pause, clock=lambda: now)
+        if restart:
+            with closing(watch.open_db()) as db:
+                await watch.tick(db)
+        original_tick = watch.tick
+
+        async def record_tick(db):
+            calls.append(datetime.fromtimestamp(now, UTC).isoformat())
+            if db.execute("SELECT 1 FROM cursor_state").fetchone():
+                raise RuntimeError("end test at first scheduled check")
+            await original_tick(db)
+
+        watch.tick = record_tick
+        # Stop after recording the scheduled invocation; no real endpoint is used.
+        async def stop_after_daily(db):
+            if len(calls) >= (1 if restart else 2):
+                return False
+            try:
+                await record_tick(db)
+            except RuntimeError:
+                return False
+            return True
+
+        watch.run_tick = stop_after_daily
+        await watch.run()
+    expected = ["2026-12-09T06:00:00+00:00"]
+    assert calls == (expected if restart else ["2026-12-09T05:56:00+00:00", *expected])

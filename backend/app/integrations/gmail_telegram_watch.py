@@ -13,10 +13,11 @@ import unicodedata
 from collections.abc import Awaitable, Callable
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from email import policy
 from email.parser import Parser
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
@@ -50,7 +51,9 @@ class Config:
     account: str
     chat: str
     domains: frozenset[str]
-    seconds: int = 15
+    hour: int = 9
+    minute: int = 0
+    timezone: str = "Europe/Minsk"
 
     @classmethod
     def from_env(cls) -> Config | None:
@@ -63,14 +66,29 @@ class Config:
         )
         account = os.getenv("JARVIS_GMAIL_TELEGRAM_ACCOUNT_ID", "").strip()
         chat = os.getenv("JARVIS_GMAIL_TELEGRAM_CHAT_ID", "").strip()
-        seconds = int(os.getenv("JARVIS_GMAIL_TELEGRAM_POLL_SECONDS", "15"))
-        if mode not in {"dry-run", "send"} or not account or not 10 <= seconds <= 300:
+        daily_at = os.getenv("JARVIS_GMAIL_TELEGRAM_DAILY_AT", "09:00").strip()
+        if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", daily_at):
+            raise ValueError("invalid_daily_time")
+        hour, minute = map(int, daily_at.split(":"))
+        timezone = os.getenv("JARVIS_GMAIL_TELEGRAM_TIMEZONE", "Europe/Minsk").strip()
+        try:
+            ZoneInfo(timezone)
+        except (ValueError, ZoneInfoNotFoundError) as exc:
+            raise ValueError("invalid_daily_timezone") from exc
+        if mode not in {"dry-run", "send"} or not account:
             raise ValueError("invalid_watch_configuration")
         if not all(DOMAIN.fullmatch(d) for d in domains):
             raise ValueError("invalid_sender_domain")
         if mode == "send" and not re.fullmatch(r"[1-9][0-9]{0,19}", chat):
             raise ValueError("private_chat_required")
-        return cls(mode, account, chat, domains, seconds)
+        return cls(mode, account, chat, domains, hour, minute, timezone)
+
+    def next_run(self, now: float) -> datetime:
+        local = datetime.fromtimestamp(now, ZoneInfo(self.timezone))
+        target = local.replace(hour=self.hour, minute=self.minute, second=0, microsecond=0)
+        if target.timestamp() <= now:
+            target += timedelta(days=1)
+        return target
 
 
 def sender_address(value: str, domains: frozenset[str]) -> str | None:
@@ -293,6 +311,19 @@ class Watcher:
         for (mid,) in pending:
             await self.inspect(db, token, baseline, mid)
 
+    async def run_tick(self, db: sqlite3.Connection) -> bool:
+        try:
+            await self.tick(db)
+        except MissingHistory:
+            log.error("gmail_telegram paused: history expired; review Gmail before resetting cursor")
+            return False
+        except (GmailWatchError, ValueError) as exc:
+            safe = str(exc) if isinstance(exc, GmailWatchError) else "configuration_or_oauth_error"
+            log.warning("gmail_telegram check failed category=%s", safe)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("gmail_telegram check failed type=%s", type(exc).__name__)
+        return True
+
     async def run(self) -> None:
         fd = os.open(self.path.with_suffix(".lock"), os.O_CREAT | os.O_RDWR, 0o600)
         try:
@@ -306,19 +337,20 @@ class Watcher:
                     changed = db.execute("UPDATE deliveries SET state='uncertain' WHERE state='sending'").rowcount
                 if changed:
                     log.warning("gmail_telegram interrupted deliveries requiring manual review count=%d", changed)
-                while True:
-                    try:
-                        await self.tick(db)
-                    except MissingHistory:
-                        log.error("gmail_telegram paused: history expired; review Gmail before resetting cursor")
+                # Set the mailbox cutoff at first enable without reading messages.
+                # An ordinary restart never triggers an immediate history check.
+                if not db.execute("SELECT 1 FROM cursor_state WHERE id=1").fetchone():
+                    if not await self.run_tick(db):
                         return
-                    except (GmailWatchError, ValueError) as exc:
-                        # Runtime failures from integrations may contain sensitive API details.
-                        safe = str(exc) if isinstance(exc, GmailWatchError) else "configuration_or_oauth_error"
-                        log.warning("gmail_telegram check failed category=%s", safe)
-                    except Exception as exc:  # noqa: BLE001
-                        log.warning("gmail_telegram check failed type=%s", type(exc).__name__)
-                    await self.sleep(self.cfg.seconds)
+                while True:
+                    target = self.cfg.next_run(self.clock())
+                    log.info("gmail_telegram next check at %s", target.isoformat())
+                    while (remaining := target.timestamp() - self.clock()) > 0:
+                        # Re-read wall time to tolerate system clock adjustments.
+                        # This wait does not contact Gmail or Telegram.
+                        await self.sleep(min(remaining, 60))
+                    if not await self.run_tick(db):
+                        return
         finally:
             os.close(fd)
 
