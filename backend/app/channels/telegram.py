@@ -7,6 +7,7 @@ username cannot drive Jarvis or access the user's Second Brain.
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 import httpx
@@ -15,6 +16,21 @@ from app.channels.base import TurnShell
 from app.config import SettingsStore
 
 TG_API_BASE = "https://api.telegram.org"
+
+
+class _HideTelegramURL(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return f"{TG_API_BASE}/bot" not in record.getMessage()
+
+
+# Telegram embeds the bot token in the URL. httpx logs complete URLs at INFO.
+logging.getLogger("httpx").addFilter(_HideTelegramURL())
+
+
+class OwnerDeliveryError(RuntimeError):
+    def __init__(self, category: str, retry_after: float | None = None) -> None:
+        super().__init__(category)
+        self.retry_after = retry_after
 TG_MAX_MESSAGE_LEN = 4000
 
 
@@ -101,6 +117,56 @@ class TelegramBotService:
         except Exception as exc:  # noqa: BLE001
             self._last_error = str(exc)
             return {"ok": False, "error": str(exc)}
+
+    async def send_private_owner_notification(self, chat_id: str, text: str) -> None:
+        """Plain text to one pinned, allowlisted, verified private chat; never log raw API errors."""
+        if not chat_id.isascii() or not chat_id.isdecimal() or int(chat_id) <= 0:
+            raise OwnerDeliveryError("invalid_private_chat")
+        if chat_id not in self._allowed_chat_ids():
+            raise OwnerDeliveryError("chat_not_allowlisted")
+        token = self._token()
+        if not token:
+            raise OwnerDeliveryError("missing_telegram_token")
+        if not text or len(text.encode("utf-16-le")) // 2 > TG_MAX_MESSAGE_LEN:
+            raise OwnerDeliveryError("invalid_notification_length")
+        async with httpx.AsyncClient(timeout=12.0, transport=self._transport) as client:
+            base = f"{TG_API_BASE}/bot{token}"
+            try:
+                chat = await client.post(f"{base}/getChat", json={"chat_id": chat_id})
+                profile = chat.json()
+            except (httpx.RequestError, ValueError):
+                raise OwnerDeliveryError("chat_check_unavailable", retry_after=2) from None
+            if chat.status_code >= 500 or chat.status_code == 429:
+                raise OwnerDeliveryError("chat_check_unavailable", retry_after=5)
+            if not chat.is_success or profile.get("ok") is not True:
+                raise OwnerDeliveryError("chat_check_rejected")
+            info = profile.get("result") or {}
+            if info.get("type") != "private" or str(info.get("id")) != chat_id:
+                raise OwnerDeliveryError("chat_not_private")
+            try:
+                response = await client.post(
+                    f"{base}/sendMessage",
+                    json={"chat_id": chat_id, "text": text, "link_preview_options": {"is_disabled": True}},
+                )
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+                raise OwnerDeliveryError("telegram_connect", retry_after=2) from None
+            except httpx.RequestError:
+                raise OwnerDeliveryError("delivery_uncertain") from None
+            try:
+                data = response.json()
+            except ValueError:
+                raise OwnerDeliveryError("delivery_uncertain") from None
+            if response.status_code == 429 and data.get("ok") is False and data.get("error_code") == 429:
+                try:
+                    delay = max(1, int((data.get("parameters") or {}).get("retry_after", 5)))
+                except (ValueError, TypeError):
+                    delay = 5
+                raise OwnerDeliveryError("telegram_rate_limit", retry_after=delay)
+            if response.is_success and data.get("ok") is True:
+                return
+            if 400 <= response.status_code < 500 and data.get("ok") is False:
+                raise OwnerDeliveryError("telegram_rejected")
+            raise OwnerDeliveryError("delivery_uncertain")
 
     async def send_message(self, chat_id: str, text: str) -> bool:
         chunks = chunk_telegram_text(text)
