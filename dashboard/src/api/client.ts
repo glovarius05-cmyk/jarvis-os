@@ -889,7 +889,7 @@ export const api = {
     requestJson<{ ok: boolean; username?: string; error?: string }>("/api/channels/telegram/test", {
       method: "POST",
     }),
-  voiceTurn: (transcript: string, session_id = "") =>
+  voiceTurn: (transcript: string, session_id = "", voice_model?: "luna", language?: UiLang) =>
     requestJson<{
       skipped: boolean;
       spoken_text: string;
@@ -898,9 +898,11 @@ export const api = {
       ui_target: string;
       delegated_request: string;
       delegated_session_id: string;
+      provider?: string;
+      model?: string;
     }>("/api/voice/turn", {
       method: "POST",
-      body: JSON.stringify({ transcript, session_id }),
+      body: JSON.stringify({ transcript, session_id, voice_model, language }),
     }),
   execTerminal: (command: string, cwd = "") =>
     requestJson<{ command: string; cwd: string; exit_code: number; stdout: string; stderr: string; timed_out: boolean }>(

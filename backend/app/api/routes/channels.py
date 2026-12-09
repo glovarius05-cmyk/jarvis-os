@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
-
-from app.voice.language import localized_voices
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_container
 from app.container import AppContainer
+from app.voice.language import localized_voices
 from app.voice.media_commands import explicit_spotify_search_link
 from app.voice.radio_commands import parse_radio_command, run_radio_command
-from app.voice.voice_brain import VoiceTurnResult
+from app.voice.voice_brain import LUNA_VOICE_MODEL, LUNA_VOICE_PROVIDER, VoiceTurnResult
 from app.voice.tts import resolve_edge_voice_and_pitch, strip_markdown_for_tts, synthesize_edge_tts
 
 router = APIRouter(tags=["channels-voice"])
@@ -31,6 +31,7 @@ class VoiceTurnPayload(BaseModel):
     session_id: str = ""
     brain: str | None = None
     language: Literal['ru', 'en', 'pl'] | None = None
+    voice_model: Literal['luna'] | None = None
 
 
 class TTSPayload(BaseModel):
@@ -78,6 +79,18 @@ async def voice_turn(
     payload: VoiceTurnPayload,
     container: AppContainer = Depends(get_container),
 ) -> dict:
+    if payload.voice_model == "luna":
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", payload.session_id) or len(payload.transcript) > 6000:
+            raise HTTPException(status_code=422, detail="Invalid Luna voice session or transcript")
+        try:
+            result = await container.voice_brain.process_luna_utterance(
+                transcript=payload.transcript, session_id=payload.session_id,
+                language=payload.language or "",
+            )
+        except (RuntimeError, OSError, ValueError, TimeoutError) as exc:
+            raise HTTPException(status_code=503, detail="ChatGPT Luna voice is temporarily unavailable") from exc
+        return {**result.to_dict(), "reply": result.spoken_text,
+                "provider": LUNA_VOICE_PROVIDER, "model": LUNA_VOICE_MODEL}
     link = explicit_spotify_search_link(payload.transcript, payload.language)
     if link:
         text = f"{link['message']} [{link['label']}]({link['open_url']})"

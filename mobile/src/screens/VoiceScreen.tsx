@@ -72,7 +72,8 @@ interface Props {
 
 export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onSelectVoice, dictationLanguage, musicProvider }: Props) {
   const t = (label: string) => translate(dictationLanguage, label);
-  const [mode, setMode] = useState<"live" | "turn">("live");
+  const [mode, setMode] = useState<"live" | "turn" | "luna">("live");
+  const lunaSessionRef = useRef("");
   const [liveConfigured, setLiveConfigured] = useState<boolean | null>(null);
   const [liveLaunchMessage, setLiveLaunchMessage] = useState<string | null>(null);
   const [liveOpeningLabel, setLiveOpeningLabel] = useState(t("Подготовка микрофона…"));
@@ -532,7 +533,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
   const handleSendTextToLive = async () => {
     const clean = textInput.trim();
     if (!clean || turnBusy) return;
-    if (mode === "turn") {
+    if (mode !== "live") {
       setTextInput("");
       await runVoiceTurnText(clean);
     } else if (await dispatchLocalVoiceInput(clean)) {
@@ -547,14 +548,19 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
   const runVoiceTurnText = async (transcript: string, language = dictationLanguage) => {
     setTurnBusy(true);
     try {
-      if (await dispatchLocalVoiceInput(transcript, language)) return;
+      if (mode !== "luna" && await dispatchLocalVoiceInput(transcript, language)) return;
       appendLine("user", transcript);
       const res = await client.voiceTurn({
         transcript,
         language,
         brain: activeBrain,
-        session_id: sessionId || undefined,
+        session_id: mode === "luna" ? lunaSessionRef.current : sessionId || undefined,
+        voice_model: mode === "luna" ? "luna" : undefined,
       });
+      if (mode === "luna" && (res.provider !== "codex-cli" || res.model !== "gpt-6-luna")) {
+        throw new Error("ChatGPT Luna");
+      }
+      if (!res.reply.trim()) return;
       appendLine("assistant", res.reply);
       await speakText(res.reply, `turn_${Date.now()}`, selectedVoice, language);
     } catch (e) {
@@ -613,6 +619,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
       <View style={styles.topPanel}>
         <View style={styles.modeTabs}>
           <Pressable
+            disabled={turnBusy || turnRecording}
             onPress={() => {
               disconnectLive();
               setMode("live");
@@ -624,6 +631,7 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
             </Text>
           </Pressable>
           <Pressable
+            disabled={turnBusy || turnRecording}
             onPress={() => {
               disconnectLive();
               setMode("turn");
@@ -632,6 +640,20 @@ export function VoiceScreen({ client, activeBrain, sessionId, selectedVoice, onS
           >
             <Text style={[styles.modeTabText, mode === "turn" && styles.modeTabTextActive]}>
               STT + Edge TTS
+            </Text>
+          </Pressable>
+          <Pressable
+            disabled={turnBusy || turnRecording}
+            onPress={() => {
+              if (mode === "luna") return;
+              disconnectLive();
+              lunaSessionRef.current = "luna-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+              setMode("luna");
+            }}
+            style={[styles.modeTab, mode === "luna" && styles.modeTabActive]}
+          >
+            <Text style={[styles.modeTabText, mode === "luna" && styles.modeTabTextActive]}>
+              ChatGPT Luna
             </Text>
           </Pressable>
         </View>
