@@ -19,6 +19,7 @@ from app.brain.vault import VaultManager
 from app.config import SettingsStore
 from app.engines.api_engine import GeminiApiEngine, OpenAICompatEngine
 from app.engines.base import EngineEvent, EngineProtocol, EngineRequest
+from app.engines.data_boundary import PUBLIC_TEXT_CONSENSUS, is_public_text_provider
 from app.engines.cli_adapters import AntigravityCliEngine, CodexCliEngine, find_cli_binary
 
 if TYPE_CHECKING:
@@ -364,36 +365,22 @@ class EngineRouter:
 
     def resolve_secondary_target(self, primary_provider: str, cfg: dict[str, Any] | None = None) -> tuple[str, str]:
         c = cfg or self._settings.load()
-        if primary_provider == "gemini-api":
-            if c.get("openrouter_api_key"):
-                return "openrouter", self._default_model_for("openrouter", c)
-            if c.get("local_llama"):
-                return "local-llama", self._default_model_for("local-llama", c)
-            return "gemini-api", "gemini-flash-lite-latest"
-        elif primary_provider == "openrouter":
-            if c.get("gemini_api_key"):
-                return "gemini-api", self._default_model_for("gemini-api", c)
-            if c.get("local_llama"):
-                return "local-llama", self._default_model_for("local-llama", c)
-            return "openrouter", "google/gemma-4-31b-it:free"
-        elif primary_provider == "local-llama":
-            if c.get("gemini_api_key"):
-                return "gemini-api", self._default_model_for("gemini-api", c)
-            if c.get("openrouter_api_key"):
-                return "openrouter", self._default_model_for("openrouter", c)
+        for candidate in ("gemini-api", "openai"):
+            if candidate != primary_provider and c.get(PROVIDER_MAP[candidate].key_field):
+                return candidate, self._default_model_for(candidate, c)
+        if primary_provider != "local-llama" and c.get("local_llama"):
             return "local-llama", self._default_model_for("local-llama", c)
-        else:
-            if c.get("openai_api_key"):
-                return "openai", self._default_model_for("openai", c)
-            if c.get("gemini_api_key"):
-                return "gemini-api", self._default_model_for("gemini-api", c)
-            return "openrouter", self._default_model_for("openrouter", c)
+        if primary_provider == "gemini-api":
+            return "gemini-api", "gemini-3.5-flash-lite"
+        return "local-llama", self._default_model_for("local-llama", c)
 
     def validate_consensus_pair(
         self,
         primary: tuple[str, str],
         secondary: tuple[str, str],
     ) -> None:
+        if any(is_public_text_provider(p) for p, _ in (primary, secondary)):
+            raise ValueError(PUBLIC_TEXT_CONSENSUS)
         if primary == secondary:
             raise ValueError("Choose two different models for Consensus.")
         cfg = self._settings.load()
@@ -435,7 +422,7 @@ class EngineRouter:
                     prov, mdl = prov.strip(), mdl.strip()
                 else:
                     prov, mdl = item, ""
-            if prov not in PROVIDER_MAP:
+            if prov not in PROVIDER_MAP or is_public_text_provider(prov):
                 continue
             spec = PROVIDER_MAP[prov]
             if spec.kind == "api" and spec.key_field and not str(c.get(spec.key_field) or "").strip():
@@ -498,7 +485,7 @@ class EngineRouter:
             return OpenAICompatEngine(provider_id=provider, base_url=MAC_OLLAMA_BASE_URL,
                                       timeout_seconds=120.0, transport=httpx.AsyncHTTPTransport(trust_env=False))
 
-        if allow_fallback and run_mode not in {"consensus", "debate"}:
+        if allow_fallback and run_mode not in {"consensus", "debate"} and not is_public_text_provider(provider):
             prim_m = model or self._default_model_for(provider, cfg)
             fallbacks = self.resolve_fallback_targets(provider, prim_m, cfg)
             if fallbacks:

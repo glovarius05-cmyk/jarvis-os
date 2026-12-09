@@ -1,4 +1,5 @@
 {
+  "Только текущий текст. История, вложения и интеграции недоступны. Не вставляйте личные данные.": {"ru": "Только текущий текст. История, вложения и интеграции недоступны. Не вставляйте личные данные.", "en": "Current text only. History, attachments and integrations are unavailable. Do not paste private data.", "pl": "Tylko bieżący tekst. Historia, załączniki i integracje są niedostępne. Nie wklejaj prywatnych danych."},
   "Платная": {"ru": "Платная", "en": "Paid", "pl": "Płatny"},
   "Не отправляйте личные или конфиденциальные данные в бесплатные модели NVIDIA.": {
     "ru": "Не отправляйте личные или конфиденциальные данные в бесплатные модели NVIDIA.",

@@ -267,6 +267,7 @@ export class JarvisApiClient {
     provider?: string;
     model?: string;
     mode?: RunMode;
+    public_text_only?: boolean;
   }) =>
     this.requestJson<{ ok: boolean; session_id: string }>("/api/chat/send", {
       method: "POST",

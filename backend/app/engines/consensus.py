@@ -12,6 +12,7 @@ import asyncio
 from typing import Any, AsyncIterator, Literal
 
 from app.engines.base import EngineEvent, EngineProtocol, EngineRequest, sanitize_text
+from app.engines.data_boundary import PUBLIC_TEXT_CONSENSUS, is_public_text_provider
 
 
 async def _collect_stream(
@@ -73,6 +74,9 @@ class ConsensusEngine:
         mode_label = "Консенсус" if self._mode == "consensus" else "Дебаты"
         p1, m1 = self._primary_provider, self._primary_model
         p2, m2 = self._secondary_provider, self._secondary_model
+        if is_public_text_provider(p1) or is_public_text_provider(p2):
+            yield EngineEvent(type="error", content=PUBLIC_TEXT_CONSENSUS, provider="consensus")
+            return
 
         yield EngineEvent(
             type="status",

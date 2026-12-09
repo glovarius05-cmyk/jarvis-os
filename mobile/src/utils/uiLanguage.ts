@@ -1,6 +1,7 @@
 import type { AppLanguage } from './appLanguage';
 
 const labels: Readonly<Record<string, readonly [string, string]>> = {
+  "Только текущий текст. История, вложения и интеграции недоступны. Не вставляйте личные данные.": ["Current text only. History, attachments and integrations are unavailable. Do not paste private data.", "Tylko bieżący tekst. Historia, załączniki i integracje są niedostępne. Nie wklejaj prywatnych danych."],
   "Платная": ["Paid", "Płatny"],
   "Музыка по умолчанию": ["Default music service", "Domyślny serwis muzyczny"],
   "Результаты откроются в выбранном сервисе. Воспроизведение не запускается автоматически.": ["Results open in the selected service. Playback does not start automatically.", "Wyniki otworzą się w wybranej usłudze. Odtwarzanie nie rozpocznie się automatycznie."],

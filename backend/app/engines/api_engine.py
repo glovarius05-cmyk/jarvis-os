@@ -10,11 +10,18 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from dataclasses import replace
 from typing import Any, AsyncIterator
 
 import httpx
 
 from app.engines.base import EngineEvent, EngineRequest, sanitize_text
+from app.engines.data_boundary import (
+    PUBLIC_TEXT_ONLY_PROMPT,
+    PUBLIC_TEXT_REQUIRED,
+    is_public_text_provider,
+    valid_public_text,
+)
 
 
 def _trim_tool_history(messages: list[dict[str, Any]], budget_chars: int) -> list[dict[str, Any]]:
@@ -62,6 +69,20 @@ class OpenAICompatEngine:
         self._num_ctx = num_ctx
 
     async def stream(self, request: EngineRequest) -> AsyncIterator[EngineEvent]:
+        if is_public_text_provider(self._provider_id):
+            # Enforce before the first network call, regardless of caller,
+            # and build the complete outgoing prompt from only this field.
+            if request.provider != self._provider_id or not valid_public_text(request.public_chat_text):
+                yield EngineEvent(type="error", content=PUBLIC_TEXT_REQUIRED, provider=self._provider_id)
+                return
+            request = replace(
+                request,
+                system_prompt=PUBLIC_TEXT_ONLY_PROMPT,
+                messages=[{"role": "user", "content": request.public_chat_text}],
+                tools=[],
+                tool_executor=None,
+                max_tool_rounds=1,
+            )
         headers = {"Content-Type": "application/json", **self._extra_headers}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"

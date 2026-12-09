@@ -183,7 +183,7 @@ export function useChatSocket(handlers: ChatSocketHandlers = {}) {
   }, []);
 
   const sendMessage = useCallback(
-    (sessionId: string, content: string, provider = "", model = "", mode = "full", language?: "ru" | "en" | "pl", consensusPeer?: ConsensusTarget) => {
+    (sessionId: string, content: string, provider = "", model = "", mode = "full", language?: "ru" | "en" | "pl", consensusPeer?: ConsensusTarget, publicTextOnly = false) => {
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         setErrors((prev) => ({ ...prev, [sessionId]: "WebSocket is disconnected" }));
@@ -198,6 +198,7 @@ export function useChatSocket(handlers: ChatSocketHandlers = {}) {
           model,
           mode,
           language,
+          ...(publicTextOnly ? { public_text_only: true } : {}),
           consensus_peer: mode === "consensus" ? consensusPeer : undefined,
         })
       );

@@ -74,7 +74,7 @@ async def test_openai_compat_engine_streaming_and_tool_loop() -> None:
         return httpx.Response(200, content=sse2.encode(), headers={"content-type": "text/event-stream"})
 
     engine = OpenAICompatEngine(
-        provider_id="openrouter",
+        provider_id="openai",
         base_url="https://mock.local/v1",
         api_key="test-key",
         transport=httpx.MockTransport(handler),
@@ -89,7 +89,7 @@ async def test_openai_compat_engine_streaming_and_tool_loop() -> None:
         brain="Brain Default",
         system_prompt="You are Jarvis.",
         messages=[{"role": "user", "content": "Add 2 and 3"}],
-        provider="openrouter",
+        provider="openai",
         model="openrouter/auto",
         tools=[{"name": "get_sum", "description": "Add", "parameters": {"type": "object"}}],
         tool_executor=exec_tool,
@@ -336,8 +336,8 @@ async def test_concurrent_tool_execution_parallel_speedup() -> None:
         return httpx.Response(200, content=body2.encode(), headers={"content-type": "text/event-stream"})
 
     engine = OpenAICompatEngine(
-        provider_id="openrouter",
-        base_url="https://openrouter.ai/api/v1",
+        provider_id="openai",
+        base_url="https://mock.local/v1",
         api_key="mock",
         transport=httpx.MockTransport(handler),
     )
@@ -351,7 +351,7 @@ async def test_concurrent_tool_execution_parallel_speedup() -> None:
         brain="Brain Default",
         system_prompt="You are Jarvis.",
         messages=[{"role": "user", "content": "Run both"}],
-        provider="openrouter",
+        provider="openai",
         model="openrouter/auto",
         tools=[{"name": "sleep_tool", "description": "Sleep", "parameters": {}}],
         tool_executor=exec_tool,
@@ -396,7 +396,7 @@ async def test_openai_compat_empty_after_tools_triggers_summary_pass() -> None:
         return httpx.Response(200, content=sse3.encode(), headers={"content-type": "text/event-stream"})
 
     engine = OpenAICompatEngine(
-        provider_id="openrouter",
+        provider_id="openai",
         base_url="https://mock.local/v1",
         api_key="test",
         transport=httpx.MockTransport(handler),
@@ -410,7 +410,7 @@ async def test_openai_compat_empty_after_tools_triggers_summary_pass() -> None:
         brain="Brain Default",
         system_prompt="You are Jarvis.",
         messages=[{"role": "user", "content": "Удали письмо"}],
-        provider="openrouter",
+        provider="openai",
         model="openrouter/auto",
         tools=[{"name": "composio_gmail", "description": "Gmail", "parameters": {"type": "object"}}],
         tool_executor=exec_tool,
@@ -429,7 +429,7 @@ async def test_openai_compat_inline_sse_error_surfaces_error() -> None:
         return httpx.Response(200, content=sse.encode(), headers={"content-type": "text/event-stream"})
 
     engine = OpenAICompatEngine(
-        provider_id="openrouter",
+        provider_id="openai",
         base_url="https://mock.local/v1",
         api_key="test",
         transport=httpx.MockTransport(handler),
@@ -439,7 +439,7 @@ async def test_openai_compat_inline_sse_error_surfaces_error() -> None:
         brain="Brain Default",
         system_prompt="You are Jarvis.",
         messages=[{"role": "user", "content": "Удали письма"}],
-        provider="openrouter",
+        provider="openai",
         model="openrouter/auto",
     )
     events = [ev async for ev in engine.stream(req)]

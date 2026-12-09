@@ -74,6 +74,8 @@ class EngineRequest:
     max_tool_rounds: int = 30
     tool_budget_chars: int = 40_000
     cancel_event: asyncio.Event | None = None
+    # Only an explicitly opted-in text chat turn may set this field.
+    public_chat_text: str | None = None
 
 
 class EngineProtocol(Protocol):

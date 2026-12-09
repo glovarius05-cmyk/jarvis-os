@@ -61,3 +61,7 @@ export function formatRelativeTime(unixSec: number, language: AppLanguage = "ru"
   if (diff < 86400) return `${Math.floor(diff / 3600)} ${translate(language, "ч назад")}`;
   return new Date(unixSec * 1000).toLocaleDateString(SPEECH_LOCALES[language]);
 }
+
+export function isPublicTextProvider(provider: string): boolean {
+  return provider === "openrouter" || provider === "dashscope";
+}

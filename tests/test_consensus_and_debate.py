@@ -69,13 +69,13 @@ class MockRouter:
 async def test_consensus_engine_parallel_synthesis() -> None:
     router = MockRouter({
         "gemini-api:gemini-3.5-flash-lite": "Gemini recommends Redis caching with TTL.",
-        "openrouter:google/gemma-4-31b-it:free": "OpenRouter recommends SQLite with WAL mode.",
+        "openai:gpt-4o": "OpenAI recommends SQLite with WAL mode.",
     })
     engine = ConsensusEngine(
         primary_provider="gemini-api",
         primary_model="gemini-3.5-flash-lite",
-        secondary_provider="openrouter",
-        secondary_model="google/gemma-4-31b-it:free",
+        secondary_provider="openai",
+        secondary_model="gpt-4o",
         router=router,  # type: ignore[arg-type]
         mode="consensus",
     )

@@ -14,6 +14,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, AsyncIterator
 
 from app.engines.base import EngineEvent, EngineProtocol, EngineRequest
+from app.engines.data_boundary import is_public_text_provider
 
 if TYPE_CHECKING:
     from app.engines.router import EngineRouter
@@ -93,7 +94,7 @@ class FallbackEngine:
     async def stream(self, req: EngineRequest) -> AsyncIterator[EngineEvent]:
         attempts: list[tuple[str, str, EngineProtocol | None]] = [
             (self._primary_provider, self._primary_model, self._primary_engine),
-            *[(p, m, None) for p, m in self._fallback_targets],
+            *[(p, m, None) for p, m in self._fallback_targets if not is_public_text_provider(p)],
         ]
 
         last_error = ""
@@ -136,7 +137,7 @@ class FallbackEngine:
                     },
                 )
 
-            attempt_req = replace(req, provider=prov, model=mdl)
+            attempt_req = replace(req, provider=prov, model=mdl, public_chat_text=None if is_fallback else req.public_chat_text)
             emitted_any = False
             failed_before_emit = False
             attempt_error = ""

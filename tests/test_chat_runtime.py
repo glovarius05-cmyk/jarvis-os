@@ -202,7 +202,7 @@ def test_explicit_consensus_pair_reaches_both_models_and_first_arbitrates(
     tmp_path: Path, project_root: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "fixture-gemini")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "fixture-router")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-openai")
     ctr = AppContainer.build(code_dir=project_root, state_dir=tmp_path / "state", brains_dir=tmp_path / "brains")
     calls: list[tuple[str, str, str]] = []
     router = ctr.engine_router
@@ -227,12 +227,13 @@ def test_explicit_consensus_pair_reaches_both_models_and_first_arbitrates(
 
     monkeypatch.setattr(router, "build_engine", build)
     left = {"provider": "gemini-api", "model": "gemini-3.5-flash-lite"}
-    right = {"provider": "openrouter", "model": "google/gemma-4-31b-it:free"}
+    right = {"provider": "openai", "model": "gpt-4o"}
 
     with TestClient(create_app(ctr)) as client:
         rejected_sid = client.post("/api/sessions", json={"title": "Rejected pair"}).json()["id"]
         for peer, mode in [
             (left, "consensus"),
+            ({"provider": "openrouter", "model": "qwen/qwen3.8-flash"}, "consensus"),
             (right, "full"),
             ({"provider": "codex-cli", "model": "gpt-6-luna"}, "consensus"),
             ({"provider": "invalid", "model": "anything"}, "consensus"),
