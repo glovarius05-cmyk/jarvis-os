@@ -44,7 +44,7 @@ async def test_telemetry_trace_lifecycle_and_api(tmp_path: Path) -> None:
         engine_override=_SuccessEngine("Hello from traced engine"),
     )
     session = ctr.sessions.create_session(brain="Brain Default", title="Trace test")
-    ctr.chat_runtime.start_turn(session_id=session.id, user_text="Ping telemetry")
+    ctr.chat_runtime.start_turn(session_id=session.id, provider="local-llama", user_text="Ping telemetry")
     await ctr.chat_runtime.wait_turn(session.id, timeout=5.0)
 
     traces = ctr.telemetry.list_traces(session_id=session.id)
