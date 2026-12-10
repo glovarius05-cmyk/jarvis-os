@@ -224,6 +224,8 @@ class VaultWatcherService:
 
         for b in brains:
             root = self.vaults.brain_path(b)
+            if not root.is_dir():
+                raise FileNotFoundError("Obsidian workspace not found")
             res = await asyncio.to_thread(self.hybrid_index.index_brain, self.vaults, b, force)
             total_indexed += res.get("indexed_files", 0)
             total_chunks += res.get("total_chunks", 0)
@@ -231,6 +233,8 @@ class VaultWatcherService:
 
         now_iso = datetime.now(timezone.utc).isoformat()
         self.last_sync_timestamp = now_iso
+        self.last_synced_brain = brains[0] if len(brains) == 1 else None
+        self.last_synced_path = None
         self.last_event_type = "manual_full_sync"
         return {
             "ok": True,

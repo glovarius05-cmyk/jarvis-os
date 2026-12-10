@@ -28,6 +28,7 @@ interface Props {
   onRefreshBrains: () => Promise<void>;
   syncConfig: ObsidianSyncConfig | null;
   syncingVault: boolean;
+  syncFeedback: "success" | "partial" | "error" | null;
   onPickSyncFolder: () => Promise<void>;
   onToggleAutoSync: () => Promise<void>;
   onSyncNow: () => Promise<void>;
@@ -43,6 +44,7 @@ export function VaultScreen({
   onRefreshBrains,
   syncConfig,
   syncingVault,
+  syncFeedback,
   onPickSyncFolder,
   onToggleAutoSync,
   onSyncNow,
@@ -310,18 +312,20 @@ export function VaultScreen({
 
         {/* Android Local Obsidian Auto-Sync Bar */}
         <View style={styles.syncBar}>
-          <Pressable onPress={onPickSyncFolder} style={styles.syncFolderBtn}>
+          <Pressable disabled={syncingVault} onPress={onPickSyncFolder} style={styles.syncFolderBtn}>
             <Ionicons name="folder-open-outline" size={15} color={COLORS.amber} />
             <View style={{ flex: 1 }}>
               <Text numberOfLines={1} style={styles.syncFolderTitle}>
                 {syncConfig?.folderUri ? `Obsidian: ${syncConfig.folderName}` : t("Подключить папку Obsidian")}
               </Text>
-              <Text numberOfLines={1} style={styles.syncFolderSub}>
-                {syncConfig?.folderUri
-                  ? syncConfig.lastSyncAt
-                    ? `${syncConfig.lastSummary || t("Готово")} · ${new Date(syncConfig.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                    : t("Готово к синхронизации")
-                  : t("Выберите локальный Vault на телефоне для авто-синхронизации")}
+              <Text accessibilityLiveRegion="polite" style={styles.syncFolderSub}>
+                {!syncConfig?.folderUri ? t("Выберите локальный Vault на телефоне для авто-синхронизации")
+                  : syncingVault ? t("Синхронизация…")
+                  : syncFeedback === "error" ? t("Ошибка синхронизации")
+                  : syncFeedback === "partial" || syncConfig.lastSyncErrors ? t("Синхронизация с ошибками")
+                  : syncConfig.lastSyncAt ? `${t("Синхронизировано")} · ${new Date(syncConfig.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                  : t("Готово к синхронизации")}
+                {!syncingVault && syncFeedback !== "error" && syncConfig?.lastSummary ? ` · ${syncConfig.lastSummary}` : ""}
               </Text>
             </View>
           </Pressable>
@@ -330,6 +334,7 @@ export function VaultScreen({
             <View style={styles.syncActions}>
               <Pressable
                 onPress={onToggleAutoSync}
+                disabled={syncingVault}
                 style={[styles.autoPill, syncConfig.autoSync && styles.autoPillActive]}
               >
                 <Text style={[styles.autoPillText, syncConfig.autoSync && { color: COLORS.emerald }]}>
@@ -343,6 +348,8 @@ export function VaultScreen({
                   await loadGraph();
                 }}
                 disabled={syncingVault}
+                accessibilityRole="button"
+                accessibilityLabel={t("Синхронизация Obsidian")}
                 style={styles.syncNowBtn}
               >
                 {syncingVault ? (
@@ -359,6 +366,7 @@ export function VaultScreen({
                     { text: t("Отвязать"), style: "destructive", onPress: () => void onClearSyncFolder() },
                   ])
                 }
+                disabled={syncingVault}
                 style={{ padding: 4 }}
               >
                 <Ionicons name="close-circle-outline" size={16} color={COLORS.textMuted} />

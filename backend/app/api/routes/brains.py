@@ -197,7 +197,12 @@ async def trigger_sync(
     container: AppContainer = Depends(get_container),
 ) -> dict:
     p = payload or SyncTriggerPayload()
-    return await container.watcher.trigger_full_sync(brain=p.brain, force=p.force)
+    try:
+        return await container.watcher.trigger_full_sync(brain=p.brain, force=p.force)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Obsidian workspace not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid Obsidian workspace") from exc
 
 
 class GitRemotePayload(BaseModel):

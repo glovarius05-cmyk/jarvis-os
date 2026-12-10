@@ -222,7 +222,7 @@ export class JarvisApiClient {
 
   getBrainManifest = (brain?: string) => {
     const qs = brain ? `?brain=${encodeURIComponent(brain)}` : "";
-    return this.requestJson<{ brain: string; files: import("../types/api").BrainManifestItem[] }>(
+    return this.requestJson<{ brain: string; files: import("../types/api").BrainManifestItem[]; truncated?: boolean }>(
       `/api/brain/manifest${qs}`
     );
   };

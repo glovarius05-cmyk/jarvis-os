@@ -735,12 +735,13 @@ export const api = {
       body: JSON.stringify({ force, brain }),
     }),
   getSyncStatus: () => requestJson<BrainSyncStatus>("/api/brains/sync/status"),
-  triggerSync: (force: boolean = false, brain?: string) =>
+  triggerSync: (force: boolean = false, brain?: string, signal?: AbortSignal) =>
     requestJson<{ ok: boolean; brains_synced: string[]; indexed_files: number; total_chunks: number; timestamp: string }>(
       "/api/brains/sync/trigger",
       {
         method: "POST",
         body: JSON.stringify({ force, brain }),
+        signal,
       }
     ),
   getGitRemoteStatus: (brain?: string) =>

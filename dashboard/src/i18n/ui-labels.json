@@ -1,4 +1,19 @@
 {
+  "Obsidian synchronized on the server.": {
+    "ru": "Obsidian синхронизирован на сервере.",
+    "en": "Obsidian synchronized on the server.",
+    "pl": "Obsidian zsynchronizowano na serwerze."
+  },
+  "Obsidian sync failed.": {
+    "ru": "Не удалось синхронизировать Obsidian.",
+    "en": "Obsidian sync failed.",
+    "pl": "Nie udało się zsynchronizować Obsidian."
+  },
+  "Sync not confirmed. The server may still be working.": {
+    "ru": "Синхронизация не подтверждена. Сервер может ещё работать.",
+    "en": "Sync not confirmed. The server may still be working.",
+    "pl": "Brak potwierdzenia synchronizacji. Serwer może nadal pracować."
+  },
   "Delete note": {
     "ru": "Удалить заметку",
     "en": "Delete note",

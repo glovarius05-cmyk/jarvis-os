@@ -127,3 +127,38 @@ def test_delete_is_protected_by_application_login(tmp_path, project_root):
     with TestClient(create_app(c,enable_scheduler=False)) as client:
         assert delete(client,brain,"0"*64).status_code==401
     assert c.vaults.read_text(brain,NOTE)==OLD
+
+def test_desktop_obsidian_sync_reindexes_only_the_selected_workspace(vault_client):
+    client, c, active = vault_client
+    other = "QA Obsidian desktop"
+    c.vaults.ensure_brain(other, init_git=False)
+    c.vaults.write_text(active, "notes/not-target.md", "different workspace")
+    c.vaults.write_text(other, "notes/from-obsidian.md", "syntheticobsidianlocal desktop file")
+    sync = client.post("/api/brains/sync/trigger", json={"brain": other, "force": False})
+    assert sync.is_success, sync.text
+    result = sync.json()
+    assert result["ok"] and result["brains_synced"] == [other]
+    assert result["indexed_files"] > 0 and result["timestamp"]
+    status = client.get("/api/brains/sync/status").json()
+    assert status["last_synced_brain"] == other
+    assert status["last_sync_timestamp"] == result["timestamp"]
+    hits = c.hybrid_index.search(other, "syntheticobsidianlocal", limit=5)
+    assert any(hit["path"] == "notes/from-obsidian.md" for hit in hits)
+    assert client.post("/api/brains/sync/trigger", json={"brain": "Missing Obsidian"}).status_code == 404
+
+
+def test_mobile_manifest_agrees_with_downloaded_note_bytes(vault_client):
+    import hashlib
+
+    client, c, brain = vault_client
+    path = "notes/Тест.markdown"
+    content = "# Привет\r\n👍\r\n"
+    p = c.vaults.brain_path(brain) / path
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(content.encode())
+    manifest = client.get("/api/brain/manifest", params={"brain": brain}).json()
+    file = next(i for i in manifest["files"] if i["path"] == path)
+    assert not manifest["truncated"]
+    downloaded = read(client, brain, path).json()
+    assert downloaded["content"] == content
+    assert file["sha256"] == downloaded["sha256"] == hashlib.sha256(content.encode()).hexdigest()

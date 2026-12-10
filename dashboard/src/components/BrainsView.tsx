@@ -95,6 +95,8 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   const [reindexStatus, setReindexStatus] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<BrainSyncStatus | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const syncLock = useRef(false);
+  const [manualSyncStatus, setManualSyncStatus] = useState<{ brain: string; state: "running" | "success" | "error" | "timeout"; timestamp?: string } | null>(null);
   const [gitRemote, setGitRemote] = useState<GitRemoteStatus | null>(null);
   const [showRemoteModal, setShowRemoteModal] = useState(false);
   const [remoteUrlInput, setRemoteUrlInput] = useState("");
@@ -153,14 +155,26 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   }, []);
 
   const handleTriggerSync = async () => {
+    if (syncLock.current) return;
+    const brain = activeBrain;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 90_000);
+    syncLock.current = true;
     setIsSyncing(true);
+    setManualSyncStatus({ brain, state: "running" });
     try {
-      await api.triggerSync(false);
-      await loadSyncStatus();
-      await loadGraph();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : ui("Search unavailable"));
+      const res = await api.triggerSync(false, brain, controller.signal);
+      if (!res.ok || !res.brains_synced.includes(brain) || !Number.isFinite(Date.parse(res.timestamp))) {
+        throw new Error("Unexpected sync result");
+      }
+      setManualSyncStatus({ brain, state: "success", timestamp: res.timestamp });
+      void loadSyncStatus();
+      void loadGraph();
+    } catch {
+      setManualSyncStatus({ brain, state: controller.signal.aborted ? "timeout" : "error" });
     } finally {
+      window.clearTimeout(timer);
+      syncLock.current = false;
       setIsSyncing(false);
     }
   };
@@ -422,6 +436,15 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
             placeholder={t("brain.createPlaceholder")} className={`${FIELD} min-w-0 flex-1`} />
           <button type="submit" className={`${BUTTON} border-transparent bg-j-brand! text-j-on-brand`}>{t("brain.createButton")}</button>
         </form>
+      )}
+
+      {manualSyncStatus?.brain === activeBrain && (
+        <div role="status" className="rounded-lg border border-j-border/60 px-3 py-2 text-sm text-j-secondary">
+          {manualSyncStatus.state === "running" ? ui("Syncing…")
+            : manualSyncStatus.state === "timeout" ? ui("Sync not confirmed. The server may still be working.")
+            : manualSyncStatus.state === "error" ? ui("Obsidian sync failed.")
+            : <>{ui("Obsidian synchronized on the server.")}{" · "}{new Date(manualSyncStatus.timestamp!).toLocaleTimeString(lang, {hour: "2-digit", minute: "2-digit"})}</>}
+        </div>
       )}
 
       {(error || reindexStatus) && (

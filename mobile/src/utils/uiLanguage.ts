@@ -547,6 +547,9 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
     "Connect an Obsidian folder",
     "Połącz folder Obsidian"
   ],
+  "Синхронизировано": ["Synced", "Zsynchronizowano"],
+  "Синхронизация…": ["Syncing…", "Synchronizowanie…"],
+  "Синхронизация с ошибками": ["Sync completed with errors", "Synchronizacja zakończona z błędami"],
   "Готово к синхронизации": [
     "Ready to sync",
     "Gotowe do synchronizacji"

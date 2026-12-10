@@ -301,12 +301,13 @@ def get_brain_manifest(
     b = _active_brain(container, brain)
     root = container.vaults.brain_path(b)
     skip_dirs = {".git", ".obsidian", ".trash", "uploads", "__pycache__", "node_modules"}
-    allowed_exts = {".md", ".txt"}
+    allowed_exts = {".md", ".markdown", ".txt"}
     items: list[dict[str, object]] = []
+    truncated = False
 
     if root.exists():
         for p in sorted(root.rglob("*")):
-            if not p.is_file():
+            if p.is_symlink() or not p.is_file():
                 continue
             rel = p.relative_to(root)
             if any(part in skip_dirs or part.startswith(".") for part in rel.parts[:-1]):
@@ -328,10 +329,12 @@ def get_brain_manifest(
                 )
             except OSError:
                 continue
-            if len(items) >= 2000:
+            if len(items) > 2000:
+                items.pop()
+                truncated = True
                 break
 
-    return {"brain": b, "files": items}
+    return {"brain": b, "files": items, "truncated": truncated}
 
 
 @router.get("/api/brain/raw")
