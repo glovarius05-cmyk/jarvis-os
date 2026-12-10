@@ -7,8 +7,13 @@ safe_resolve() so neither path traversal ('..') nor symlinks can escape the acti
 
 from __future__ import annotations
 
+import hashlib
+import os
 import re
 import subprocess
+import tempfile
+import threading
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,6 +47,22 @@ INITIAL_VAULT_GITIGNORE = """attachments/
 Javis/loop-state.json
 .DS_Store
 """
+
+_NOTE_TRASH = ".jarvis-note-trash"
+_PROTECTED_NOTES = {"memory/memory.md", "memory/core_memory.md", "memory/character.md"}
+_PROTECTED_FOLDERS = {"attachments", "uploads", "javis", "agents", "workflows", "skills", "plugins"}
+
+
+def is_trashable_note_path(rel_path: str) -> bool:
+    parts = rel_path.split("/")
+    return (
+        bool(rel_path) and rel_path == rel_path.strip() and "\\" not in rel_path and "\x00" not in rel_path
+        and not any(not part or part.startswith(".") for part in parts)
+        and parts[0].lower() not in _PROTECTED_FOLDERS
+        and rel_path.lower() not in _PROTECTED_NOTES
+        and Path(rel_path).suffix.lower() in {".md", ".markdown"}
+    )
+
 
 _VALID_BRAIN_NAME_RE = re.compile(r"^[A-Za-z0-9А-Яа-яЁё][A-Za-z0-9А-Яа-яЁё _-]{0,63}$")
 
@@ -108,6 +129,7 @@ class VaultManager:
     def __init__(self, brains_dir: Path) -> None:
         self._brains_dir = brains_dir.resolve()
         self._brains_dir.mkdir(parents=True, exist_ok=True)
+        self._note_write_lock = threading.RLock()
 
     @property
     def brains_dir(self) -> Path:
@@ -159,12 +181,72 @@ class VaultManager:
         target = safe_resolve(root, rel_path)
         return target.read_text(encoding="utf-8")
 
-    def write_text(self, brain_name: str, rel_path: str, content: str) -> Path:
+    def _note_trash_bucket(self, brain_name: str, rel_path: str) -> Path:
+        name = validate_brain_name(brain_name)
+        digest = hashlib.sha256(rel_path.encode("utf-8")).hexdigest()
+        relative = f"{_NOTE_TRASH}/{name}/{digest}"
+        bucket = safe_resolve(self._brains_dir, relative)
+        if bucket != self._brains_dir / relative:
+            raise VaultPathError("Note trash must not contain symbolic links")
+        return bucket
+
+    def _guard_note_recreation(self, brain_name: str, root: Path, target: Path) -> None:
+        canonical = target.relative_to(root).as_posix()
+        if is_trashable_note_path(canonical) and not target.exists():
+            bucket = self._note_trash_bucket(brain_name, canonical)
+            if bucket.is_dir() and any(bucket.iterdir()):
+                raise VaultConflictError("This note is in the trash. Stale edits and sync cannot recreate it.")
+
+    def can_trash_note(self, brain_name: str, rel_path: str) -> bool:
+        if not is_trashable_note_path(rel_path):
+            return False
         root = self.brain_path(brain_name)
-        target = safe_resolve(root, rel_path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
-        return target
+        return (
+            root == self._brains_dir / validate_brain_name(brain_name)
+            and safe_resolve(root, rel_path) == root / rel_path
+        )
+
+    def trash_note(self, brain_name: str, rel_path: str, expected_sha256: str) -> str:
+        """Move precisely the reviewed note version out of the vault into recoverable storage."""
+        with self._note_write_lock:
+            if not self.can_trash_note(brain_name, rel_path):
+                raise VaultPathError("Only ordinary Markdown notes can be moved to trash")
+            root = self.brain_path(brain_name)
+            target = root / rel_path
+            if not target.is_file():
+                raise FileNotFoundError(rel_path)
+            with os.fdopen(os.open(target, os.O_RDONLY | os.O_NOFOLLOW), "rb") as handle:
+                before = os.fstat(handle.fileno())
+                actual_sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
+                after = target.lstat()
+            stamp = lambda st: (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+            if (actual_sha256 != expected_sha256 or stamp(before) != stamp(after)
+                    or not self.can_trash_note(brain_name, rel_path)):
+                raise VaultConflictError("This note changed. Reopen it before deleting.")
+            trash_root = safe_resolve(self._brains_dir, _NOTE_TRASH)
+            if trash_root != self._brains_dir / _NOTE_TRASH:
+                raise VaultPathError("Note trash must not contain symbolic links")
+            trash_root.mkdir(mode=0o700, exist_ok=True)
+            version = self._note_trash_bucket(brain_name, rel_path) / uuid.uuid4().hex
+            # Preserve the original relative path in this independent recovery copy.
+            destination = version / rel_path
+            destination.parent.mkdir(parents=True, mode=0o700, exist_ok=False)
+            try:
+                target.rename(destination)
+            except OSError:
+                import shutil
+                shutil.rmtree(version, ignore_errors=True)
+                raise
+            return version.name
+
+    def write_text(self, brain_name: str, rel_path: str, content: str) -> Path:
+        with self._note_write_lock:
+            root = self.brain_path(brain_name)
+            target = safe_resolve(root, rel_path)
+            self._guard_note_recreation(brain_name, root, target)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+            return target
 
     def write_text_safe(
         self,
@@ -175,11 +257,14 @@ class VaultManager:
         expected_mtime: float | None = None,
         expected_sha256: str | None = None,
     ) -> Path:
-        """Conflict-safe write that rejects overwriting external Obsidian edits when expected metadata mismatches."""
-        import hashlib
+        """Conflict-safe write that rejects overwriting external Obsidian edits."""
+        with self._note_write_lock:
+            return self._write_text_checked(brain_name, rel_path, content, expected_mtime, expected_sha256)
 
+    def _write_text_checked(self, brain_name, rel_path, content, expected_mtime, expected_sha256) -> Path:
         root = self.brain_path(brain_name)
         target = safe_resolve(root, rel_path)
+        self._guard_note_recreation(brain_name, root, target)
         if (expected_mtime is not None or expected_sha256 is not None) and not target.exists():
             raise VaultConflictError(
                 f"Conflict detected for '{rel_path}': file was deleted or moved externally."
@@ -198,9 +283,17 @@ class VaultManager:
                         f"Conflict detected for '{rel_path}': file content changed externally."
                     )
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_suffix(target.suffix + ".tmp")
-        tmp.write_text(content, encoding="utf-8")
-        tmp.replace(target)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent,
+                                         prefix=".jarvis-note-", delete=False) as handle:
+            tmp = Path(handle.name)
+            try:
+                handle.write(content)
+                if target.is_file():
+                    os.fchmod(handle.fileno(), target.stat().st_mode & 0o777)
+                handle.close()
+                tmp.replace(target)
+            finally:
+                tmp.unlink(missing_ok=True)
         return target
 
     def write_bytes(self, brain_name: str, rel_path: str, data: bytes) -> Path:

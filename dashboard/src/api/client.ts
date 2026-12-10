@@ -765,14 +765,19 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   readBrainFile: (path: string, brain?: string) =>
-    requestJson<{ brain: string; path: string; content: string }>(
+    requestJson<{ brain: string; path: string; content: string; sha256?: string; can_delete?: boolean }>(
       `/api/brain/file?path=${encodeURIComponent(path)}${brain ? `&brain=${encodeURIComponent(brain)}` : ""}`
     ),
-  writeBrainFile: (path: string, content: string, brain?: string) =>
-    requestJson<{ ok: boolean }>(`/api/brain/file${brain ? `?brain=${encodeURIComponent(brain)}` : ""}`, {
+  writeBrainFile: (path: string, content: string, brain?: string, expectedSha256?: string) =>
+    requestJson<{ ok: boolean; sha256?: string }>(`/api/brain/file${brain ? `?brain=${encodeURIComponent(brain)}` : ""}`, {
       method: "PUT",
-      body: JSON.stringify({ path, content }),
+      body: JSON.stringify({ path, content, expected_sha256: expectedSha256 }),
     }),
+  deleteBrainNote: (path: string, brain: string, expectedSha256: string) =>
+    requestJson<{ ok: boolean }>(
+      `/api/brain/file?${new URLSearchParams({ path, brain, expected_sha256: expectedSha256 })}`,
+      { method: "DELETE" },
+    ),
   getBrainRawUrl: (path: string, download = true, brain?: string) =>
     `/api/brain/raw?path=${encodeURIComponent(path)}${download ? "&download=true" : ""}${brain ? `&brain=${encodeURIComponent(brain)}` : ""}`,
   getBrainZipUrl: (brain?: string) =>

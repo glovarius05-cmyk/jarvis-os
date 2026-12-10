@@ -454,6 +454,11 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
     "Run now",
     "Uruchom teraz"
   ],
+  "Удалить заметку": ["Delete note", "Usuń notatkę"],
+  "Переместить заметку в корзину?": ["Move this note to trash?", "Przenieść notatkę do kosza?"],
+  "Несохранённые изменения будут потеряны.": ["Unsaved changes will be discarded.", "Niezapisane zmiany zostaną utracone."],
+  "Перемещаю в корзину…": ["Moving to trash…", "Przenoszenie do kosza…"],
+  "Не удалось переместить заметку в корзину.": ["Could not move note to trash.", "Nie udało się przenieść notatki do kosza."],
   "Удалить": [
     "Delete",
     "Usuń"
