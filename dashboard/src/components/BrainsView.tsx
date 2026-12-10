@@ -22,6 +22,7 @@ import {
   RefreshCw,
   Save,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import { api, type BrainItem, type BrainSearchHit, type BrainSyncStatus, type GitRemoteStatus, type GraphResponse } from "../api/client";
@@ -80,6 +81,9 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   const [fileError, setFileError] = useState(false);
   const [savedContent, setSavedContent] = useState("");
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const deleteLock = useRef(false);
+  const [fileVersion, setFileVersion] = useState<{ sha256: string; canDelete: boolean } | null>(null);
   const [editorContent, setEditorContent] = useState<string>("");
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +95,8 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   const [reindexStatus, setReindexStatus] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<BrainSyncStatus | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const syncLock = useRef(false);
+  const [manualSyncStatus, setManualSyncStatus] = useState<{ brain: string; state: "running" | "success" | "error" | "timeout"; timestamp?: string } | null>(null);
   const [gitRemote, setGitRemote] = useState<GitRemoteStatus | null>(null);
   const [showRemoteModal, setShowRemoteModal] = useState(false);
   const [remoteUrlInput, setRemoteUrlInput] = useState("");
@@ -149,14 +155,26 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   }, []);
 
   const handleTriggerSync = async () => {
+    if (syncLock.current) return;
+    const brain = activeBrain;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 90_000);
+    syncLock.current = true;
     setIsSyncing(true);
+    setManualSyncStatus({ brain, state: "running" });
     try {
-      await api.triggerSync(false);
-      await loadSyncStatus();
-      await loadGraph();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : ui("Search unavailable"));
+      const res = await api.triggerSync(false, brain, controller.signal);
+      if (!res.ok || !res.brains_synced.includes(brain) || !Number.isFinite(Date.parse(res.timestamp))) {
+        throw new Error("Unexpected sync result");
+      }
+      setManualSyncStatus({ brain, state: "success", timestamp: res.timestamp });
+      void loadSyncStatus();
+      void loadGraph();
+    } catch {
+      setManualSyncStatus({ brain, state: controller.signal.aborted ? "timeout" : "error" });
     } finally {
+      window.clearTimeout(timer);
+      syncLock.current = false;
       setIsSyncing(false);
     }
   };
@@ -225,7 +243,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   currentDocument.current = `${fileBrain}/${selectedPath}`;
   const ready = !reading && !fileError && fileBrain === activeBrain;
   const dirty = ready && kind === "text" && editorContent !== savedContent;
-  const canLeave = () => !saving && (!dirty || window.confirm(ui("Discard unsaved changes?")));
+  const canLeave = () => !saving && !deleteLock.current && (!dirty || window.confirm(ui("Discard unsaved changes?")));
   const listSections: { id: LibrarySection; label: string; icon: typeof Folder }[] = [
     {id: "notes", label: ui("Notes"), icon: FileText},
     {id: "attachments", label: ui("Attachments"), icon: Paperclip},
@@ -240,6 +258,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
     setEditorMode("preview");
     setEditorContent("");
     setSavedContent("");
+    setFileVersion(null);
     setFileError(false);
     setSavedNotice(false);
     setReading(fileKind(path) === "text");
@@ -249,6 +268,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
       if (seq !== readSequence.current) return;
       setEditorContent(res.content);
       setSavedContent(res.content);
+      setFileVersion(res.sha256 ? { sha256: res.sha256, canDelete: res.can_delete === true } : null);
     } catch {
       if (seq === readSequence.current) setFileError(true);
     } finally {
@@ -307,14 +327,15 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   };
 
   const handleSaveFile = async () => {
-    if (!dirty || saving) return;
+    if (!dirty || saving || deleteLock.current) return;
     const path = selectedPath;
     const content = editorContent;
     setSaving(true);
     try {
-      await api.writeBrainFile(path, content, activeBrain);
+      const res = await api.writeBrainFile(path, content, activeBrain, fileVersion?.sha256);
       if (currentDocument.current === `${activeBrain}/${path}`) {
         setSavedContent(content);
+        setFileVersion((v) => v && res.sha256 ? { ...v, sha256: res.sha256 } : v);
         setSavedNotice(true);
         window.setTimeout(() => setSavedNotice(false), 1500);
       }
@@ -323,6 +344,29 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
       setError(err instanceof Error ? err.message : ui("Unable to save file"));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteNote = async () => {
+    if (!ready || saving || deleteLock.current || !fileVersion?.canDelete) return;
+    const path = selectedPath;
+    const brain = fileBrain;
+    const warning = dirty ? "\n" + ui("Unsaved changes will be discarded.") : "";
+    if (!window.confirm(ui("Move this note to trash?") + "\n" + path + warning)) return;
+    deleteLock.current = true;
+    setDeleting(true);
+    setError(null);
+    try {
+      await api.deleteBrainNote(path, brain, fileVersion.sha256);
+      setSearchResults((items) => items.filter((item) => item.path !== path));
+      if (currentDocument.current === `${brain}/${path}`) await readFile(NOTE_INDEX, brain);
+      await loadGraph();
+      void onUpdated().catch(() => {});
+    } catch (err) {
+      setError(err instanceof Error ? err.message : ui("Could not move note to trash."));
+    } finally {
+      deleteLock.current = false;
+      setDeleting(false);
     }
   };
 
@@ -392,6 +436,15 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
             placeholder={t("brain.createPlaceholder")} className={`${FIELD} min-w-0 flex-1`} />
           <button type="submit" className={`${BUTTON} border-transparent bg-j-brand! text-j-on-brand`}>{t("brain.createButton")}</button>
         </form>
+      )}
+
+      {manualSyncStatus?.brain === activeBrain && (
+        <div role="status" className="rounded-lg border border-j-border/60 px-3 py-2 text-sm text-j-secondary">
+          {manualSyncStatus.state === "running" ? ui("Syncing…")
+            : manualSyncStatus.state === "timeout" ? ui("Sync not confirmed. The server may still be working.")
+            : manualSyncStatus.state === "error" ? ui("Obsidian sync failed.")
+            : <>{ui("Obsidian synchronized on the server.")}{" · "}{new Date(manualSyncStatus.timestamp!).toLocaleTimeString(lang, {hour: "2-digit", minute: "2-digit"})}</>}
+        </div>
       )}
 
       {(error || reindexStatus) && (
@@ -590,8 +643,14 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                   <a href={api.getBrainRawUrl(selectedPath, true, activeBrain)} download={selectedPath.split("/").pop()} className={BUTTON}>
                     <Download className="h-3.5 w-3.5 text-j-secondary" /> {ui("Скачать")}
                   </a>
+                  {ready && fileVersion?.canDelete && (
+                    <button type="button" onClick={() => void handleDeleteNote()} disabled={saving || deleting}
+                      className={`${BUTTON} text-j-danger`}>
+                      <Trash2 className="h-3.5 w-3.5" />{ui(deleting ? "Moving to trash…" : "Delete note")}
+                    </button>
+                  )}
                   {kind === "text" && ready && (editorMode === "edit" || dirty) && (
-                    <button type="button" onClick={() => void handleSaveFile()} disabled={!dirty || saving}
+                    <button type="button" onClick={() => void handleSaveFile()} disabled={!dirty || saving || deleting}
                       className={`${BUTTON} border-transparent bg-j-brand! text-j-on-brand`}>
                       <Save className="h-3.5 w-3.5" />{ui(saving ? "Saving…" : savedNotice ? "Saved" : "Save")}
                     </button>
@@ -622,7 +681,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
               )}
             </div>
           ) : editorMode === "edit" ? (
-            <textarea aria-label={ui("Редактор")} value={editorContent} onChange={(e) => setEditorContent(e.target.value)}
+            <textarea disabled={deleting} aria-label={ui("Редактор")} value={editorContent} onChange={(e) => setEditorContent(e.target.value)}
               className="block min-h-[25rem] w-full resize-y bg-j-card px-4 py-5 font-mono text-sm leading-6 text-j-text outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-j-focus sm:px-7" />
           ) : (
             <article className="min-h-[25rem] bg-j-card px-4 py-6 sm:px-7 lg:px-9">

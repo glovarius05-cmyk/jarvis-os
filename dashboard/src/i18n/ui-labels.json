@@ -1,4 +1,44 @@
 {
+  "Obsidian synchronized on the server.": {
+    "ru": "Obsidian синхронизирован на сервере.",
+    "en": "Obsidian synchronized on the server.",
+    "pl": "Obsidian zsynchronizowano na serwerze."
+  },
+  "Obsidian sync failed.": {
+    "ru": "Не удалось синхронизировать Obsidian.",
+    "en": "Obsidian sync failed.",
+    "pl": "Nie udało się zsynchronizować Obsidian."
+  },
+  "Sync not confirmed. The server may still be working.": {
+    "ru": "Синхронизация не подтверждена. Сервер может ещё работать.",
+    "en": "Sync not confirmed. The server may still be working.",
+    "pl": "Brak potwierdzenia synchronizacji. Serwer może nadal pracować."
+  },
+  "Delete note": {
+    "ru": "Удалить заметку",
+    "en": "Delete note",
+    "pl": "Usuń notatkę"
+  },
+  "Move this note to trash?": {
+    "ru": "Переместить заметку в корзину?",
+    "en": "Move this note to trash?",
+    "pl": "Przenieść notatkę do kosza?"
+  },
+  "Unsaved changes will be discarded.": {
+    "ru": "Несохранённые изменения будут потеряны.",
+    "en": "Unsaved changes will be discarded.",
+    "pl": "Niezapisane zmiany zostaną utracone."
+  },
+  "Moving to trash…": {
+    "ru": "Перемещаю в корзину…",
+    "en": "Moving to trash…",
+    "pl": "Przenoszenie do kosza…"
+  },
+  "Could not move note to trash.": {
+    "ru": "Не удалось переместить заметку в корзину.",
+    "en": "Could not move note to trash.",
+    "pl": "Nie udało się przenieść notatki do kosza."
+  },
   "Только текущий текст. История, вложения и интеграции недоступны. Не вставляйте личные данные.": {"ru": "Только текущий текст. История, вложения и интеграции недоступны. Не вставляйте личные данные.", "en": "Current text only. History, attachments and integrations are unavailable. Do not paste private data.", "pl": "Tylko bieżący tekst. Historia, załączniki i integracje są niedostępne. Nie wklejaj prywatnych danych."},
   "Платная": {"ru": "Платная", "en": "Paid", "pl": "Płatny"},
   "Не отправляйте личные или конфиденциальные данные в бесплатные модели NVIDIA.": {

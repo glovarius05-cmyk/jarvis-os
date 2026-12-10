@@ -58,6 +58,12 @@ export default function App() {
   const [syncConfig, setSyncConfig] = useState<ObsidianSyncConfig | null>(null);
   const [syncingVault, setSyncingVault] = useState(false);
   const syncInFlightRef = useRef(false);
+  const syncConfigRef = useRef<ObsidianSyncConfig | null>(null);
+  const [syncFeedback, setSyncFeedback] = useState<"success" | "partial" | "error" | null>(null);
+  const updateSyncConfig = useCallback((cfg: ObsidianSyncConfig | null) => {
+    syncConfigRef.current = cfg;
+    setSyncConfig(cfg);
+  }, []);
 
   const client = useMemo(
     () => (serverConfig ? new JarvisApiClient(serverConfig.baseUrl, serverConfig.token) : null),
@@ -103,7 +109,7 @@ export default function App() {
         setSelectedVoice(savedVoice);
         setLang(savedLang);
         setMusicProvider(savedMusicProvider);
-        if (savedSync) setSyncConfig(savedSync);
+        if (savedSync) updateSyncConfig(savedSync);
         if (savedCfg) {
           setServerConfig(savedCfg);
           await loadWorkspace(new JarvisApiClient(savedCfg.baseUrl, savedCfg.token));
@@ -114,7 +120,7 @@ export default function App() {
         setBooting(false);
       }
     })();
-  }, [loadWorkspace]);
+  }, [loadWorkspace, updateSyncConfig]);
 
   const handleAuthenticated = async (cfg: ServerConfig) => {
     await saveServerConfig(cfg);
@@ -216,42 +222,38 @@ export default function App() {
   };
 
   const runObsidianSync = useCallback(
-    async (overrideCfg?: ObsidianSyncConfig | null, silent = true) => {
-      const cfg = overrideCfg ?? syncConfig;
+    async (silent: boolean) => {
+      const cfg = syncConfigRef.current;
       if (!client || !cfg?.folderUri || syncInFlightRef.current) return;
       syncInFlightRef.current = true;
       setSyncingVault(true);
       try {
-        const targetCfg: ObsidianSyncConfig = { ...cfg, brain: cfg.brain || activeBrain };
-        const res = await syncObsidianVault(client, targetCfg);
-        setSyncConfig(res.nextConfig);
+        const res = await syncObsidianVault(client, { ...cfg, brain: cfg.brain || activeBrain });
         await saveObsidianSyncConfig(res.nextConfig);
-        if (res.uploaded > 0 || res.downloaded > 0) {
-          const br = await client.listBrains().catch(() => null);
-          if (br?.brains) setBrains(br.brains);
-        }
-        if (!silent) {
-          Alert.alert(
-            t("Синхронизация Obsidian"),
-            `${t("Загружено на сервер")}: ${res.uploaded}\n${t("Скачано на телефон")}: ${res.downloaded}\n${t("Без изменений")}: ${res.unchanged}${res.errors.length ? `\n${t("Ошибки")} (${res.errors.length}): ${res.errors[0]}` : ""}`
-          );
+        updateSyncConfig(res.nextConfig);
+        setSyncFeedback(res.errors.length ? "partial" : "success");
+        if (!silent && res.errors.length) {
+          Alert.alert(translate(lang, "Синхронизация с ошибками"), res.errors[0]);
         }
       } catch (e) {
+        setSyncFeedback("error");
         if (!silent) {
-          Alert.alert(t("Ошибка синхронизации"), e instanceof Error ? e.message : String(e));
+          Alert.alert(translate(lang, "Ошибка синхронизации"), e instanceof Error ? e.message : String(e));
         }
       } finally {
         syncInFlightRef.current = false;
         setSyncingVault(false);
       }
     },
-    [activeBrain, client, syncConfig, lang]
+    [activeBrain, client, lang, updateSyncConfig]
   );
 
   const handlePickSyncFolder = async () => {
+    if (syncInFlightRef.current) return;
     try {
       const folder = await pickObsidianVaultFolder();
-      if (!folder) return;
+      if (!folder || syncInFlightRef.current) return;
+      const previous = syncConfigRef.current;
       const nextCfg: ObsidianSyncConfig = {
         folderUri: folder.uri,
         folderName: folder.name,
@@ -259,48 +261,51 @@ export default function App() {
         autoSync: true,
         intervalSec: 60,
         lastSyncAt: 0,
-        knownHashes: syncConfig?.folderUri === folder.uri ? syncConfig.knownHashes : {},
+        knownHashes: previous?.folderUri === folder.uri && previous.brain === activeBrain ? previous.knownHashes : {},
       };
-      setSyncConfig(nextCfg);
       await saveObsidianSyncConfig(nextCfg);
-      await runObsidianSync(nextCfg, false);
+      updateSyncConfig(nextCfg);
+      setSyncFeedback(null);
+      await runObsidianSync(false);
     } catch (e) {
       Alert.alert(t("Папка Obsidian"), e instanceof Error ? e.message : String(e));
     }
   };
 
   const handleToggleAutoSync = async () => {
-    if (!syncConfig) return;
-    const nextCfg = { ...syncConfig, autoSync: !syncConfig.autoSync, brain: activeBrain };
-    setSyncConfig(nextCfg);
+    const cfg = syncConfigRef.current;
+    if (!cfg || syncInFlightRef.current) return;
+    const nextCfg = { ...cfg, autoSync: !cfg.autoSync };
+    updateSyncConfig(nextCfg);
     await saveObsidianSyncConfig(nextCfg);
-    if (nextCfg.autoSync) {
-      runObsidianSync(nextCfg, true);
-    }
+    if (nextCfg.autoSync) void runObsidianSync(true);
   };
 
   const handleClearSyncFolder = async () => {
-    setSyncConfig(null);
+    if (syncInFlightRef.current) return;
+    updateSyncConfig(null);
+    setSyncFeedback(null);
     await saveObsidianSyncConfig(null);
   };
 
+  const syncFolder = syncConfig?.folderUri;
+  const autoSync = syncConfig?.autoSync;
+  const syncIntervalSec = syncConfig?.intervalSec;
   useEffect(() => {
-    if (!client || !syncConfig?.folderUri || !syncConfig.autoSync) return;
-    runObsidianSync(syncConfig, true);
-    const intervalMs = Math.max(20, syncConfig.intervalSec || 60) * 1000;
+    if (!client || !syncFolder || !autoSync) return;
+    // The timer must not depend on the result (lastSyncAt, summary or known hashes).
+    const intervalMs = Math.max(60, syncIntervalSec || 60) * 1000;
     const timer = setInterval(() => {
-      runObsidianSync(undefined, true);
+      if (AppState.currentState === "active") void runObsidianSync(true);
     }, intervalMs);
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        runObsidianSync(undefined, true);
-      }
+      if (state === "active") void runObsidianSync(true);
     });
     return () => {
       clearInterval(timer);
       sub.remove();
     };
-  }, [client, runObsidianSync, syncConfig?.autoSync, syncConfig?.folderUri, syncConfig?.intervalSec]);
+  }, [client, runObsidianSync, autoSync, syncFolder, syncIntervalSec]);
 
   if (booting) {
     return (
@@ -432,11 +437,8 @@ export default function App() {
                 style={styles.menuItem}
                 onPress={() => {
                   setSettingsOpen(false);
-                  if (syncConfig?.folderUri) {
-                    runObsidianSync();
-                  } else {
-                    setTab("vault");
-                  }
+                  setTab("vault");
+                  if (syncConfig?.folderUri) void runObsidianSync(false);
                 }}
               >
                 <Ionicons name="sync-outline" size={18} color={COLORS.amber} />
@@ -487,7 +489,8 @@ export default function App() {
               syncingVault={syncingVault}
               onPickSyncFolder={handlePickSyncFolder}
               onToggleAutoSync={handleToggleAutoSync}
-              onSyncNow={() => runObsidianSync(undefined, false)}
+              syncFeedback={syncFeedback}
+              onSyncNow={() => runObsidianSync(false)}
               onClearSyncFolder={handleClearSyncFolder}
             />
           )}

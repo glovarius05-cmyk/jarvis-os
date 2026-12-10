@@ -199,25 +199,30 @@ export class JarvisApiClient {
   readBrainFile = (path: string, brain?: string) => {
     const params = new URLSearchParams({ path });
     if (brain) params.set("brain", brain);
-    return this.requestJson<{ brain: string; path: string; content: string }>(
+    return this.requestJson<{ brain: string; path: string; content: string; sha256?: string; can_delete?: boolean }>(
       `/api/brain/file?${params.toString()}`
     );
   };
 
-  writeBrainFile = (path: string, content: string, brain?: string) => {
+  writeBrainFile = (path: string, content: string, brain?: string, expectedSha256?: string) => {
     const qs = brain ? `?brain=${encodeURIComponent(brain)}` : "";
     return this.requestJson<{ ok: boolean; path: string; sha256?: string; mtime?: number }>(
       `/api/brain/file${qs}`,
       {
         method: "PUT",
-        body: JSON.stringify({ path, content }),
+        body: JSON.stringify({ path, content, expected_sha256: expectedSha256 }),
       }
     );
   };
 
+  deleteBrainNote = (path: string, brain: string, expectedSha256: string) => {
+    const params = new URLSearchParams({ path, brain, expected_sha256: expectedSha256 });
+    return this.requestJson<{ ok: boolean }>(`/api/brain/file?${params.toString()}`, { method: "DELETE" });
+  };
+
   getBrainManifest = (brain?: string) => {
     const qs = brain ? `?brain=${encodeURIComponent(brain)}` : "";
-    return this.requestJson<{ brain: string; files: import("../types/api").BrainManifestItem[] }>(
+    return this.requestJson<{ brain: string; files: import("../types/api").BrainManifestItem[]; truncated?: boolean }>(
       `/api/brain/manifest${qs}`
     );
   };

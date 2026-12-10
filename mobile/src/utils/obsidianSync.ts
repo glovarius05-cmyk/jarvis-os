@@ -2,8 +2,8 @@ import { Directory, File } from "expo-file-system";
 import type { JarvisApiClient } from "../api/client";
 import type { BrainManifestItem, ObsidianSyncConfig, ObsidianSyncResult } from "../types/api";
 
-const SKIP_NAMES = new Set([".obsidian", ".git", ".trash", ".DS_Store", "node_modules", "__pycache__"]);
-const NOTE_EXTS = [".md", ".txt"];
+const SKIP_NAMES = new Set([".obsidian", ".git", ".trash", ".DS_Store", "uploads", "node_modules", "__pycache__"]);
+const NOTE_EXTS = [".md", ".markdown", ".txt"];
 
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -102,24 +102,55 @@ interface LocalEntry {
   mtimeMs: number;
 }
 
-async function scanLocalVault(dir: Directory, prefix = "", out: Map<string, LocalEntry> = new Map()): Promise<Map<string, LocalEntry>> {
+const MAX_NOTE_BYTES = 2 * 1024 * 1024;
+const MAX_SYNC_MS = 90_000;
+
+function safeSyncPath(path: string): boolean {
+  return !!path && !path.includes("\\") && path.split("/").every(
+    (p) => p && !p.startsWith(".") && !SKIP_NAMES.has(p)
+  );
+}
+
+async function readLocalNote(file: File, deadline: number): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      file.text(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Local Obsidian file read timed out")), Math.max(0, deadline - Date.now()));
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function scanLocalVault(
+  dir: Directory, deadline: number, prefix = "",
+  out: Map<string, LocalEntry> = new Map(), unreadable = new Set<string>()
+): Promise<{ entries: Map<string, LocalEntry>; unreadable: Set<string> }> {
+  if (Date.now() >= deadline) throw new Error("Obsidian sync timed out while scanning the local folder");
   const children = dir.list();
   for (const child of children) {
+    if (Date.now() >= deadline) throw new Error("Obsidian sync timed out while scanning the local folder");
     const name = child.name;
-    if (!name || name.startsWith(".") || SKIP_NAMES.has(name)) continue;
     const rel = prefix ? `${prefix}/${name}` : name;
+    if (!safeSyncPath(rel)) continue;
     if (child instanceof Directory) {
-      await scanLocalVault(child, rel, out);
+      await scanLocalVault(child, deadline, rel, out, unreadable);
     } else if (child instanceof File && isNoteFile(name)) {
       try {
-        const content = await child.text();
+        if (child.size > MAX_NOTE_BYTES) throw new Error("Note is too large for automatic sync");
+        const content = await readLocalNote(child, deadline);
         const sha256 = sha256Utf8(content);
         const mtimeMs = child.modificationTime || 0;
         out.set(rel, { relPath: rel, file: child, content, sha256, mtimeMs });
-      } catch {}
+      } catch {
+        unreadable.add(rel);
+      }
     }
   }
-  return out;
+  return { entries: out, unreadable };
 }
 
 function findOrCreateSubdir(parent: Directory, name: string): Directory {
@@ -128,7 +159,7 @@ function findOrCreateSubdir(parent: Directory, name: string): Directory {
   return parent.createDirectory(name);
 }
 
-function writeLocalNote(rootDir: Directory, relPath: string, content: string): void {
+function writeLocalNote(rootDir: Directory, relPath: string, content: string, update = false): void {
   const parts = relPath.split("/").filter(Boolean);
   if (parts.length === 0) return;
   const filename = parts[parts.length - 1];
@@ -137,7 +168,9 @@ function writeLocalNote(rootDir: Directory, relPath: string, content: string): v
     cur = findOrCreateSubdir(cur, parts[i]);
   }
   const existingFile = cur.list().find((item): item is File => item instanceof File && item.name === filename);
-  const target = existingFile || cur.createFile("text/markdown", filename);
+  if (Boolean(existingFile) !== update) throw new Error("Local note was created or removed during sync");
+  const target = existingFile || cur.createFile(filename, "application/octet-stream");
+  if (target.name !== filename) throw new Error("Android storage returned a different filename");
   target.write(content);
 }
 
@@ -153,23 +186,31 @@ export async function syncObsidianVault(
   config: ObsidianSyncConfig
 ): Promise<ObsidianSyncResult> {
   const rootDir = new Directory(config.folderUri);
-  const localMap = await scanLocalVault(rootDir);
+  const deadline = Date.now() + MAX_SYNC_MS;
+  if (!rootDir.exists) throw new Error("Cannot access the Obsidian folder. Please select the folder again.");
+  const { entries: localMap, unreadable } = await scanLocalVault(rootDir, deadline);
   const remoteResp = await client.getBrainManifest(config.brain);
+  if (remoteResp.truncated) throw new Error("Server vault is too large for automatic sync (maximum 2000 notes)");
   const remoteMap = new Map<string, BrainManifestItem>();
   for (const item of remoteResp.files || []) {
-    remoteMap.set(item.path, item);
+    if (safeSyncPath(item.path) && isNoteFile(item.path)) remoteMap.set(item.path, item);
   }
 
   const known = config.knownHashes || {};
-  const nextHashes: Record<string, string> = {};
+  const nextHashes: Record<string, string> = Object.assign(Object.create(null), known);
   const allPaths = new Set<string>([...localMap.keys(), ...remoteMap.keys()]);
 
   let uploaded = 0;
   let downloaded = 0;
   let unchanged = 0;
-  const errors: string[] = [];
+  const errors: string[] = [...unreadable].map((p) => `${p}: cannot read local note`);
 
   for (const relPath of allPaths) {
+    if (Date.now() >= deadline) {
+      errors.push("Obsidian sync timed out. Run it again to finish.");
+      break;
+    }
+    if (unreadable.has(relPath)) continue;
     const loc = localMap.get(relPath);
     const rem = remoteMap.get(relPath);
     const prevHash = known[relPath];
@@ -181,6 +222,7 @@ export async function syncObsidianVault(
         uploaded += 1;
       } else if (!loc && rem) {
         const remoteFile = await client.readBrainFile(relPath, config.brain);
+        if (sha256Utf8(remoteFile.content) !== rem.sha256) throw new Error("Server note changed during sync");
         writeLocalNote(rootDir, relPath, remoteFile.content);
         nextHashes[relPath] = rem.sha256;
         downloaded += 1;
@@ -203,24 +245,25 @@ export async function syncObsidianVault(
         }
 
         if (pushLocal) {
-          const res = await client.writeBrainFile(relPath, loc.content, config.brain);
+          const res = await client.writeBrainFile(relPath, loc.content, config.brain, rem.sha256);
           nextHashes[relPath] = res.sha256 || loc.sha256;
           uploaded += 1;
         } else {
           const remoteFile = await client.readBrainFile(relPath, config.brain);
-          writeLocalNote(rootDir, relPath, remoteFile.content);
+          if (sha256Utf8(remoteFile.content) !== rem.sha256) throw new Error("Server note changed during sync");
+          if (sha256Utf8(await readLocalNote(loc.file, deadline)) !== loc.sha256) throw new Error("Local note changed during sync");
+          writeLocalNote(rootDir, relPath, remoteFile.content, true);
           nextHashes[relPath] = rem.sha256;
           downloaded += 1;
         }
       }
     } catch (e) {
       errors.push(`${relPath}: ${e instanceof Error ? e.message : String(e)}`);
-      if (loc) nextHashes[relPath] = loc.sha256;
-      else if (rem) nextHashes[relPath] = rem.sha256;
+      // Preserve the last confirmed common hash for the next retry.
     }
   }
 
-  const summary = `↑${uploaded} ↓${downloaded}${errors.length ? ` (ошибок: ${errors.length})` : ""}`;
+  const summary = `↑${uploaded} ↓${downloaded}`;
   return {
     uploaded,
     downloaded,
@@ -228,7 +271,8 @@ export async function syncObsidianVault(
     errors,
     nextConfig: {
       ...config,
-      lastSyncAt: Date.now(),
+      lastSyncAt: errors.length ? config.lastSyncAt : Date.now(),
+      lastSyncErrors: errors.length,
       lastSummary: summary,
       knownHashes: nextHashes,
     },

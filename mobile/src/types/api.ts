@@ -107,6 +107,7 @@ export interface ObsidianSyncConfig {
   intervalSec: number;
   lastSyncAt: number;
   lastSummary?: string;
+  lastSyncErrors?: number;
   knownHashes: Record<string, string>;
 }
 

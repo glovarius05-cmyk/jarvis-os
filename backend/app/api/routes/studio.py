@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import logging
+import sqlite3
 from typing import Any
 from urllib.parse import quote
 
@@ -11,10 +14,11 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_container
 from app.brain.graph import build_knowledge_graph
-from app.brain.vault import VaultPathError, safe_resolve
+from app.brain.vault import VaultConflictError, VaultPathError, safe_resolve
 from app.container import AppContainer
 
 router = APIRouter(tags=["studio"])
+logger = logging.getLogger(__name__)
 
 
 class TogglePayload(BaseModel):
@@ -49,6 +53,7 @@ class RunWorkflowPayload(BaseModel):
 class WriteFilePayload(BaseModel):
     path: str = Field(..., min_length=1)
     content: str
+    expected_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 def _active_brain(container: AppContainer, brain: str | None) -> str:
@@ -228,7 +233,12 @@ def read_brain_file(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
-    return {"brain": b, "path": path, "content": target.read_text(encoding="utf-8", errors="replace")}
+    data = target.read_bytes()
+    return {
+        "brain": b, "path": path, "content": data.decode("utf-8", errors="replace"),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "can_delete": container.vaults.can_trash_note(b, path),
+    }
 
 
 @router.put("/api/brain/file")
@@ -237,11 +247,11 @@ def write_brain_file(
     brain: str | None = Query(default=None),
     container: AppContainer = Depends(get_container),
 ) -> dict:
-    import hashlib
-
     b = _active_brain(container, brain)
     try:
-        target = container.vaults.write_text(b, payload.path, payload.content)
+        target = container.vaults.write_text_safe(b, payload.path, payload.content, expected_sha256=payload.expected_sha256)
+    except VaultConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (ValueError, VaultPathError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     raw_bytes = payload.content.encode("utf-8")
@@ -255,6 +265,31 @@ def write_brain_file(
     }
 
 
+@router.delete("/api/brain/file")
+def delete_brain_note(
+    path: str = Query(..., min_length=1, max_length=1024),
+    expected_sha256: str = Query(..., pattern=r"^[a-f0-9]{64}$"),
+    brain: str | None = Query(default=None),
+    container: AppContainer = Depends(get_container),
+) -> dict:
+    b = _active_brain(container, brain)
+    try:
+        trash_id = container.vaults.trash_note(b, path, expected_sha256)
+    except VaultConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Note not found") from exc
+    except (ValueError, VaultPathError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="Could not move note to trash") from exc
+    try:
+        container.hybrid_index.remove_file(b, path)
+    except sqlite3.Error:
+        logger.warning("Note moved to trash; background reindex must update search", exc_info=True)
+    return {"ok": True, "brain": b, "path": path, "trash_id": trash_id}
+
+
 @router.get("/api/brain/manifest")
 def get_brain_manifest(
     brain: str | None = Query(default=None),
@@ -266,12 +301,13 @@ def get_brain_manifest(
     b = _active_brain(container, brain)
     root = container.vaults.brain_path(b)
     skip_dirs = {".git", ".obsidian", ".trash", "uploads", "__pycache__", "node_modules"}
-    allowed_exts = {".md", ".txt"}
+    allowed_exts = {".md", ".markdown", ".txt"}
     items: list[dict[str, object]] = []
+    truncated = False
 
     if root.exists():
         for p in sorted(root.rglob("*")):
-            if not p.is_file():
+            if p.is_symlink() or not p.is_file():
                 continue
             rel = p.relative_to(root)
             if any(part in skip_dirs or part.startswith(".") for part in rel.parts[:-1]):
@@ -293,10 +329,12 @@ def get_brain_manifest(
                 )
             except OSError:
                 continue
-            if len(items) >= 2000:
+            if len(items) > 2000:
+                items.pop()
+                truncated = True
                 break
 
-    return {"brain": b, "files": items}
+    return {"brain": b, "files": items, "truncated": truncated}
 
 
 @router.get("/api/brain/raw")

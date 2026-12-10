@@ -1,7 +1,7 @@
 import { translate } from "../utils/uiLanguage";
 import type { AppLanguage } from "../utils/appLanguage";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -28,6 +28,7 @@ interface Props {
   onRefreshBrains: () => Promise<void>;
   syncConfig: ObsidianSyncConfig | null;
   syncingVault: boolean;
+  syncFeedback: "success" | "partial" | "error" | null;
   onPickSyncFolder: () => Promise<void>;
   onToggleAutoSync: () => Promise<void>;
   onSyncNow: () => Promise<void>;
@@ -43,12 +44,13 @@ export function VaultScreen({
   onRefreshBrains,
   syncConfig,
   syncingVault,
+  syncFeedback,
   onPickSyncFolder,
   onToggleAutoSync,
   onSyncNow,
   onClearSyncFolder,
 }: Props) {
-  const t = (label: string) => translate(language, label);
+  const t = useCallback((label: string) => translate(language, label), [language]);
   const [nodes, setNodes] = useState<BrainGraphNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
@@ -59,6 +61,26 @@ export function VaultScreen({
   const [noteContent, setNoteContent] = useState("");
   const [editing, setEditing] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
+  const [deletingNote, setDeletingNote] = useState(false);
+  const busyDelete = useRef(false);
+  const noteSequence = useRef(0);
+  const [noteVersion, setNoteVersion] = useState<{ brain: string; path: string; sha256: string; canDelete: boolean } | null>(null);
+
+  const closeNote = () => {
+    if (busyDelete.current || savingNote) return;
+    noteSequence.current += 1;
+    setSelectedPath(null);
+    setNoteVersion(null);
+  };
+
+  useEffect(() => {
+    noteSequence.current += 1;
+    const id = setTimeout(() => {
+      setSelectedPath(null);
+      setNoteVersion(null);
+    }, 0);
+    return () => clearTimeout(id);
+  }, [activeBrain]);
 
   const [newNoteModal, setNewNoteModal] = useState(false);
   const [newNotePath, setNewNotePath] = useState("");
@@ -77,7 +99,7 @@ export function VaultScreen({
     } finally {
       setLoading(false);
     }
-  }, [activeBrain, client]);
+  }, [activeBrain, client, t]);
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -106,29 +128,73 @@ export function VaultScreen({
   };
 
   const openNote = async (path: string) => {
+    if (busyDelete.current) return;
+    const seq = ++noteSequence.current;
+    setNoteVersion(null);
     setSelectedPath(path);
     setEditing(false);
     setNoteContent(t("Загрузка..."));
     try {
       const res = await client.readBrainFile(path, activeBrain);
+      if (seq !== noteSequence.current) return;
       setNoteContent(res.content);
+      if (res.sha256) setNoteVersion({ brain: activeBrain, path, sha256: res.sha256, canDelete: res.can_delete === true });
     } catch (e) {
-      setNoteContent(`${t("Не удалось прочитать заметку:")} ${e instanceof Error ? e.message : String(e)}`);
+      if (seq === noteSequence.current)
+        setNoteContent(`${t("Не удалось прочитать заметку:")} ${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
   const handleSaveNote = async () => {
-    if (!selectedPath) return;
+    if (!selectedPath || savingNote || busyDelete.current) return;
+    const seq = noteSequence.current;
     setSavingNote(true);
     try {
-      await client.writeBrainFile(selectedPath, noteContent, activeBrain);
-      setEditing(false);
+      const res = await client.writeBrainFile(selectedPath, noteContent, activeBrain, noteVersion?.sha256);
+      if (seq === noteSequence.current) {
+        setEditing(false);
+        setNoteVersion((v) => v && res.sha256 ? { ...v, sha256: res.sha256 } : v);
+      }
       await loadGraph();
     } catch (e) {
       Alert.alert(t("Ошибка сохранения"), e instanceof Error ? e.message : String(e));
     } finally {
       setSavingNote(false);
     }
+  };
+
+  const confirmDeleteNote = () => {
+    const v = noteVersion;
+    if (!v?.canDelete || v.brain !== activeBrain || v.path !== selectedPath || savingNote || busyDelete.current) return;
+    const seq = noteSequence.current;
+    Alert.alert(t("Переместить заметку в корзину?"), v.path + (editing ? "\n" + t("Несохранённые изменения будут потеряны.") : ""), [
+      { text: t("Отмена"), style: "cancel" },
+      {
+        text: t("Удалить"), style: "destructive",
+        onPress: async () => {
+          if (busyDelete.current || seq !== noteSequence.current) return;
+          busyDelete.current = true;
+          setDeletingNote(true);
+          try {
+            await client.deleteBrainNote(v.path, v.brain, v.sha256);
+            if (seq === noteSequence.current) {
+              noteSequence.current += 1;
+              setSelectedPath(null);
+              setNoteVersion(null);
+              setNoteContent("");
+              setSearchHits(null);
+            }
+            await loadGraph();
+            void onRefreshBrains().catch(() => {});
+          } catch (e) {
+            Alert.alert(t("Не удалось переместить заметку в корзину."), e instanceof Error ? e.message : String(e));
+          } finally {
+            busyDelete.current = false;
+            setDeletingNote(false);
+          }
+        },
+      },
+    ]);
   };
 
   const handleCreateNote = async () => {
@@ -246,18 +312,20 @@ export function VaultScreen({
 
         {/* Android Local Obsidian Auto-Sync Bar */}
         <View style={styles.syncBar}>
-          <Pressable onPress={onPickSyncFolder} style={styles.syncFolderBtn}>
+          <Pressable disabled={syncingVault} onPress={onPickSyncFolder} style={styles.syncFolderBtn}>
             <Ionicons name="folder-open-outline" size={15} color={COLORS.amber} />
             <View style={{ flex: 1 }}>
               <Text numberOfLines={1} style={styles.syncFolderTitle}>
                 {syncConfig?.folderUri ? `Obsidian: ${syncConfig.folderName}` : t("Подключить папку Obsidian")}
               </Text>
-              <Text numberOfLines={1} style={styles.syncFolderSub}>
-                {syncConfig?.folderUri
-                  ? syncConfig.lastSyncAt
-                    ? `${syncConfig.lastSummary || t("Готово")} · ${new Date(syncConfig.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                    : t("Готово к синхронизации")
-                  : t("Выберите локальный Vault на телефоне для авто-синхронизации")}
+              <Text accessibilityLiveRegion="polite" style={styles.syncFolderSub}>
+                {!syncConfig?.folderUri ? t("Выберите локальный Vault на телефоне для авто-синхронизации")
+                  : syncingVault ? t("Синхронизация…")
+                  : syncFeedback === "error" ? t("Ошибка синхронизации")
+                  : syncFeedback === "partial" || syncConfig.lastSyncErrors ? t("Синхронизация с ошибками")
+                  : syncConfig.lastSyncAt ? `${t("Синхронизировано")} · ${new Date(syncConfig.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                  : t("Готово к синхронизации")}
+                {!syncingVault && syncFeedback !== "error" && syncConfig?.lastSummary ? ` · ${syncConfig.lastSummary}` : ""}
               </Text>
             </View>
           </Pressable>
@@ -266,6 +334,7 @@ export function VaultScreen({
             <View style={styles.syncActions}>
               <Pressable
                 onPress={onToggleAutoSync}
+                disabled={syncingVault}
                 style={[styles.autoPill, syncConfig.autoSync && styles.autoPillActive]}
               >
                 <Text style={[styles.autoPillText, syncConfig.autoSync && { color: COLORS.emerald }]}>
@@ -279,6 +348,8 @@ export function VaultScreen({
                   await loadGraph();
                 }}
                 disabled={syncingVault}
+                accessibilityRole="button"
+                accessibilityLabel={t("Синхронизация Obsidian")}
                 style={styles.syncNowBtn}
               >
                 {syncingVault ? (
@@ -295,6 +366,7 @@ export function VaultScreen({
                     { text: t("Отвязать"), style: "destructive", onPress: () => void onClearSyncFolder() },
                   ])
                 }
+                disabled={syncingVault}
                 style={{ padding: 4 }}
               >
                 <Ionicons name="close-circle-outline" size={16} color={COLORS.textMuted} />
@@ -370,17 +442,24 @@ export function VaultScreen({
       )}
 
       {/* Note Viewer / Editor Modal */}
-      <Modal visible={selectedPath !== null} animationType="slide" onRequestClose={() => setSelectedPath(null)}>
+      <Modal visible={selectedPath !== null} animationType="slide" onRequestClose={closeNote}>
         <View style={styles.modalContainer}>
           <View style={styles.modalHeader}>
-            <Pressable onPress={() => setSelectedPath(null)} style={styles.modalBtn}>
+            <Pressable onPress={closeNote} disabled={deletingNote || savingNote} style={styles.modalBtn}>
               <Ionicons name="chevron-down" size={22} color={COLORS.text} />
             </Pressable>
             <Text numberOfLines={1} style={styles.modalTitle}>
               {selectedPath}
             </Text>
+            {noteVersion?.canDelete && noteVersion.brain === activeBrain && noteVersion.path === selectedPath && (
+              <Pressable onPress={confirmDeleteNote} disabled={savingNote || deletingNote}
+                accessibilityRole="button" accessibilityLabel={t("Удалить заметку")} hitSlop={8} style={styles.modalBtn}>
+                {deletingNote ? <ActivityIndicator size="small" color={COLORS.rose} /> :
+                  <Ionicons name="trash-outline" size={20} color={COLORS.rose} />}
+              </Pressable>
+            )}
             {editing ? (
-              <Pressable onPress={handleSaveNote} disabled={savingNote} style={styles.savePill}>
+              <Pressable onPress={handleSaveNote} disabled={savingNote || deletingNote} style={styles.savePill}>
                 {savingNote ? (
                   <ActivityIndicator size="small" color="#09090b" />
                 ) : (
@@ -388,7 +467,7 @@ export function VaultScreen({
                 )}
               </Pressable>
             ) : (
-              <Pressable onPress={() => setEditing(true)} style={styles.editPill}>
+              <Pressable onPress={() => setEditing(true)} disabled={deletingNote} style={styles.editPill}>
                 <Ionicons name="create-outline" size={16} color={COLORS.amber} />
                 <Text style={styles.editPillText}>{t("Править")}</Text>
               </Pressable>
@@ -398,6 +477,7 @@ export function VaultScreen({
           {editing ? (
             <TextInput
               value={noteContent}
+              editable={!deletingNote}
               onChangeText={setNoteContent}
               multiline
               textAlignVertical="top"
