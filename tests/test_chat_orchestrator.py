@@ -75,3 +75,59 @@ def test_orchestrator_requires_both_connected_accounts(tmp_path, project_root, m
         assert response.status_code == 400
         assert "Gemini API" in response.text
         assert ctr.sessions.list_messages(sid) == []
+
+
+def test_orchestrator_dispatches_only_expected_model_to_each_step(tmp_path, project_root, monkeypatch):
+    import json
+    from app.engines.base import EngineEvent
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-deepseek")
+    ctr = AppContainer.build(code_dir=project_root, state_dir=tmp_path / "state", brains_dir=tmp_path / "brains")
+    old_build = ctr.engine_router.build_engine
+    calls = []
+    steps = [
+        {"goal": "Summarize inputs", "files": [], "verify": "check assumptions", "level": "routine", "risk": "none"},
+        {"goal": "Design calculation", "files": [], "verify": "check bounds", "level": "math", "risk": "none"},
+        {"goal": "Write a note", "files": [], "verify": "read note", "level": "routine", "risk": "none"},
+    ]
+
+    class StubModel:
+        async def stream(self, request):
+            role = request.session_id.split(":")[-1]
+            calls.append((role, request.provider, request.model))
+            assert not request.tools and request.tool_executor is None
+            assert "PRIVATE HISTORY" not in json.dumps(request.messages)
+            result = {"steps": steps} if role == "plan" else {"status": "ready", "proposal": "Synthetic proposal for " + role}
+            response = json.dumps(result)
+            yield EngineEvent(type="text", content=response)
+            yield EngineEvent(type="final", content=response)
+
+    def route(provider, **kwargs):
+        if kwargs["run_mode"] == "orchestrator":
+            return old_build(provider, **kwargs)
+        assert kwargs["allow_fallback"] is False
+        return StubModel()
+
+    monkeypatch.setattr(ctr.engine_router, "build_engine", route)
+    with TestClient(create_app(ctr)) as client:
+        sid = client.post("/api/sessions", json={"title": "Worker routing QA"}).json()["id"]
+        ctr.sessions.add_message(sid, "user", "PRIVATE HISTORY")
+        with client.websocket_connect("/ws/chat") as ws:
+            assert ws.receive_json()["type"] == "hello"
+            ws.send_json({"type": "send", "session_id": sid, "mode": "orchestrator", "content": "Plan a synthetic example"})
+            for _ in range(40):
+                event = ws.receive_json()
+                assert event["type"] != "error", event
+                if event["type"] == "final":
+                    assert "Synthetic proposal" in event["content"]
+                    assert "DeepSeek" in event["content"] or "deepseek-v4-pro" in event["content"]
+                    break
+            else:
+                raise AssertionError("Expected final Orchestrator response")
+    assert calls == [
+        ("plan", "gemini-api", "gemini-3.5-flash-lite"),
+        ("step1-1", "gemini-api", "gemini-3.5-flash-lite"),
+        ("step2-1", "deepseek", "deepseek-v4-pro"),
+        ("step3-1", "gemini-api", "gemini-3.5-flash-lite"),
+    ]
