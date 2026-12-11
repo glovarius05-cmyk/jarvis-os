@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -33,7 +35,7 @@ class GoogleSheetsProvider(BaseProvider):
         return ProviderMeta(
             id="google_sheets",
             name="Google Sheets",
-            description="Чтение данных, выгрузка ячеек, добавление строк и обновление электронных таблиц Google.",
+            description="Создание таблиц, чтение данных, выгрузка ячеек, добавление строк и обновление электронных таблиц Google.",
             category="storage",
             auth_type=AuthType.OAUTH2,
             supported_scopes=SHEETS_SCOPES,
@@ -44,6 +46,24 @@ class GoogleSheetsProvider(BaseProvider):
 
     def list_actions(self) -> list[ActionDef]:
         return [
+            ActionDef(
+                id="sheets_create_spreadsheet",
+                provider_id="google_sheets",
+                name="Создать новую Google Таблицу",
+                description="Создать отдельный файл Google Sheets с названием и необязательной строкой заголовков. ID существующей таблицы не нужен.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "minLength": 1, "maxLength": 255},
+                        "sheet_title": {"type": "string", "minLength": 1, "maxLength": 100},
+                        "headers": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 256}},
+                    },
+                    "required": ["title"],
+                    "additionalProperties": False,
+                },
+                risk_level=RiskLevel.WRITE,
+                tags=["sheets", "create", "spreadsheet", "создать", "новая таблица", "заголовки"],
+            ),
             ActionDef(
                 id="sheets_get_spreadsheet",
                 provider_id="google_sheets",
@@ -141,6 +161,58 @@ class GoogleSheetsProvider(BaseProvider):
             err_msg = parse_google_api_error(resp, "Google Sheets")
             return False, err_msg, {}
 
+    async def _create(self, client: httpx.AsyncClient, args: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
+        title = args.get("title")
+        tab = args.get("sheet_title", "Sheet1")
+        columns = args.get("headers", [])
+        if not isinstance(title, str) or not title.strip() or len(title) > 255:
+            raise ValueError("Укажите название таблицы длиной до 255 символов.")
+        if not isinstance(tab, str) or not tab.strip() or len(tab) > 100:
+            raise ValueError("Укажите название листа длиной до 100 символов.")
+        if not isinstance(columns, list) or len(columns) > 100 or any(
+            not isinstance(c, str) or not c.strip() or len(c) > 256 for c in columns
+        ):
+            raise ValueError("Заголовки: не более 100 непустых строк до 256 символов.")
+        title, tab = title.strip(), tab.strip()
+        body = {"properties": {"title": title}, "sheets": [{"properties": {
+            "title": tab, "gridProperties": {"rowCount": 1000, "columnCount": max(26, len(columns))}
+        }}]}
+        uncertain = "Не удалось подтвердить создание файла. Проверьте Google Диск перед повтором."
+        try:
+            response = await client.post(SHEETS_API_BASE, headers=headers, json=body)
+        except httpx.TransportError as exc:
+            raise ConnectionError(uncertain) from exc
+        if response.status_code >= 500 or response.status_code == 408:
+            raise ConnectionError(uncertain)
+        if not response.is_success:
+            raise RuntimeError(parse_google_api_error(response, "Google Sheets"))
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise ConnectionError(uncertain) from exc
+        sid = data.get("spreadsheetId") if isinstance(data, dict) else None
+        if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", sid):
+            raise ConnectionError(uncertain)
+        url = f"https://docs.google.com/spreadsheets/d/{sid}/edit"
+        result = {"spreadsheet_id": sid, "title": title, "url": url, "sheet_title": tab, "headers_written": 0}
+        if columns:
+            # Use a new file's ID and RAW input. Never replay the create if this update fails.
+            target = quote("'" + tab.replace("'", "''") + "'!A1", safe="")
+            try:
+                update = await client.put(
+                    f"{SHEETS_API_BASE}/{sid}/values/{target}", headers=headers,
+                    params={"valueInputOption": "RAW"}, json={"values": [columns]},
+                )
+                if not update.is_success or update.json().get("updatedCells") != len(columns):
+                    raise ValueError("Header update not confirmed")
+            except (httpx.HTTPError, ValueError, AttributeError):
+                result.update(status="partial", headers_written=None, warning=(
+                    "Файл создан. Запись заголовков не подтверждена. Проверьте первую строку по ссылке; не создавайте файл повторно."
+                ))
+            else:
+                result["headers_written"] = len(columns)
+        return result
+
     async def execute_action(
         self,
         action_id: str,
@@ -155,6 +227,10 @@ class GoogleSheetsProvider(BaseProvider):
         }
 
         async with httpx.AsyncClient(transport=self._http_transport, timeout=20.0) as client:
+            if action_id == "sheets_create_spreadsheet":
+                if not access_token:
+                    raise ValueError("Для создания таблицы подключите Google Sheets.")
+                return await self._create(client, args, headers)
             sid = str(args.get("spreadsheet_id", "")).strip()
             if not sid:
                 raise ValueError("Параметр 'spreadsheet_id' обязателен")
