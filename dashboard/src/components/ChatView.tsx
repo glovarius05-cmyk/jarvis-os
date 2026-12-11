@@ -2554,29 +2554,6 @@ export function ChatView({
                 <AudioLines className="h-5 w-5" />
               </button>
 
-              {geminiLive.configured && !qaMode && geminiLive.liveState === "off" && (
-                <button
-                  type="button"
-                  onClick={() => void handleQaToggle(true)}
-                  title={t("chat.localVoiceMode")}
-                  aria-label={t("chat.localVoiceMode")}
-                  className="h-10 shrink-0 rounded-xl border border-zinc-800 px-2 text-xs text-zinc-300 hover:border-emerald-500 sm:h-11"
-                >
-                  STT + TTS
-                </button>
-              )}
-
-              {!qaMode && geminiLive.liveState === "off" && (
-                <button
-                  type="button"
-                  onClick={() => void handleQaToggle(true, true)}
-                  title={lang === "ru" ? "Голосовой чат ChatGPT Luna" : lang === "pl" ? "Rozmowa głosowa z ChatGPT Luna" : "ChatGPT Luna voice chat"}
-                  className="h-10 shrink-0 rounded-xl border border-zinc-800 px-2 text-xs text-zinc-300 hover:border-emerald-500 sm:h-11"
-                >
-                  ChatGPT Luna
-                </button>
-              )}
-
               {/* Wake Word Standby Button */}
               <button
                 type="button"
