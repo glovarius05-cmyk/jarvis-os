@@ -199,6 +199,10 @@ def _build_live_system_instruction(
                 "ОБЯЗАТЕЛЬНО используй прямые инструменты Jarvis Integration Engine: zoom_list_meetings, zoom_create_meeting, "
                 "zoom_delete_meeting, gmail_search_messages, gmail_get_message, gmail_create_draft, integration_search_tools и integration_execute_tool. "
                 "Для удаления встречи в Zoom сначала найди meeting_id через zoom_list_meetings, затем вызови zoom_delete_meeting(meeting_id='...').",
+                "Чтобы создать отдельный файл Google Sheets по прямой просьбе пользователя, вызови integration_execute_tool "
+                "с action_id='sheets_create_spreadsheet'. В arguments_json передай title и, если названы колонки, headers. "
+                "Не заменяй создание браузером. Сообщай об успехе только когда инструмент вернул ID созданного файла. "
+                "Если заголовки не подтверждены, скажи об этом; не повторяй создание автоматически. URL вслух не читай.",
                 "Если пользователь просит записать заметку, идею или найти/прочитать заметки во Втором мозге (Obsidian Vault) - ОБЯЗАТЕЛЬНО вызови vault_write (сохраняй в wiki/notes/<slug>.md), vault_edit, vault_search, vault_read или vault_list.",
                 "Если пользователь явно просит поиск в веб-Spotify (не в плеере на Mac или Spotifast), вызови jarvis_spotify_search_link "
                 "с названием песни и исполнителем, если назван. Это даёт ссылку на поиск; не отказывай, "
@@ -263,6 +267,23 @@ def _office_download(result: str) -> str:
     except (ValueError, TypeError, AttributeError):
         return ""
     return url if isinstance(url, str) and _OFFICE_URL.fullmatch(url) else ""
+
+
+def _sheets_created_link(name: str, args: dict[str, Any], result: str) -> str:
+    # Never turn model-provided URLs or unrelated tool output into a link.
+    if name != "integration_execute_tool" or args.get("action_id") != "sheets_create_spreadsheet":
+        return ""
+    try:
+        data = json.loads(result)
+    except (ValueError, TypeError):
+        return ""
+    if not isinstance(data, dict) or data.get("status") not in (None, "success", "partial"):
+        return ""
+    file_id = data.get("spreadsheet_id")
+    if not isinstance(file_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", file_id):
+        return ""
+    expected = f"https://docs.google.com/spreadsheets/d/{file_id}/edit"
+    return expected if data.get("url") == expected else ""
 
 
 def _build_live_tools(*, include_composio: bool = False, include_office: bool = False) -> list[dict[str, Any]]:
@@ -936,6 +957,12 @@ async def ws_voice_live(websocket: WebSocket) -> None:
                                             **({"radio_catalog": read_radio_catalog(result)} if fc_name == RADIO_LIST_TOOL else {}),
                                         }
                                     )
+                                    sheets_url = _sheets_created_link(fc_name, fc_args, result) if with_tools else ""
+                                    if sheets_url:
+                                        # Existing consumers display assistant transcript links; no new client protocol.
+                                        link_text = f"\n\n{sheets_url}\n\n"
+                                        assistant_buf.append(link_text)
+                                        await websocket.send_json({"type": "transcript", "role": "assistant", "text": link_text})
                                     responses.append(
                                         {
                                             "id": fc_id,

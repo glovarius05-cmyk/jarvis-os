@@ -49,7 +49,7 @@ async def test_create_google_sheet_through_chat_with_headers(tmp_path: Path, pro
             raw = await request.tool_executor(TOOL, {"title": TITLE, "headers": HEADERS})
             result = json.loads(raw)
             assert result["spreadsheet_id"] == "qa_spreadsheet"
-            assert result["headers_written"] is True
+            assert result["headers_written"] == len(HEADERS)
             assert result["url"] == TABLE_URL
             yield EngineEvent(type="final", content=f"[Открыть таблицу]({result['url']})")
 
