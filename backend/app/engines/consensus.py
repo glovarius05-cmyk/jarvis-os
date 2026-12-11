@@ -9,10 +9,14 @@ or structured debate verdict.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import Any, AsyncIterator, Literal
 
 from app.engines.base import EngineEvent, EngineProtocol, EngineRequest, sanitize_text
-from app.engines.data_boundary import PUBLIC_TEXT_CONSENSUS, is_public_text_provider
+from app.engines.data_boundary import (
+    PUBLIC_TEXT_CONSENSUS, PUBLIC_TEXT_ONLY_PROMPT, PUBLIC_TEXT_REQUIRED,
+    is_nvidia_consensus_target, is_public_text_provider, valid_public_text,
+)
 
 
 async def _collect_stream(
@@ -74,9 +78,22 @@ class ConsensusEngine:
         mode_label = "Консенсус" if self._mode == "consensus" else "Дебаты"
         p1, m1 = self._primary_provider, self._primary_model
         p2, m2 = self._secondary_provider, self._secondary_model
-        if is_public_text_provider(p1) or is_public_text_provider(p2):
-            yield EngineEvent(type="error", content=PUBLIC_TEXT_CONSENSUS, provider="consensus")
-            return
+        public_targets = [(p, m) for p, m in ((p1, m1), (p2, m2)) if is_public_text_provider(p)]
+        if public_targets:
+            if not (self._mode == "consensus" and self._explicit_pair and all(
+                is_nvidia_consensus_target(p, m) for p, m in public_targets
+            )):
+                yield EngineEvent(type="error", content=PUBLIC_TEXT_CONSENSUS, provider="consensus")
+                return
+            if not valid_public_text(request.public_chat_text):
+                yield EngineEvent(type="error", content=PUBLIC_TEXT_REQUIRED, provider="consensus")
+                return
+            # No history, authored system message, attachments, or tools can be shared by either participant.
+            request = replace(
+                request, system_prompt=PUBLIC_TEXT_ONLY_PROMPT,
+                messages=[{"role": "user", "content": request.public_chat_text}],
+                tools=[], tool_executor=None,
+            )
 
         yield EngineEvent(
             type="status",
@@ -182,6 +199,7 @@ class ConsensusEngine:
             tools=[] if p1 == "ollama-mac" else request.tools,
             tool_executor=None if p1 == "ollama-mac" else request.tool_executor,
             cancel_event=request.cancel_event,
+            public_chat_text=request.public_chat_text if is_nvidia_consensus_target(p1, m1) else None,
         )
         req_2 = EngineRequest(
             session_id=f"{request.session_id}_c2",
@@ -193,6 +211,7 @@ class ConsensusEngine:
             tools=[] if p2 == "ollama-mac" else request.tools,
             tool_executor=None if p2 == "ollama-mac" else request.tool_executor,
             cancel_event=request.cancel_event,
+            public_chat_text=request.public_chat_text if is_nvidia_consensus_target(p2, m2) else None,
         )
 
         task_1 = asyncio.create_task(_collect_stream(engine_1, req_1))
@@ -279,6 +298,7 @@ class ConsensusEngine:
             provider=p1,
             model=m1,
             cancel_event=request.cancel_event,
+            public_chat_text=arbiter_prompt if is_nvidia_consensus_target(p1, m1) else None,
         )
 
         final_parts: list[str] = []
@@ -291,6 +311,9 @@ class ConsensusEngine:
                     provider="consensus",
                     model=f"{m1}+{m2}",
                 )
+            elif ev.type == "error" and (is_nvidia_consensus_target(p1, m1) or is_nvidia_consensus_target(p2, m2)):
+                yield EngineEvent(type="error", content=f"Ошибка арбитра ({p1}): {ev.content}", provider="consensus")
+                return
             elif ev.type == "final":
                 if ev.usage:
                     total_usage["input_tokens"] += int(ev.usage.get("input_tokens") or 0)

@@ -5,6 +5,10 @@ from __future__ import annotations
 import re
 
 PUBLIC_TEXT_PROVIDERS = frozenset({"openrouter", "dashscope"})
+NVIDIA_CONSENSUS_MODELS = frozenset({
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "nvidia/nemotron-3.5-lightning:free",
+})
 PUBLIC_TEXT_ONLY_PROMPT = (
     "You are Jarvis in public-text-only mode. Reply in the user's language. "
     "You have no access to files, previous messages, accounts, tools or private context. "
@@ -15,7 +19,8 @@ PUBLIC_TEXT_REQUIRED = (
     "Откройте обновлённый чат или выберите другую модель."
 )
 PUBLIC_TEXT_CONSENSUS = (
-    "Модели OpenRouter и Qwen (DashScope) недоступны в Консенсусе и Дебатах: "
+    "В Консенсусе из OpenRouter доступны только две модели NVIDIA в текстовом режиме. "
+    "В Дебатах OpenRouter не поддерживается; Qwen (DashScope) не поддерживается в обоих режимах: "
     "этим провайдерам разрешён только обычный текст из чата."
 )
 
@@ -29,6 +34,10 @@ _ATTACHMENT = re.compile(
 
 def is_public_text_provider(provider: str) -> bool:
     return provider.strip().lower() in PUBLIC_TEXT_PROVIDERS
+
+
+def is_nvidia_consensus_target(provider: str, model: str) -> bool:
+    return provider == "openrouter" and model in NVIDIA_CONSENSUS_MODELS
 
 
 def valid_public_text(text: object) -> bool:

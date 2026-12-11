@@ -19,7 +19,7 @@ from app.brain.vault import VaultManager
 from app.config import SettingsStore
 from app.engines.api_engine import GeminiApiEngine, OpenAICompatEngine
 from app.engines.base import EngineEvent, EngineProtocol, EngineRequest
-from app.engines.data_boundary import PUBLIC_TEXT_CONSENSUS, is_public_text_provider
+from app.engines.data_boundary import PUBLIC_TEXT_CONSENSUS, is_nvidia_consensus_target, is_public_text_provider
 from app.engines.cli_adapters import AntigravityCliEngine, CodexCliEngine, find_cli_binary
 
 if TYPE_CHECKING:
@@ -378,8 +378,13 @@ class EngineRouter:
         self,
         primary: tuple[str, str],
         secondary: tuple[str, str],
+        *,
+        mode: str = "consensus",
     ) -> None:
-        if any(is_public_text_provider(p) for p, _ in (primary, secondary)):
+        if any(
+            is_public_text_provider(p) and not (mode == "consensus" and is_nvidia_consensus_target(p, m))
+            for p, m in (primary, secondary)
+        ):
             raise ValueError(PUBLIC_TEXT_CONSENSUS)
         if primary == secondary:
             raise ValueError("Choose two different models for Consensus.")
@@ -489,7 +494,7 @@ class EngineRouter:
         if consensus_peer is not None:
             if run_mode not in {"consensus", "debate"}:
                 raise ValueError("The model pair is only available in Consensus or Debate mode.")
-            self.validate_consensus_pair((provider, model), consensus_peer)
+            self.validate_consensus_pair((provider, model), consensus_peer, mode=run_mode)
 
         if provider == "ollama-mac" and consensus_peer is None:
             return OpenAICompatEngine(provider_id=provider, base_url=MAC_OLLAMA_BASE_URL,

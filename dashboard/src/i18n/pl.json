@@ -54,6 +54,7 @@
   "chat.debate.help": "Pierwszy model proponuje rozwiązanie i podsumowuje debatę, a drugi je ocenia.",
   "chat.debate.first": "Pierwszy model (autor i arbiter)",
   "chat.debate.second": "Drugi model (oponent)",
+  "chat.consensus.nvidiaPrivacy": "NVIDIA: oba modele otrzymują tylko bieżące pytanie, a arbiter także ich odpowiedzi. Bez historii, załączników i integracji.",
   "chat.consensus.help": "Pierwszy model przygotuje odpowiedź końcową",
   "chat.send": "Wyślij",
   "chat.stop": "Zatrzymaj",

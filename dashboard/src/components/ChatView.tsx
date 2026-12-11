@@ -1,4 +1,4 @@
-import { isOpenRouterPickerModel, isPublicTextProvider, pickerModelLabel } from "../hooks/openrouterPicker";
+import { isNvidiaConsensusTarget, isOpenRouterPickerModel, isPublicTextProvider, pickerModelLabel } from "../hooks/openrouterPicker";
 import { useUiLabels } from "../i18n/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -1498,7 +1498,7 @@ export function ChatView({
     if (!canSendConsensus) return;
     const text = (overrideText !== undefined ? overrideText : draft).trim();
     if (attachedFiles.some((f) => f.uploading)) return;
-    if (isPublicTextProvider(provider) && !explicitPairMode && attachedFiles.length) return;
+    if (textOnlyTurn && attachedFiles.length) return;
     if (!text && attachedFiles.length === 0) return;
     if (attachedFiles.length === 0 && await handleMediaRequest(text, lang)) {
       setDraft("");
@@ -1567,19 +1567,23 @@ export function ChatView({
   const selectedModelKey = provider === "codex-cli" && model === "gpt-6-luna-extrahigh"
     ? "codex-cli::gpt-6-luna" : provider + "::" + model;
   const modelIsSelectable = selectableProviders.some((p) => p.models.some((m) => p.id + "::" + m === selectedModelKey));
-  const consensusOptions = selectableProviders.filter((p) => p.kind !== "cli" && !isPublicTextProvider(p.id)).flatMap((p) =>
-    p.models.map((m) => ({ provider: p.id, model: m, label: p.label + " · " + pickerModelLabel(p.id, m, ui("Платная")) })));
+  const consensusOptions = selectableProviders.filter((p) => p.kind !== "cli").flatMap((p) =>
+    p.models.filter((m) => !isPublicTextProvider(p.id) || (runMode === "consensus" && isNvidiaConsensusTarget(p.id, m)))
+      .map((m) => ({ provider: p.id, model: m, label: p.label + " · " + pickerModelLabel(p.id, m, ui("Платная")) })));
   const consensusKeys = new Set(consensusOptions.map(consensusTargetKey));
   const explicitPairMode = runMode === "consensus" || (runMode === "debate" && debateManual);
   const setPairSelection = runMode === "debate" ? setDebateSelection : setConsensusSelection;
   const pairSelection = (runMode === "debate" ? debateSelection : consensusSelection) ?? { first: selectedModelKey, second: "" };
   const consensusPair = explicitPairMode
     ? resolveConsensusPair(consensusOptions, pairSelection.first, pairSelection.second) : null;
-  const canSendConsensus = !explicitPairMode || consensusPair !== null;
+  const nvidiaConsensus = runMode === "consensus" && consensusPair !== null &&
+    [consensusPair.first, consensusPair.second].some((target) => isNvidiaConsensusTarget(target.provider, target.model));
+  const textOnlyTurn = nvidiaConsensus || (!explicitPairMode && isPublicTextProvider(provider));
+  const canSendConsensus = (!explicitPairMode || consensusPair !== null) && !(nvidiaConsensus && attachedFiles.length);
   const sendChatTurn = (sid: string, text: string, language?: UiLang, publicTextOnly = false): boolean => {
     if (!explicitPairMode) return onSend(sid, text, provider, model, runMode, language, undefined, publicTextOnly);
     if (!consensusPair) return false;
-    return onSend(sid, text, consensusPair.first.provider, consensusPair.first.model, runMode, language, consensusPair.second);
+    return onSend(sid, text, consensusPair.first.provider, consensusPair.first.model, runMode, language, consensusPair.second, nvidiaConsensus);
   };
 
   return (
@@ -2463,6 +2467,11 @@ export function ChatView({
             </div>
           )}
 
+          {nvidiaConsensus && (
+            <p className="mx-auto mb-2 max-w-3xl text-xs text-amber-300" role="status">
+              {t("chat.consensus.nvidiaPrivacy")}
+            </p>
+          )}
           {isPublicTextProvider(provider) && !explicitPairMode && (
             <p className="mx-auto mb-2 max-w-3xl text-xs text-amber-300" role="status">
               {ui("Только текущий текст. История, вложения и интеграции недоступны. Не вставляйте личные данные.")}
@@ -2485,6 +2494,7 @@ export function ChatView({
               {/* Plus / Attach Files Button */}
               <button
                 type="button"
+                disabled={nvidiaConsensus}
                 onClick={() => fileInputRef.current?.click()}
                 title={t("chat.attachFiles")}
                 className="relative flex h-10 w-full sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-300 transition hover:border-amber-500 hover:text-amber-400 hover:bg-zinc-800 active:scale-95"

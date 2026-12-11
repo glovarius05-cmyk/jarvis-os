@@ -54,6 +54,7 @@
   "chat.debate.help": "The first model proposes and decides; the second critiques.",
   "chat.debate.first": "First model (author and judge)",
   "chat.debate.second": "Second model (critic)",
+  "chat.consensus.nvidiaPrivacy": "NVIDIA: both models receive only the current prompt. The arbiter also receives their answers. No history, attachments, or integrations.",
   "chat.consensus.help": "The first model synthesizes the final answer",
   "chat.send": "Send",
   "chat.stop": "Stop",
