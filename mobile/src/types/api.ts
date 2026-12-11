@@ -1,4 +1,4 @@
-export type RunMode = "suggest" | "auto" | "full" | "consensus" | "debate";
+export type RunMode = "suggest" | "auto" | "full" | "consensus" | "debate" | "orchestrator";
 
 export interface AuthStatusResponse {
   login_required: boolean;
