@@ -487,8 +487,8 @@ class EngineRouter:
         cfg = self._settings.load()
 
         if consensus_peer is not None:
-            if run_mode != "consensus":
-                raise ValueError("The model pair is only available in Consensus mode.")
+            if run_mode not in {"consensus", "debate"}:
+                raise ValueError("The model pair is only available in Consensus or Debate mode.")
             self.validate_consensus_pair((provider, model), consensus_peer)
 
         if provider == "ollama-mac" and consensus_peer is None:

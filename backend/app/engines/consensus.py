@@ -327,8 +327,8 @@ class ConsensusEngine:
             messages=[{"role": "user", "content": user_prompt}],
             provider=p1,
             model=m1,
-            tools=request.tools,
-            tool_executor=request.tool_executor,
+            tools=[] if self._explicit_pair else request.tools,
+            tool_executor=None if self._explicit_pair else request.tool_executor,
             cancel_event=request.cancel_event,
         )
         r1_text, r1_tools, u1, err1 = await _collect_stream(engine_1, req_r1)
@@ -373,9 +373,13 @@ class ConsensusEngine:
             model=m2,
             cancel_event=request.cancel_event,
         )
-        r2_text, _, u2, _ = await _collect_stream(engine_2, req_r2)
+        r2_text, _, u2, err2 = await _collect_stream(engine_2, req_r2)
         total_usage["input_tokens"] += u2.get("input_tokens", 0)
         total_usage["output_tokens"] += u2.get("output_tokens", 0)
+
+        if self._explicit_pair and (err2 or not r2_text):
+            yield EngineEvent(type="error", content=f"Ошибка в раунде 2 ({p2}): {err2 or p2}", provider="debate")
+            return
 
         # Round 3: Arbiter Verdict & Action Plan
         yield EngineEvent(

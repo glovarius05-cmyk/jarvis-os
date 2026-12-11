@@ -214,8 +214,8 @@ class ChatRuntime:
                 raise ValueError(PUBLIC_TEXT_REQUIRED)
 
         if consensus_peer is not None:
-            if normalized_mode != "consensus":
-                raise ValueError("The model pair is only available in Consensus mode.")
+            if normalized_mode not in {"consensus", "debate"}:
+                raise ValueError("The model pair is only available in Consensus or Debate mode.")
             if not provider or not model or resolved_provider != provider or resolved_model != model:
                 raise ValueError("Choose a valid first model for Consensus.")
             self._router.validate_consensus_pair((provider, model), consensus_peer)

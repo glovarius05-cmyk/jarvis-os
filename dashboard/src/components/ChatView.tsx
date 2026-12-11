@@ -279,6 +279,8 @@ export function ChatView({
   const [provider, setProvider] = useState(defaultProvider);
   const [model, setModel] = useState(defaultModel);
   const [runMode, setRunMode] = useState<"suggest" | "auto" | "full" | "consensus" | "debate">("full");
+  const [debateManual, setDebateManual] = useState(false);
+  const [debateSelection, setDebateSelection] = useState<{first: string; second: string} | null>(null);
   const [consensusSelection, setConsensusSelection] = useState<{ first: string; second: string } | null>(null);
   const [listening, setListening] = useState(false);
   const [qaMode, setQaMode] = useState(false);
@@ -1496,7 +1498,7 @@ export function ChatView({
     if (!canSendConsensus) return;
     const text = (overrideText !== undefined ? overrideText : draft).trim();
     if (attachedFiles.some((f) => f.uploading)) return;
-    if (isPublicTextProvider(provider) && runMode !== "consensus" && attachedFiles.length) return;
+    if (isPublicTextProvider(provider) && !explicitPairMode && attachedFiles.length) return;
     if (!text && attachedFiles.length === 0) return;
     if (attachedFiles.length === 0 && await handleMediaRequest(text, lang)) {
       setDraft("");
@@ -1568,12 +1570,14 @@ export function ChatView({
   const consensusOptions = selectableProviders.filter((p) => p.kind !== "cli" && !isPublicTextProvider(p.id)).flatMap((p) =>
     p.models.map((m) => ({ provider: p.id, model: m, label: p.label + " · " + pickerModelLabel(p.id, m, ui("Платная")) })));
   const consensusKeys = new Set(consensusOptions.map(consensusTargetKey));
-  const pairSelection = consensusSelection ?? { first: selectedModelKey, second: "" };
-  const consensusPair = runMode === "consensus"
+  const explicitPairMode = runMode === "consensus" || (runMode === "debate" && debateManual);
+  const setPairSelection = runMode === "debate" ? setDebateSelection : setConsensusSelection;
+  const pairSelection = (runMode === "debate" ? debateSelection : consensusSelection) ?? { first: selectedModelKey, second: "" };
+  const consensusPair = explicitPairMode
     ? resolveConsensusPair(consensusOptions, pairSelection.first, pairSelection.second) : null;
-  const canSendConsensus = runMode !== "consensus" || consensusPair !== null;
+  const canSendConsensus = !explicitPairMode || consensusPair !== null;
   const sendChatTurn = (sid: string, text: string, language?: UiLang, publicTextOnly = false): boolean => {
-    if (runMode !== "consensus") return onSend(sid, text, provider, model, runMode, language, undefined, publicTextOnly);
+    if (!explicitPairMode) return onSend(sid, text, provider, model, runMode, language, undefined, publicTextOnly);
     if (!consensusPair) return false;
     return onSend(sid, text, consensusPair.first.provider, consensusPair.first.model, runMode, language, consensusPair.second);
   };
@@ -1710,9 +1714,9 @@ export function ChatView({
               </button>
 
               {/* The ordinary model selector does not change the Consensus pair. */}
-              {runMode === "consensus" ? (
+              {explicitPairMode ? (
                 <span className="flex h-9 min-w-0 flex-1 items-center truncate rounded-lg border border-emerald-800 px-2.5 text-xs text-emerald-200">
-                  {t("chat.consensus.help")}
+                  {t(runMode === "debate" ? "chat.debate.help" : "chat.consensus.help")}
                 </span>
               ) : <select
                 value={modelIsSelectable ? selectedModelKey : ""}
@@ -1868,16 +1872,17 @@ export function ChatView({
             </button>
           </div>
 
-          {runMode === "consensus" && (
+          {runMode === "debate" && <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={debateManual} onChange={e => setDebateManual(e.target.checked)} />{t("chat.debate.manual")}</label>}
+          {explicitPairMode && (
             <fieldset className="mt-2 grid grid-cols-1 gap-2 rounded-lg border border-emerald-800/60 bg-emerald-950/30 p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
-              <legend className="sr-only">{t("chat.consensus.title")}</legend>
+              <legend className="sr-only">{t(runMode === "debate" ? "chat.debate.manual" : "chat.consensus.title")}</legend>
               {(["first", "second"] as const).map((role) => {
                 const opposite = role === "first" ? "second" : "first";
                 return <label key={role} className="min-w-0 text-xs text-emerald-200">
-                  <span className="mb-1 block">{t("chat.consensus." + role)}</span>
+                  <span className="mb-1 block">{t((runMode === "debate" ? "chat.debate." : "chat.consensus.") + role)}</span>
                   <select
                     value={consensusKeys.has(pairSelection[role]) ? pairSelection[role] : ""}
-                    onChange={(e) => setConsensusSelection({ ...pairSelection, [role]: e.target.value })}
+                    onChange={(e) => setPairSelection({ ...pairSelection, [role]: e.target.value })}
                     className="h-9 w-full truncate rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-xs text-zinc-100 focus:border-emerald-500"
                   >
                     <option value="" disabled>{t("chat.consensus.choose")}</option>
@@ -1889,7 +1894,7 @@ export function ChatView({
                 </label>;
               })}
               <button type="button" disabled={!consensusPair}
-                onClick={() => setConsensusSelection({first: pairSelection.second, second: pairSelection.first})}
+                onClick={() => setPairSelection({first: pairSelection.second, second: pairSelection.first})}
                 className="h-9 rounded-lg border border-emerald-800 px-3 text-xs text-emerald-200 hover:border-emerald-500 disabled:opacity-40">
                 {t("chat.consensus.swap")}
               </button>
@@ -2458,7 +2463,7 @@ export function ChatView({
             </div>
           )}
 
-          {isPublicTextProvider(provider) && runMode !== "consensus" && (
+          {isPublicTextProvider(provider) && !explicitPairMode && (
             <p className="mx-auto mb-2 max-w-3xl text-xs text-amber-300" role="status">
               {ui("Только текущий текст. История, вложения и интеграции недоступны. Не вставляйте личные данные.")}
             </p>
