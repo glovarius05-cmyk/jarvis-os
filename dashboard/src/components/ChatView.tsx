@@ -1414,14 +1414,14 @@ export function ChatView({
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      void handleFilesAdded(e.target.files);
+      if (!nvidiaConsensus) void handleFilesAdded(e.target.files);
       e.target.value = "";
     }
   };
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
-    setIsDragging(true);
+    if (!nvidiaConsensus) setIsDragging(true);
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
@@ -1433,14 +1433,14 @@ export function ChatView({
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      void handleFilesAdded(e.dataTransfer.files);
+      if (!nvidiaConsensus) void handleFilesAdded(e.dataTransfer.files);
     }
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     if (e.clipboardData.files && e.clipboardData.files.length > 0) {
       e.preventDefault();
-      void handleFilesAdded(e.clipboardData.files);
+      if (!nvidiaConsensus) void handleFilesAdded(e.clipboardData.files);
     }
   };
 
@@ -1475,7 +1475,7 @@ export function ChatView({
       return true;
     }
     if (!canSendConsensus) return false;
-    if (await handleMediaRequest(transcript, language)) {
+    if (!nvidiaConsensus && await handleMediaRequest(transcript, language)) {
       setDraft("");
       // A link is shown instead of starting a chat turn; stop the listening loop.
       return false;
@@ -1500,7 +1500,7 @@ export function ChatView({
     if (attachedFiles.some((f) => f.uploading)) return;
     if (textOnlyTurn && attachedFiles.length) return;
     if (!text && attachedFiles.length === 0) return;
-    if (attachedFiles.length === 0 && await handleMediaRequest(text, lang)) {
+    if (!nvidiaConsensus && attachedFiles.length === 0 && await handleMediaRequest(text, lang)) {
       setDraft("");
       return;
     }

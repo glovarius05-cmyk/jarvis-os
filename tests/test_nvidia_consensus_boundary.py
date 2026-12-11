@@ -13,14 +13,15 @@ from app.main import create_app
 
 
 @pytest.mark.parametrize("nvidia_first", [True, False])
-def test_nvidia_consensus_wire_has_no_private_context(tmp_path, project_root, monkeypatch, nvidia_first):
+@pytest.mark.parametrize("nvidia_model", sorted(NVIDIA_CONSENSUS_MODELS))
+def test_nvidia_consensus_wire_has_no_private_context(tmp_path, project_root, monkeypatch, nvidia_first, nvidia_model):
     monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic-router")
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini")
     ctr = AppContainer.build(code_dir=project_root, state_dir=tmp_path / "state", brains_dir=tmp_path / "brains")
     payloads = []
     router = ctr.engine_router
     original = router.build_engine
-    nvidia = {"provider": "openrouter", "model": sorted(NVIDIA_CONSENSUS_MODELS)[0]}
+    nvidia = {"provider": "openrouter", "model": nvidia_model}
     other = {"provider": "gemini-api", "model": "gemini-3.8-flash"}
     left, right = (nvidia, other) if nvidia_first else (other, nvidia)
 
