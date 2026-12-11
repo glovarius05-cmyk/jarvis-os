@@ -137,11 +137,29 @@ class OpenAICompatEngine:
                     }
                     model_name = aliases.get(model_name.lower().strip(), model_name)
 
+                deepseek_thinking = None
+                if self._provider_id == "deepseek":
+                    original_name = model_name.strip().lower()
+                    # Preserve old saved chat choices without sending retired IDs.
+                    model_name = {
+                        "deepseek-chat": "deepseek-flash",
+                        "deepseek-reasoner": "deepseek-flash",
+                    }.get(original_name, model_name)
+                    if model_name in ("deepseek-flash", "deepseek-v4-pro"):
+                        # Chat Completions requires retaining reasoning across tool
+                        # rounds. Keep tool-enabled requests in non-thinking mode.
+                        deepseek_thinking = "enabled" if (
+                            original_name == "deepseek-reasoner"
+                            or (model_name == "deepseek-v4-pro" and not request.tools)
+                        ) else "disabled"
+
                 payload: dict[str, Any] = {
                     "model": model_name,
                     "messages": _trim_tool_history(conversation, request.tool_budget_chars),
                     "stream": True,
                 }
+                if deepseek_thinking is not None:
+                    payload["thinking"] = {"type": deepseek_thinking}
                 if self._provider_id == "local-llama":
                     payload["options"] = {"num_ctx": self._num_ctx}
 

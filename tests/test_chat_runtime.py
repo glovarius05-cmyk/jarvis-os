@@ -120,6 +120,16 @@ def test_websocket_chat_end_to_end_and_providers_endpoint(tmp_path: Path, projec
         assert all(p["ready"] and p["models"] for p in selectable.json()["providers"])
         assert {p["id"] for p in selectable.json()["providers"]} <= ids
 
+        assert "deepseek" not in {p["id"] for p in selectable.json()["providers"]}
+        before_model = selectable.json()["model"]
+        ctr.settings.update({"deepseek_api_key": "synthetic-deepseek-test-key"})
+        connected = tc.get("/api/models/providers")
+        assert connected.status_code == 200
+        assert connected.json()["model"] == before_model
+        deepseek = next(p for p in connected.json()["providers"] if p["id"] == "deepseek")
+        assert deepseek["models"] == ["deepseek-flash", "deepseek-v4-pro"]
+        assert "synthetic-deepseek-test-key" not in connected.text
+
         sess = tc.post("/api/sessions", json={"title": "WS Session"}).json()
         sid = sess["id"]
 

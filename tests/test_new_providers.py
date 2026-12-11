@@ -25,6 +25,10 @@ def test_provider_specs_registered() -> None:
         assert len(spec.suggested_models) > 0
         assert spec.key_field.endswith("_api_key")
 
+    deepseek = PROVIDER_MAP["deepseek"]
+    assert deepseek.default_model == "deepseek-flash"
+    assert deepseek.suggested_models == ("deepseek-flash", "deepseek-v4-pro")
+
     or_spec = PROVIDER_MAP["openrouter"]
     assert len(or_spec.suggested_models) > 0
     assert tuple(m for m in or_spec.suggested_models if not m.endswith(":free")) == ("qwen/qwen3.8-flash",)
@@ -101,7 +105,9 @@ async def test_reasoning_models_strip_tools() -> None:
     events = [e async for e in engine.stream(req)]
     assert any(e.type == "text" and "Thinking complete" in e.content for e in events)
     assert len(captured_payloads) == 1
-    # Tools should be omitted for deepseek-reasoner
+    # Previously saved Reasoner chats keep thinking without using a retired API ID.
+    assert captured_payloads[0]["model"] == "deepseek-flash"
+    assert captured_payloads[0]["thinking"] == {"type": "enabled"}
     assert "tools" not in captured_payloads[0]
 
 
@@ -154,3 +160,42 @@ def test_codex_luna_legacy_and_canonical_ids(tmp_path):
     assert 'model_reasoning_effort="xhigh"' not in canonical
     assert command("6.1-sol")[4] == "gpt-6.1-sol"
     assert "-m" not in command("codex-default")
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "model,with_tools,wire_model,thinking",
+    [
+        ("deepseek-flash", False, "deepseek-flash", "disabled"),
+        ("deepseek-flash", True, "deepseek-flash", "disabled"),
+        ("deepseek-v4-pro", False, "deepseek-v4-pro", "enabled"),
+        ("deepseek-v4-pro", True, "deepseek-v4-pro", "disabled"),
+        ("deepseek-chat", True, "deepseek-flash", "disabled"),
+    ],
+)
+async def test_deepseek_direct_chat_models(model, with_tools, wire_model, thinking):
+    payloads = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == "https://api.deepseek.com/chat/completions"
+        assert request.headers["Authorization"] == "Bearer synthetic-key"
+        payloads.append(json.loads(request.content))
+        sse = 'data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n'
+        return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+
+    engine = OpenAICompatEngine(
+        provider_id="deepseek", base_url="https://api.deepseek.com",
+        api_key="synthetic-key", transport=httpx.MockTransport(handler),
+    )
+    req = EngineRequest(
+        session_id="deepseek-qa", brain="Brain Default", provider="deepseek",
+        system_prompt="Synthetic test", messages=[{"role": "user", "content": "Ping"}],
+        model=model, tools=[{"name": "qa_lookup", "parameters": {}}] if with_tools else [],
+    )
+    events = [event async for event in engine.stream(req)]
+    assert len(payloads) == 1
+    assert payloads[0]["model"] == wire_model
+    assert payloads[0]["thinking"] == {"type": thinking}
+    assert ("tools" in payloads[0]) is with_tools
+    assert any(event.type == "text" and event.content == "OK" for event in events)
