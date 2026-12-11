@@ -6,11 +6,14 @@ import json
 from typing import Any
 
 from app.hub.builtin_tools import ToolDefinition
-from app.hub.permissions import PermLevel
+from app.hub.permissions import ExecutionContext, PermLevel
 from app.integrations.executor import IntegrationExecutor
 from app.integrations.models import AccountStatus, RiskLevel
 from app.integrations.registry import IntegrationRegistry
 from app.integrations.storage import IntegrationStorage
+
+
+_SHEETS_CREATE = "sheets_create_spreadsheet"
 
 
 class IntegrationDiscovery:
@@ -109,6 +112,7 @@ class IntegrationDiscovery:
         brain: str = "Brain Default",
         run_mode: str = "full",
         approval_config: dict[str, Any] | None = None,
+        context: ExecutionContext | None = None,
     ) -> Any:
         action = self._registry.get_action(action_id)
         if action and action.provider_id == "spotify":
@@ -121,6 +125,7 @@ class IntegrationDiscovery:
             brain=brain,
             run_mode=run_mode,
             approval_config=approval_config,
+            **({"context": context} if context is not None else {}),
         )
 
     def build_hub_tools(self) -> list[ToolDefinition]:
@@ -161,7 +166,9 @@ class IntegrationDiscovery:
         )
 
         # 2. Universal Execution Tool
-        async def _execute_handler(args: dict[str, Any], brain: str) -> str:
+        async def _execute_handler(
+            args: dict[str, Any], brain: str, **execution_options: Any
+        ) -> str:
             aid = str(args.get("action_id") or "").strip()
             params = args.get("arguments") or {}
             acc_id = args.get("account_id")
@@ -173,12 +180,37 @@ class IntegrationDiscovery:
                     arguments=params if isinstance(params, dict) else {},
                     account_id=str(acc_id).strip() if acc_id else None,
                     brain=brain,
+                    **execution_options,
                 )
                 if isinstance(res, (dict, list)):
                     return json.dumps(res, ensure_ascii=False, indent=2)
                 return str(res)
             except Exception as exc:
                 return f"ERROR: Ошибка выполнения '{aid}': {exc}"
+
+        def _execution_options(ctx: ExecutionContext, approval_cfg: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "context": ctx,
+                "session_id": ctx.session_id,
+                "run_mode": ctx.run_mode,
+                "approval_config": approval_cfg,
+            }
+
+        async def _execute_with_context(
+            args: dict[str, Any], brain: str, ctx: ExecutionContext, approval_cfg: dict[str, Any]
+        ) -> str:
+            if str(args.get("action_id") or "").strip() == _SHEETS_CREATE:
+                return await _execute_handler(args, brain, **_execution_options(ctx, approval_cfg))
+            return await _execute_handler(args, brain)
+
+        async def _create_with_context(
+            args: dict[str, Any], brain: str, ctx: ExecutionContext, approval_cfg: dict[str, Any]
+        ) -> str:
+            return await _execute_handler(
+                {"action_id": _SHEETS_CREATE, "arguments": args},
+                brain,
+                **_execution_options(ctx, approval_cfg),
+            )
 
         tools.append(
             ToolDefinition(
@@ -190,6 +222,7 @@ class IntegrationDiscovery:
                 required_perm=PermLevel.SAFE,
                 connection_perm=PermLevel.FULL,
                 handler=_execute_handler,
+                contextual_handler=_execute_with_context,
                 parameters={
                     "type": "object",
                     "properties": {
@@ -240,6 +273,7 @@ class IntegrationDiscovery:
                     required_perm=perm,
                     connection_perm=PermLevel.FULL,
                     handler=_action_runner,
+                    contextual_handler=_create_with_context if a_id == _SHEETS_CREATE else None,
                     parameters=action.parameters,
                     source=f"integration:{action.provider_id}",
                 )

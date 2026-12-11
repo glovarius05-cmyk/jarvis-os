@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -41,6 +42,7 @@ def test_voice_live_tools_and_date_instruction(tmp_path: Path):
     instr = _build_live_system_instruction(ctr, "Brain Default")
     assert "Текущая дата и время:" in instr
     assert "MSK" in instr
+    assert "action_id='sheets_create_spreadsheet'" in instr
 
     tools = _build_live_tools()
     fn_decls = next(t["functionDeclarations"] for t in tools if "functionDeclarations" in t)
@@ -124,3 +126,19 @@ def test_voice_mapping_and_gender_persona(tmp_path: Path):
     assert "отключены" in no_tools_instr
     male_instr = _build_live_system_instruction(ctr, "Brain Default", voice_name="Charon")
     assert "мужском роде" in male_instr
+
+
+
+def test_voice_only_links_confirmed_created_google_spreadsheets():
+    from app.api.routes.voice_live import _sheets_created_link
+
+    args = {"action_id": "sheets_create_spreadsheet", "arguments": {"title": "QA"}}
+    url = "https://docs.google.com/spreadsheets/d/QA_123/edit"
+    valid = {"spreadsheet_id": "QA_123", "url": url}
+    assert _sheets_created_link("integration_execute_tool", args, json.dumps(valid)) == url
+    assert _sheets_created_link("integration_execute_tool", args, json.dumps({**valid, "status": "partial"})) == url
+    assert not _sheets_created_link("web_fetch", args, json.dumps(valid))
+    assert not _sheets_created_link("integration_execute_tool", {"action_id": "sheets_get_values"}, json.dumps(valid))
+    assert not _sheets_created_link("integration_execute_tool", args, json.dumps({**valid, "status": "reconciliation_required"}))
+    assert not _sheets_created_link("integration_execute_tool", args, json.dumps({**valid, "url": "https://docs.google.com.evil.invalid/test"}))
+    assert not _sheets_created_link("integration_execute_tool", args, "Tool error")
