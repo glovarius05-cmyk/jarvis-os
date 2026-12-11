@@ -1,6 +1,7 @@
 """Test the shared desktop/mobile chat path without opening an external service."""
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from pathlib import Path
@@ -84,3 +85,52 @@ async def test_create_google_sheet_through_chat_with_headers(tmp_path: Path, pro
     else:
         assert TOOL not in holder["names"]
         assert requests == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("via_universal", [False, True])
+@pytest.mark.parametrize("approved", [False, True])
+async def test_sheets_create_keeps_approval_and_session(tmp_path, project_root, via_universal, approved):
+    calls = []
+
+    def fake_google(request):
+        calls.append(request.method)
+        return httpx.Response(200, json={"spreadsheetId": "qa_spreadsheet"})
+
+    ctr = AppContainer.build(code_dir=project_root, state_dir=tmp_path / "state", brains_dir=tmp_path / "brains")
+    ctr.settings.update({"approval": {"require_for_write_tools": True, "timeout_s": 3}})
+    ctr.integrations.registry.get_provider("google_sheets")._http_transport = httpx.MockTransport(fake_google)
+    storage = ctr.integrations.storage
+    storage.save_account(ConnectedAccount(
+        id="sheets-confirm", provider_id="google_sheets", account_identifier="test@example.invalid",
+        status=AccountStatus.CONNECTED, scopes=["https://www.googleapis.com/auth/spreadsheets"],
+    ))
+    storage.save_credentials("sheets-confirm", access_token="synthetic-google-token", expires_at=time.time() + 3600)
+    session_id = "sheets-approval-qa"
+    name = "integration_execute_tool" if via_universal else TOOL
+    args = {"title": TITLE}
+    if via_universal:
+        args = {"action_id": TOOL, "arguments": args}
+    task = asyncio.create_task(ctr.hub.call_tool(
+        name=name, args=args, brain="Brain Default", session_id=session_id, run_mode="full",
+        source="mobile" if via_universal else "web",
+    ))
+    try:
+        for _ in range(100):
+            pending = ctr.approvals.list_pending(session_id)
+            if pending or task.done():
+                break
+            await asyncio.sleep(0.01)
+        assert calls == []
+        assert len(pending) == 1
+        assert pending[0]["tool_name"] == TOOL
+        assert pending[0]["account_id"] == "sheets-confirm"
+        assert pending[0]["channel"] == ("mobile" if via_universal else "web")
+        assert await ctr.approvals.resolve(pending[0]["approval_id"], approved=approved)
+        result = await asyncio.wait_for(task, 2)
+        assert calls == (["POST"] if approved else [])
+        assert (TABLE_URL in result) is approved
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
