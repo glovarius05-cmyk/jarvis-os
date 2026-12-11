@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import base64
+import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 import re
 from urllib.parse import quote_plus
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+import httpx
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from app.ingest_office import office_available, office_kind, read_upload
 
 from app.api.deps import get_container
+from app.engines.base import sanitize_text
 from app.container import AppContainer
 from app.security.auth import extract_request_session_token
 from app.security.middleware import is_websocket_origin_allowed
@@ -145,6 +149,65 @@ async def send_chat(payload: SendChatPayload, container: AppContainer = Depends(
         "provider": job.provider,
         "model": job.model,
     }
+
+
+PRIVATE_CHAT_MODEL = "deepseek-r1:1.5b"
+PRIVATE_CHAT_URL = "http://127.0.0.1:11434/api/chat"
+
+
+@router.post("/api/chat/private")
+async def private_chat(
+    request: Request, response: Response, container: AppContainer = Depends(get_container),
+) -> dict:
+    """One isolated text turn. Never route through the shared chat/agent pipeline."""
+    if os.getenv("JARVIS_PRIVATE_CHAT_ENABLED") != "1":
+        raise HTTPException(status_code=503, detail="Локальный режим не включён.", headers={"Cache-Control": "no-store"})
+
+    token = extract_request_session_token(request.headers, request.cookies)
+    if not container.auth.validate_session(token):
+        raise HTTPException(status_code=401, detail="Authentication required", headers={"Cache-Control": "no-store"})
+
+    # Read at most 64 KiB and never echo the prompt in validation errors.
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > 65_536:
+            raise HTTPException(status_code=413, detail="Слишком длинный запрос.", headers={"Cache-Control": "no-store"})
+        raw.extend(chunk)
+
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        data = None
+    text = data.get("content") if isinstance(data, dict) and set(data) == {"content"} else None
+    if not isinstance(text, str) or not text.strip() or len(text) > 12_000:
+        raise HTTPException(status_code=400, detail="Нужен только текст до 12 000 символов.", headers={"Cache-Control": "no-store"})
+    try:
+        payload = {
+            "model": PRIVATE_CHAT_MODEL,
+            "stream": False,
+            "messages": [{"role": "user", "content": text}],
+            "options": {"num_predict": 768},
+        }
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(75.0, connect=2.0), trust_env=False, follow_redirects=False,
+        ) as client:
+            result = await client.post(PRIVATE_CHAT_URL, json=payload)
+            result.raise_for_status()
+            reply = result.json()
+        if not isinstance(reply, dict) or reply.get("done") is not True or reply.get("model") != PRIVATE_CHAT_MODEL:
+            raise ValueError("unexpected local response")
+        message = reply.get("message")
+        answer = message.get("content") if isinstance(message, dict) and not message.get("tool_calls") else None
+        if not isinstance(answer, str) or not answer.strip():
+            raise ValueError("empty local answer")
+        answer = sanitize_text(answer)
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(
+            status_code=503, detail="Локальная модель не ответила. Запрос в облако не отправлен.",
+            headers={"Cache-Control": "no-store"},
+        ) from None
+    response.headers["Cache-Control"] = "no-store"
+    return {"model": PRIVATE_CHAT_MODEL, "answer": answer}
 
 
 @router.post("/api/chat/stop/{session_id}")

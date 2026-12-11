@@ -47,6 +47,7 @@ import { dispatchMediaCommand, explicitlyNamesMediaService, formatMediaResult, s
 import { getSavedVoice, isFemaleVoice, VOICE_CATALOG } from "../voiceCatalog";
 import { speechLocale, type UiLang } from "../i18n";
 import { MarkdownText } from "./MarkdownText";
+import { PrivateChat } from "./PrivateChat";
 
 export interface AttachedFileItem {
   id: string;
@@ -1698,6 +1699,7 @@ export function ChatView({
       {/* Main Chat Area */}
       <section className="flex min-w-0 flex-1 flex-col bg-zinc-950">
         {/* Top bar: equal full-width controls on desktop (grid-cols-4), clean 2-row controls on mobile */}
+        <PrivateChat t={t} />
         <header className="flex flex-col gap-1.5 border-b border-zinc-800 px-3 py-2 md:gap-2 md:px-5 md:py-3">
           <div className="flex w-full min-w-0 flex-col gap-1.5 md:grid md:grid-cols-4 md:items-center md:gap-2.5">
             {/* Column 1 (and mobile row 1): History / New on mobile + Model Selector + mobile Auto-Speak */}
