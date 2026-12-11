@@ -18,6 +18,7 @@ import tempfile
 import threading
 from pathlib import Path
 from typing import Any, AsyncIterator
+from urllib.parse import quote
 
 from app.engines.base import EngineEvent, EngineRequest, sanitize_text
 
@@ -307,6 +308,10 @@ class BaseCliEngine:
         env["JARVIS_BRAIN"] = request.brain
         env["JARVIS_MCP_CONFIG"] = str(mcp_config_path)
         env.update(self._extra_env)
+        # Scope the subprocess MCP calls to the same conversation and permission mode.
+        env["JARVIS_RUN_MODE"] = self._run_mode
+        env["JARVIS_BRAIN_ENCODED"] = quote(request.brain, safe="")
+        env["JARVIS_SESSION"] = request.session_id
         return env
 
     async def stream(self, request: EngineRequest) -> AsyncIterator[EngineEvent]:
@@ -536,7 +541,12 @@ class CodexCliEngine(BaseCliEngine):
             "-c",
             f'mcp_servers.jarvis.url="{self._hub_url}"',
             "-c",
-            f'mcp_servers.jarvis.bearer_token_env_var="JARVIS_HUB_TOKEN"',
+            'mcp_servers.jarvis.bearer_token_env_var="JARVIS_HUB_TOKEN"',
+            "-c",
+
+            'mcp_servers.jarvis.env_http_headers={ "X-Jarvis-Mode"="JARVIS_RUN_MODE", '
+            '"X-Jarvis-Brain-Encoded"="JARVIS_BRAIN_ENCODED", '
+            '"X-Jarvis-Session"="JARVIS_SESSION" }',
         ]
         cmd.append(prompt)
         return cmd

@@ -312,3 +312,24 @@ sys.stderr.write("Eligibility check failed")
     assert events[0].type == "error"
     assert "Eligibility check failed" in events[0].content
 
+
+
+def test_codex_subprocess_forwards_conversation_context_without_secret_args(tmp_path: Path) -> None:
+    import tomllib
+
+    engine = CodexCliEngine(binary="codex", hub_url="http://127.0.0.1:7777/hub/mcp",
+                            hub_token="private-test-token", cwd=tmp_path, run_mode="suggest")
+    req = EngineRequest(session_id="session-test", brain="Мои заметки", system_prompt="",
+                        messages=[{"role": "user", "content": "Test"}], provider="codex-cli", model="gpt-6-luna")
+    command = engine._build_command("Test", req, tmp_path / "unused.json")
+    binding = next(arg for arg in command if arg.startswith("mcp_servers.jarvis.env_http_headers="))
+    assert command[command.index(binding) - 1] == "-c"
+
+    headers = tomllib.loads(binding)["mcp_servers"]["jarvis"]["env_http_headers"]
+    env = engine._build_env(req, tmp_path / "unused.json")
+    assert {name: env[key] for name, key in headers.items()} == {
+        "X-Jarvis-Mode": "suggest",
+        "X-Jarvis-Brain-Encoded": "%D0%9C%D0%BE%D0%B8%20%D0%B7%D0%B0%D0%BC%D0%B5%D1%82%D0%BA%D0%B8",
+        "X-Jarvis-Session": "session-test",
+    }
+    assert "private-test-token" not in " ".join(command)

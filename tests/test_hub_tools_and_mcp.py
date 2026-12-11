@@ -328,3 +328,40 @@ def test_normalize_mcp_url() -> None:
     assert normalize_mcp_url("https://mcp.agensi.io/sse") == "https://mcp.agensi.io/sse"
     assert normalize_mcp_url("http://127.0.0.1:8080/mcp") == "http://127.0.0.1:8080/mcp"
 
+
+
+def test_codex_streamable_http_handshake_and_scoped_vault(tmp_path: Path, project_root: Path) -> None:
+    from urllib.parse import quote
+
+    ctr = AppContainer.build(code_dir=project_root, state_dir=tmp_path / "state",
+                             brains_dir=tmp_path / "brains", force_login=False)
+    brain = "Мои заметки"
+    ctr.vaults.ensure_brain(brain, init_git=False)
+    app = create_app(ctr, enable_scheduler=False)
+
+    with TestClient(app) as tc:
+        headers = {"Authorization": f"Bearer {ctr.hub.hub_token()}",
+                   "X-Jarvis-Brain-Encoded": quote(brain, safe=""),
+                   "X-Jarvis-Mode": "full", "X-Jarvis-Session": "mcp-qa"}
+
+        def rpc(method, params=None, *, notification=False, hdr=None):
+            body = {"jsonrpc": "2.0", "method": method}
+            if not notification:
+                body["id"] = 17
+            if params is not None:
+                body["params"] = params
+            return tc.post("/hub/mcp", headers=hdr or headers, json=body)
+
+        assert rpc("initialize", {"protocolVersion": "2025-06-18"}).json()["result"]["protocolVersion"] == "2025-06-18"
+        init = rpc("notifications/initialized", notification=True)
+        assert init.status_code == 202 and init.content == b""
+        assert rpc("notifications/initialized", notification=True,
+                   hdr={"Authorization": "Bearer invalid"}).status_code == 401
+        params = {"name": "vault_write", "arguments": {"path": "qa/new.md", "content": "fixture"}}
+        readonly = dict(headers, **{"X-Jarvis-Mode": "suggest"})
+        assert rpc("tools/call", params, hdr=readonly).json()["result"]["isError"]
+        assert rpc("tools/call", params, notification=True).status_code == 202
+        assert not (ctr.vaults.brain_path(brain) / "qa/new.md").exists()
+        assert not rpc("tools/call", params).json()["result"]["isError"]
+        assert (ctr.vaults.brain_path(brain) / "qa/new.md").read_text() == "fixture"
+        assert not (ctr.vaults.brain_path("Brain Default") / "qa/new.md").exists()
