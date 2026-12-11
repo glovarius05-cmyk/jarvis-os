@@ -469,6 +469,13 @@ class EngineRouter:
             return BudgetEnforcedEngine(eng, self._usage)
         return eng
 
+    def resolve_orchestrator_models(self) -> tuple[tuple[str, str], tuple[str, str]]:
+        """Pin planner/worker and escalations to the two explicitly disclosed cloud providers."""
+        cfg = self._settings.load()
+        if not str(cfg.get("gemini_api_key") or "").strip() or not str(cfg.get("deepseek_api_key") or "").strip():
+            raise ValueError("Для Оркестратора подключите Gemini API и DeepSeek API в разделе «Модели».")
+        return ("gemini-api", "gemini-3.5-flash-lite"), ("deepseek", "deepseek-v4-pro")
+
     def build_luna_voice_engine(self) -> EngineProtocol:
         """Explicit subscription-backed voice conversation, without CLI/MCP tool context."""
         engine = getattr(self, "_engine_override", None) or CodexCliEngine(
@@ -499,6 +506,15 @@ class EngineRouter:
         if provider == "ollama-mac" and consensus_peer is None:
             return OpenAICompatEngine(provider_id=provider, base_url=MAC_OLLAMA_BASE_URL,
                                       timeout_seconds=120.0, transport=httpx.AsyncHTTPTransport(trust_env=False))
+
+        if run_mode == "orchestrator":
+            from app.engines.orchestrator import OrchestratorEngine
+
+            worker, strong = self.resolve_orchestrator_models()
+            return OrchestratorEngine(
+                router=self, primary_provider=strong[0], primary_model=strong[1],
+                worker_provider=worker[0], worker_model=worker[1],
+            )
 
         if allow_fallback and run_mode not in {"consensus", "debate"} and not is_public_text_provider(provider):
             prim_m = model or self._default_model_for(provider, cfg)

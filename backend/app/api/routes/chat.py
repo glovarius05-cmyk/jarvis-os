@@ -41,7 +41,7 @@ class SendChatPayload(BaseModel):
     content: str = Field(..., min_length=1)
     provider: str = ""
     model: str = ""
-    mode: str = Field(default="full", pattern="^(suggest|auto|full|consensus|debate)$")
+    mode: str = Field(default="full", pattern="^(suggest|auto|full|consensus|debate|orchestrator)$")
     consensus_peer: ConsensusPeerPayload | None = None
     public_text_only: bool = Field(default=False, strict=True)
 

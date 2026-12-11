@@ -197,14 +197,21 @@ class ChatRuntime:
         if session is None:
             raise KeyError(f"Session not found: {session_id}")
 
-        resolved_provider, resolved_model = self._router.resolve_target(
-            override_provider=provider,
-            override_model=model,
-            pinned_provider=session.pinned_provider,
-            pinned_model=session.pinned_model,
-            role="main",
-        )
-        normalized_mode = run_mode if run_mode in {"suggest", "auto", "full", "consensus", "debate"} else "suggest"
+        normalized_mode = run_mode if run_mode in {"suggest", "auto", "full", "consensus", "debate", "orchestrator"} else "suggest"
+        orchestrating = normalized_mode == "orchestrator"
+        if orchestrating:
+            if not valid_public_text(text) or len(text) > 12_000:
+                raise ValueError("Оркестратор принимает только текущий текст сообщения до 12 000 символов, без вложений.")
+            worker, _ = self._router.resolve_orchestrator_models()
+            resolved_provider, resolved_model = worker
+        else:
+            resolved_provider, resolved_model = self._router.resolve_target(
+                override_provider=provider,
+                override_model=model,
+                pinned_provider=session.pinned_provider,
+                pinned_model=session.pinned_model,
+                role="main",
+            )
 
         nvidia_pair = normalized_mode == "consensus" and consensus_peer is not None and (
             is_nvidia_consensus_target(resolved_provider, resolved_model) or is_nvidia_consensus_target(*consensus_peer)
@@ -259,7 +266,7 @@ class ChatRuntime:
                     user_text=text,
                     language=language,
                     consensus_peer=consensus_peer,
-                    public_text_only=restricted and public_text_only,
+                    public_text_only=orchestrating or (restricted and public_text_only),
                 )
             ),
             cancel_event=cancel_event,
@@ -334,7 +341,7 @@ class ChatRuntime:
         try:
             radio_command = parse_radio_command(user_text)
             spotify_link = explicit_spotify_search_link(user_text, language)
-            if not (consensus_peer and public_text_only) and (spotify_link or radio_command is not None):
+            if run_mode != "orchestrator" and not (consensus_peer and public_text_only) and (spotify_link or radio_command is not None):
                 if spotify_link:
                     answer = f"{spotify_link['message']} [{spotify_link['label']}]({spotify_link['open_url']})"
                 else:
@@ -358,7 +365,7 @@ class ChatRuntime:
                 provider, brain=brain, run_mode=run_mode, model=model,
                 **({"consensus_peer": consensus_peer} if consensus_peer else {}),
             )
-            if public_text_only:
+            if public_text_only or run_mode == "orchestrator":
                 # Do not even assemble private history or discover connector tools in this mode.
                 messages_payload = [{"role": "user", "content": user_text}]
                 system_prompt = ""
