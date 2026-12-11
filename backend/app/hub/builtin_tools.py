@@ -20,10 +20,12 @@ import httpx
 
 from app.brain.vault import VaultManager, VaultPathError, safe_resolve
 from app.hub.marketplaces import MARKETPLACES, Marketplace, search_marketplace
-from app.hub.permissions import PermLevel
+from app.hub.permissions import ExecutionContext, PermLevel
 from app.hub.shaper import ToolResultStore, query_stored_result
 
 ToolHandler = Callable[[dict[str, Any], str], Awaitable[str]]  # (args, brain) -> str
+
+ContextualToolHandler = Callable[[dict[str, Any], str, ExecutionContext, dict[str, Any]], Awaitable[str]]
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,7 @@ class ToolDefinition:
     handler: ToolHandler
     connection_perm: PermLevel = PermLevel.FULL
     shape_output: bool = True
+    contextual_handler: ContextualToolHandler | None = None
 
     def to_schema(self) -> dict[str, Any]:
         return {

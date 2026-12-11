@@ -402,7 +402,10 @@ class MCPHubGateway:
             )
 
         try:
-            raw_result = await tool.handler(args or {}, brain)
+            if tool.contextual_handler is not None:
+                raw_result = await tool.contextual_handler(args or {}, brain, ctx, approval_cfg)
+            else:
+                raw_result = await tool.handler(args or {}, brain)
         except Exception as exc:  # noqa: BLE001
             raw_result = f"ERROR: Tool '{name}' failed: {exc}"
 
