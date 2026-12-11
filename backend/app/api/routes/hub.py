@@ -11,7 +11,7 @@ import secrets
 import sys
 import time
 from typing import Any
-from urllib.parse import parse_qs, quote_plus, urlencode, urlparse
+from urllib.parse import parse_qs, quote_plus, unquote, urlencode, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
@@ -47,7 +47,7 @@ class UpsertConnectionPayload(BaseModel):
 
 
 @router.post("/hub/mcp")
-async def hub_mcp_rpc(request: Request, container: AppContainer = Depends(get_container)) -> dict[str, Any]:
+async def hub_mcp_rpc(request: Request, container: AppContainer = Depends(get_container)) -> Any:
     """Localhost-only MCP JSON-RPC 2.0 endpoint authenticated by STATE_DIR/.hub_token."""
     client_host = (request.client.host if request.client else "").strip().lower()
     if client_host and client_host not in _LOCAL_CLIENTS:
@@ -65,10 +65,21 @@ async def hub_mcp_rpc(request: Request, container: AppContainer = Depends(get_co
         raise HTTPException(status_code=400, detail="JSON-RPC payload must be an object")
 
     active_brain = container.settings.load_public()["active_brain"]
-    brain = (request.headers.get("x-jarvis-brain") or active_brain).strip()
+    encoded_brain = request.headers.get("x-jarvis-brain-encoded")
+    if encoded_brain:
+        try:
+            brain = unquote(encoded_brain, errors="strict").strip()
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=400, detail="Invalid MCP brain header") from exc
+    else:
+        brain = (request.headers.get("x-jarvis-brain") or active_brain).strip()
     run_mode = (request.headers.get("x-jarvis-mode") or "full").strip().lower()
     session_id = (request.headers.get("x-jarvis-session") or "").strip()
 
+    if "id" not in body and isinstance(body.get("method"), str):
+        # Stateless MCP has no subscriptions to update; never dispatch a tool
+        # notification or return a JSON-RPC response to one.
+        return Response(status_code=202)
     return await container.hub.handle_jsonrpc(body, brain=brain, run_mode=run_mode, session_id=session_id)
 
 

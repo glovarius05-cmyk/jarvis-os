@@ -502,11 +502,14 @@ class MCPHubGateway:
         params = body.get("params") if isinstance(body.get("params"), dict) else {}
 
         if method == "initialize":
+            supported = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+            requested = params.get("protocolVersion")
+            version = requested if requested in supported else (supported[0] if requested else supported[-1])
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "result": {
-                    "protocolVersion": "2024-11-05",
+                    "protocolVersion": version,
                     "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
                     "serverInfo": {"name": "jarvis-mcp-hub", "version": APP_VERSION},
                 },
