@@ -80,7 +80,11 @@ class ConsensusEngine:
 
         yield EngineEvent(
             type="status",
-            content=f"🚀 Multi-AI {mode_label}: параллельный опрос [{p1} / {m1}] и [{p2} / {m2}]...",
+            content=(
+                f"⚔️ Дебаты: [{p1} / {m1}] — позиция и вердикт; [{p2} / {m2}] — критика."
+                if self._mode == "debate"
+                else f"🚀 Multi-AI {mode_label}: параллельный опрос [{p1} / {m1}] и [{p2} / {m2}]..."
+            ),
             provider="consensus",
             model=f"{m1}+{m2}",
         )
@@ -346,8 +350,8 @@ class ConsensusEngine:
                 model=m1,
             )
 
-        if not r1_text:
-            yield EngineEvent(type="error", content=f"Ошибка в раунде 1 ({p1}): {err1}", provider="debate")
+        if not r1_text or (self._explicit_pair and err1):
+            yield EngineEvent(type="error", content=f"Ошибка в раунде 1 ({p1}): {err1 or 'нет ответа'}", provider="debate")
             return
 
         # Round 2: Model 2 critiques and challenges
@@ -378,7 +382,7 @@ class ConsensusEngine:
         total_usage["output_tokens"] += u2.get("output_tokens", 0)
 
         if self._explicit_pair and (err2 or not r2_text):
-            yield EngineEvent(type="error", content=f"Ошибка в раунде 2 ({p2}): {err2 or p2}", provider="debate")
+            yield EngineEvent(type="error", content=f"Ошибка в раунде 2 ({p2}): {err2 or 'нет ответа'}", provider="debate")
             return
 
         # Round 3: Arbiter Verdict & Action Plan
@@ -426,12 +430,18 @@ class ConsensusEngine:
                     provider="debate",
                     model=f"{m1} vs {m2}",
                 )
+            elif ev.type == "error" and self._explicit_pair:
+                yield EngineEvent(type="error", content=f"Ошибка арбитра ({p1}): {ev.content}", provider="debate")
+                return
             elif ev.type == "final":
                 if ev.usage:
                     total_usage["input_tokens"] += int(ev.usage.get("input_tokens") or 0)
                     total_usage["output_tokens"] += int(ev.usage.get("output_tokens") or 0)
 
         full_final = "".join(final_parts).strip()
+        if self._explicit_pair and not full_final:
+            yield EngineEvent(type="error", content=f"Арбитр ({p1}) не вернул вердикт.", provider="debate")
+            return
         yield EngineEvent(
             type="final",
             content=full_final,

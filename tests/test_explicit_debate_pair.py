@@ -13,8 +13,9 @@ from app.engines.base import EngineEvent, EngineRequest
 from app.main import create_app
 
 
+@pytest.mark.parametrize("failed_round", [None, "d1", "d2", "verdict"])
 def test_explicit_debate_pair_reaches_both_models_and_first_arbitrates(
-    tmp_path: Path, project_root: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, project_root: Path, monkeypatch: pytest.MonkeyPatch, failed_round,
 ) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "fixture-gemini")
     monkeypatch.setenv("OPENAI_API_KEY", "fixture-openai")
@@ -28,6 +29,9 @@ def test_explicit_debate_pair_reaches_both_models_and_first_arbitrates(
             assert not request.tools and request.tool_executor is None
             role = request.session_id.rsplit("_", 1)[-1]
             calls.append((role, request.provider, request.model))
+            if role == failed_round:
+                yield EngineEvent(type="error", content="synthetic model failure")
+                return
             text = "Result from " + request.model
             yield EngineEvent(type="text", content=text)
             yield EngineEvent(type="final", content=text)
@@ -73,14 +77,17 @@ def test_explicit_debate_pair_reaches_both_models_and_first_arbitrates(
                 for _ in range(30):
                     ev = ws.receive_json()
                     if ev["type"] == "error":
-                        pytest.fail(ev["content"])
+                        assert failed_round and "synthetic model failure" in ev["content"], ev
+                        break
                     if ev["type"] == "final":
+                        assert failed_round is None
                         assert ev["content"] == "Result from " + first["model"]
                         break
                 else:
                     pytest.fail("No final event")
-            assert calls == [
+            expected = [
                 ("d1", first["provider"], first["model"]),
                 ("d2", second["provider"], second["model"]),
                 ("verdict", first["provider"], first["model"]),
             ]
+            assert calls == (expected if failed_round is None else expected[:["d1", "d2", "verdict"].index(failed_round) + 1])
