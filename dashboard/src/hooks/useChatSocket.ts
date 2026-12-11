@@ -199,7 +199,7 @@ export function useChatSocket(handlers: ChatSocketHandlers = {}) {
           mode,
           language,
           ...(publicTextOnly ? { public_text_only: true } : {}),
-          consensus_peer: mode === "consensus" ? consensusPeer : undefined,
+          consensus_peer: (mode === "consensus" || mode === "debate") ? consensusPeer : undefined,
         })
       );
       return true;

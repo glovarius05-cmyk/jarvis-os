@@ -22,6 +22,7 @@ from app.engines.compaction import SessionCompactor
 from app.engines.data_boundary import (
     PUBLIC_TEXT_CONSENSUS,
     PUBLIC_TEXT_REQUIRED,
+    is_nvidia_consensus_target,
     is_public_text_provider,
     valid_public_text,
 )
@@ -205,20 +206,25 @@ class ChatRuntime:
         )
         normalized_mode = run_mode if run_mode in {"suggest", "auto", "full", "consensus", "debate"} else "suggest"
 
-        restricted = is_public_text_provider(resolved_provider)
-        if restricted and normalized_mode in {"consensus", "debate"}:
+        nvidia_pair = normalized_mode == "consensus" and consensus_peer is not None and (
+            is_nvidia_consensus_target(resolved_provider, resolved_model) or is_nvidia_consensus_target(*consensus_peer)
+        )
+        restricted = is_public_text_provider(resolved_provider) or nvidia_pair
+        if nvidia_pair and (not public_text_only or not valid_public_text(text)):
+            raise ValueError(PUBLIC_TEXT_REQUIRED)
+        if restricted and not nvidia_pair and normalized_mode in {"consensus", "debate"}:
             raise ValueError(PUBLIC_TEXT_CONSENSUS)
-        if restricted and (not public_text_only or not valid_public_text(text)):
+        if restricted and not nvidia_pair and (not public_text_only or not valid_public_text(text)):
             # These deterministic media shortcuts return before a model is created.
             if not valid_public_text(text) or not (explicit_spotify_search_link(text, language) or parse_radio_command(text)):
                 raise ValueError(PUBLIC_TEXT_REQUIRED)
 
         if consensus_peer is not None:
-            if normalized_mode != "consensus":
-                raise ValueError("The model pair is only available in Consensus mode.")
+            if normalized_mode not in {"consensus", "debate"}:
+                raise ValueError("The model pair is only available in Consensus or Debate mode.")
             if not provider or not model or resolved_provider != provider or resolved_model != model:
                 raise ValueError("Choose a valid first model for Consensus.")
-            self._router.validate_consensus_pair((provider, model), consensus_peer)
+            self._router.validate_consensus_pair((provider, model), consensus_peer, mode=normalized_mode)
 
         # Auto-title brand new sessions from the first user prompt
         if session.message_count == 0 and session.title in {"New chat", "Новый чат"}:
@@ -328,7 +334,7 @@ class ChatRuntime:
         try:
             radio_command = parse_radio_command(user_text)
             spotify_link = explicit_spotify_search_link(user_text, language)
-            if spotify_link or radio_command is not None:
+            if not (consensus_peer and public_text_only) and (spotify_link or radio_command is not None):
                 if spotify_link:
                     answer = f"{spotify_link['message']} [{spotify_link['label']}]({spotify_link['open_url']})"
                 else:

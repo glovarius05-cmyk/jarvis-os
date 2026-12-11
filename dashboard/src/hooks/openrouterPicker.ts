@@ -13,3 +13,10 @@ export function pickerModelLabel(provider: string, model: string, paid: string):
 export function isPublicTextProvider(provider: string): boolean {
   return provider === "openrouter" || provider === "dashscope";
 }
+
+export function isNvidiaConsensusTarget(provider: string, model: string): boolean {
+  return provider === "openrouter" && (
+    model === "nvidia/nemotron-3-ultra-550b-a55b:free" ||
+    model === "nvidia/nemotron-3.5-lightning:free"
+  );
+}

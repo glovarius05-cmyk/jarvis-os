@@ -1,4 +1,4 @@
-import { isOpenRouterPickerModel, isPublicTextProvider, pickerModelLabel } from "../hooks/openrouterPicker";
+import { isNvidiaConsensusTarget, isOpenRouterPickerModel, isPublicTextProvider, pickerModelLabel } from "../hooks/openrouterPicker";
 import { useUiLabels } from "../i18n/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -279,6 +279,8 @@ export function ChatView({
   const [provider, setProvider] = useState(defaultProvider);
   const [model, setModel] = useState(defaultModel);
   const [runMode, setRunMode] = useState<"suggest" | "auto" | "full" | "consensus" | "debate">("full");
+  const [debateManual, setDebateManual] = useState(false);
+  const [debateSelection, setDebateSelection] = useState<{first: string; second: string} | null>(null);
   const [consensusSelection, setConsensusSelection] = useState<{ first: string; second: string } | null>(null);
   const [listening, setListening] = useState(false);
   const [qaMode, setQaMode] = useState(false);
@@ -1412,14 +1414,14 @@ export function ChatView({
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      void handleFilesAdded(e.target.files);
+      if (!nvidiaConsensus) void handleFilesAdded(e.target.files);
       e.target.value = "";
     }
   };
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
-    setIsDragging(true);
+    if (!nvidiaConsensus) setIsDragging(true);
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
@@ -1431,14 +1433,14 @@ export function ChatView({
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      void handleFilesAdded(e.dataTransfer.files);
+      if (!nvidiaConsensus) void handleFilesAdded(e.dataTransfer.files);
     }
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     if (e.clipboardData.files && e.clipboardData.files.length > 0) {
       e.preventDefault();
-      void handleFilesAdded(e.clipboardData.files);
+      if (!nvidiaConsensus) void handleFilesAdded(e.clipboardData.files);
     }
   };
 
@@ -1473,7 +1475,7 @@ export function ChatView({
       return true;
     }
     if (!canSendConsensus) return false;
-    if (await handleMediaRequest(transcript, language)) {
+    if (!nvidiaConsensus && await handleMediaRequest(transcript, language)) {
       setDraft("");
       // A link is shown instead of starting a chat turn; stop the listening loop.
       return false;
@@ -1496,9 +1498,9 @@ export function ChatView({
     if (!canSendConsensus) return;
     const text = (overrideText !== undefined ? overrideText : draft).trim();
     if (attachedFiles.some((f) => f.uploading)) return;
-    if (isPublicTextProvider(provider) && runMode !== "consensus" && attachedFiles.length) return;
+    if (textOnlyTurn && attachedFiles.length) return;
     if (!text && attachedFiles.length === 0) return;
-    if (attachedFiles.length === 0 && await handleMediaRequest(text, lang)) {
+    if (!nvidiaConsensus && attachedFiles.length === 0 && await handleMediaRequest(text, lang)) {
       setDraft("");
       return;
     }
@@ -1565,17 +1567,23 @@ export function ChatView({
   const selectedModelKey = provider === "codex-cli" && model === "gpt-6-luna-extrahigh"
     ? "codex-cli::gpt-6-luna" : provider + "::" + model;
   const modelIsSelectable = selectableProviders.some((p) => p.models.some((m) => p.id + "::" + m === selectedModelKey));
-  const consensusOptions = selectableProviders.filter((p) => p.kind !== "cli" && !isPublicTextProvider(p.id)).flatMap((p) =>
-    p.models.map((m) => ({ provider: p.id, model: m, label: p.label + " · " + pickerModelLabel(p.id, m, ui("Платная")) })));
+  const consensusOptions = selectableProviders.filter((p) => p.kind !== "cli").flatMap((p) =>
+    p.models.filter((m) => !isPublicTextProvider(p.id) || (runMode === "consensus" && isNvidiaConsensusTarget(p.id, m)))
+      .map((m) => ({ provider: p.id, model: m, label: p.label + " · " + pickerModelLabel(p.id, m, ui("Платная")) })));
   const consensusKeys = new Set(consensusOptions.map(consensusTargetKey));
-  const pairSelection = consensusSelection ?? { first: selectedModelKey, second: "" };
-  const consensusPair = runMode === "consensus"
+  const explicitPairMode = runMode === "consensus" || (runMode === "debate" && debateManual);
+  const setPairSelection = runMode === "debate" ? setDebateSelection : setConsensusSelection;
+  const pairSelection = (runMode === "debate" ? debateSelection : consensusSelection) ?? { first: selectedModelKey, second: "" };
+  const consensusPair = explicitPairMode
     ? resolveConsensusPair(consensusOptions, pairSelection.first, pairSelection.second) : null;
-  const canSendConsensus = runMode !== "consensus" || consensusPair !== null;
+  const nvidiaConsensus = runMode === "consensus" && consensusPair !== null &&
+    [consensusPair.first, consensusPair.second].some((target) => isNvidiaConsensusTarget(target.provider, target.model));
+  const textOnlyTurn = nvidiaConsensus || (!explicitPairMode && isPublicTextProvider(provider));
+  const canSendConsensus = (!explicitPairMode || consensusPair !== null) && !(nvidiaConsensus && attachedFiles.length);
   const sendChatTurn = (sid: string, text: string, language?: UiLang, publicTextOnly = false): boolean => {
-    if (runMode !== "consensus") return onSend(sid, text, provider, model, runMode, language, undefined, publicTextOnly);
+    if (!explicitPairMode) return onSend(sid, text, provider, model, runMode, language, undefined, publicTextOnly);
     if (!consensusPair) return false;
-    return onSend(sid, text, consensusPair.first.provider, consensusPair.first.model, runMode, language, consensusPair.second);
+    return onSend(sid, text, consensusPair.first.provider, consensusPair.first.model, runMode, language, consensusPair.second, nvidiaConsensus);
   };
 
   return (
@@ -1710,9 +1718,9 @@ export function ChatView({
               </button>
 
               {/* The ordinary model selector does not change the Consensus pair. */}
-              {runMode === "consensus" ? (
+              {explicitPairMode ? (
                 <span className="flex h-9 min-w-0 flex-1 items-center truncate rounded-lg border border-emerald-800 px-2.5 text-xs text-emerald-200">
-                  {t("chat.consensus.help")}
+                  {t(runMode === "debate" ? "chat.debate.help" : "chat.consensus.help")}
                 </span>
               ) : <select
                 value={modelIsSelectable ? selectedModelKey : ""}
@@ -1868,16 +1876,17 @@ export function ChatView({
             </button>
           </div>
 
-          {runMode === "consensus" && (
+          {runMode === "debate" && <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={debateManual} onChange={e => setDebateManual(e.target.checked)} />{t("chat.debate.manual")}</label>}
+          {explicitPairMode && (
             <fieldset className="mt-2 grid grid-cols-1 gap-2 rounded-lg border border-emerald-800/60 bg-emerald-950/30 p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
-              <legend className="sr-only">{t("chat.consensus.title")}</legend>
+              <legend className="sr-only">{t(runMode === "debate" ? "chat.debate.manual" : "chat.consensus.title")}</legend>
               {(["first", "second"] as const).map((role) => {
                 const opposite = role === "first" ? "second" : "first";
                 return <label key={role} className="min-w-0 text-xs text-emerald-200">
-                  <span className="mb-1 block">{t("chat.consensus." + role)}</span>
+                  <span className="mb-1 block">{t((runMode === "debate" ? "chat.debate." : "chat.consensus.") + role)}</span>
                   <select
                     value={consensusKeys.has(pairSelection[role]) ? pairSelection[role] : ""}
-                    onChange={(e) => setConsensusSelection({ ...pairSelection, [role]: e.target.value })}
+                    onChange={(e) => setPairSelection({ ...pairSelection, [role]: e.target.value })}
                     className="h-9 w-full truncate rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-xs text-zinc-100 focus:border-emerald-500"
                   >
                     <option value="" disabled>{t("chat.consensus.choose")}</option>
@@ -1889,7 +1898,7 @@ export function ChatView({
                 </label>;
               })}
               <button type="button" disabled={!consensusPair}
-                onClick={() => setConsensusSelection({first: pairSelection.second, second: pairSelection.first})}
+                onClick={() => setPairSelection({first: pairSelection.second, second: pairSelection.first})}
                 className="h-9 rounded-lg border border-emerald-800 px-3 text-xs text-emerald-200 hover:border-emerald-500 disabled:opacity-40">
                 {t("chat.consensus.swap")}
               </button>
@@ -2458,7 +2467,12 @@ export function ChatView({
             </div>
           )}
 
-          {isPublicTextProvider(provider) && runMode !== "consensus" && (
+          {nvidiaConsensus && (
+            <p className="mx-auto mb-2 max-w-3xl text-xs text-amber-300" role="status">
+              {t("chat.consensus.nvidiaPrivacy")}
+            </p>
+          )}
+          {isPublicTextProvider(provider) && !explicitPairMode && (
             <p className="mx-auto mb-2 max-w-3xl text-xs text-amber-300" role="status">
               {ui("Только текущий текст. История, вложения и интеграции недоступны. Не вставляйте личные данные.")}
             </p>
@@ -2480,6 +2494,7 @@ export function ChatView({
               {/* Plus / Attach Files Button */}
               <button
                 type="button"
+                disabled={nvidiaConsensus}
                 onClick={() => fileInputRef.current?.click()}
                 title={t("chat.attachFiles")}
                 className="relative flex h-10 w-full sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-300 transition hover:border-amber-500 hover:text-amber-400 hover:bg-zinc-800 active:scale-95"
@@ -2538,29 +2553,6 @@ export function ChatView({
                 )}
                 <AudioLines className="h-5 w-5" />
               </button>
-
-              {geminiLive.configured && !qaMode && geminiLive.liveState === "off" && (
-                <button
-                  type="button"
-                  onClick={() => void handleQaToggle(true)}
-                  title={t("chat.localVoiceMode")}
-                  aria-label={t("chat.localVoiceMode")}
-                  className="h-10 shrink-0 rounded-xl border border-zinc-800 px-2 text-xs text-zinc-300 hover:border-emerald-500 sm:h-11"
-                >
-                  STT + TTS
-                </button>
-              )}
-
-              {!qaMode && geminiLive.liveState === "off" && (
-                <button
-                  type="button"
-                  onClick={() => void handleQaToggle(true, true)}
-                  title={lang === "ru" ? "Голосовой чат ChatGPT Luna" : lang === "pl" ? "Rozmowa głosowa z ChatGPT Luna" : "ChatGPT Luna voice chat"}
-                  className="h-10 shrink-0 rounded-xl border border-zinc-800 px-2 text-xs text-zinc-300 hover:border-emerald-500 sm:h-11"
-                >
-                  ChatGPT Luna
-                </button>
-              )}
 
               {/* Wake Word Standby Button */}
               <button
