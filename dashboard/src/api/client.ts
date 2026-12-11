@@ -487,6 +487,10 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 export interface WhatsAppContact { id: string; name: string; phone: string }
 
 export const api = {
+  privateChat: (content: string, signal: AbortSignal) =>
+    requestJson<{ model: string; answer: string }>("/api/chat/private", {
+      method: "POST", body: JSON.stringify({ content }), cache: "no-store", redirect: "error", signal,
+    }),
   whatsappContacts: () => requestJson<{ contacts: WhatsAppContact[] }>("/api/integrations/whatsapp/contacts"),
   saveWhatsAppContact: (contact: Pick<WhatsAppContact, "name" | "phone">, id?: string) =>
     requestJson<WhatsAppContact>("/api/integrations/whatsapp/contacts" + (id ? "/" + encodeURIComponent(id) : ""), {
