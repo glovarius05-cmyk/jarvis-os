@@ -77,6 +77,35 @@ Direct host execution on a dedicated Linux server (via `systemd`, without Docker
    post-start check. Changes to worker code or dependencies require a separate
    staged migration. Keep the previous code directory and encrypted backup.
 
+### Low disk space: update refusal
+
+Use the **new reviewed checkout's** `scripts/deploy.sh` and its sibling
+`deploy_disk_guard.py` together, from an administrator-controlled checkout
+and path (not service-writable). Invoking an older installed updater will
+not protect the first upgrade. Do not run either script from an unreviewed
+candidate, and do not copy a newer helper alongside an older updater.
+
+Both `--check` and `--apply` verify that a **complete update** fits before
+creating the staging directory on `/opt`. The estimate includes the unpacked
+Git tree (the archive is streamed), the built dashboard, and a full second
+copy of `.venv`, `.env`, `runtime-bin`, and `.cutover` when present, even if
+the filesystem supports reflinks. Existing releases stay on disk; renaming
+one for rollback does not duplicate it. Each entry is block-rounded; estimates
+add 25% for overhead, 256 MiB for smoke/startup and filesystem metadata, and
+keep the larger of 2 GiB or 5% of the **filesystem capacity** available.
+The inode check similarly includes 25% overhead and 4,096 spare entries.
+Unknown space/inode counters or unreadable estimates block the update.
+
+Apply rechecks remaining copy requirements before copying the runtime, then
+rechecks the free reserve just before stopping Jarvis. On refusal, the live
+service is not stopped. Compare the reported **available / required MiB**
+and inodes against `df -h /opt` and `df -i /opt`. Expand the correct volume
+**and the filesystem**, or review safe cleanup separately, then rerun
+`--check`. No backup or rollback is removed automatically. These are checks,
+not a storage reservation against concurrent writers; a full data-restore
+drill has its own capacity requirements. Free space for copying release
+inputs to the server before invoking this updater is also separate.
+
 ## Local Development / Single-Host Launch
 
 ```bash

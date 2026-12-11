@@ -30,6 +30,13 @@ flock -n 9 || die "Another deploy is running."
   die "Missing runtime or persistent state."
 old_rev=$(curl -fsS --max-time 5 "$health/api/health" | python3 -c 'import sys,json; r=json.load(sys.stdin); assert r["status"]=="ok"; print(r["revision"])')
 [[ "$old_rev" =~ ^[a-f0-9]{40}$ ]] || die "Existing revision is not identifiable."
+# Run the helper beside this reviewed updater, NOT code unpacked from the candidate.
+disk_guard="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/deploy_disk_guard.py"
+check_disk() {
+  python3 -I -B "$disk_guard" "$1" /opt "$checkout" "$sha" "$web" "$app" ||
+    die "Update refused before service stop; correct disk capacity or measurement errors."
+}
+check_disk stage
 candidate=$(mktemp -d /opt/.jarvis-candidate.XXXXXXXX)
 testdir=
 previous=
@@ -82,6 +89,11 @@ finish() {
       exit 1
     fi
   fi
+  if (( rc != 0 && !stopped )) && [[ -n "$previous" ]]; then
+    # Only our newly created, pre-stop metadata. Never remove a rollback tree.
+    rm -f -- "$previous/prior-revision.conf" "$previous/new-revision.conf"
+    rmdir -- "$previous" || true
+  fi
   [[ ! -d "$candidate" ]] || rm -rf -- "$candidate"
   [[ -z "$testdir" || ! -d "$testdir" ]] || rm -rf -- "$testdir"
   exit "$rc"
@@ -133,6 +145,7 @@ printf 'Candidate checks passed for %s (live: %s).\n' "$sha" "$old_rev"
   die "No recent local encrypted backup; run and verify the backup first."
 # Preserve the tested environment and host-local configuration, but never
 # archive or transfer state/credentials. Both code trees stay on this server.
+check_disk copy
 for item in .venv .env runtime-bin .cutover; do
   if [[ -e "$app/$item" ]]; then
     [[ ! -e "$candidate/$item" && ! -L "$candidate/$item" ]] || die "Release includes a host-local path: $item"
@@ -144,6 +157,7 @@ if [[ -f "$drop" ]]; then cp -a -- "$drop" "$previous/prior-revision.conf"; fi
 [[ $(stat -c %d "$app") == "$(stat -c %d "$candidate")" &&
    $(stat -c %d "$app") == "$(stat -c %d "$previous")" ]] || die "Application is on a different filesystem."
 printf '[Service]\nEnvironment=JARVIS_RELEASE_SHA=%s\n' "$sha" > "$previous/new-revision.conf"
+check_disk cutover
 stopped=1
 systemctl stop "$service"
 mv -T -- "$app" "$previous/app"
