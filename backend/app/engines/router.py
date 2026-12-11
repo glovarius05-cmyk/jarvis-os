@@ -134,12 +134,12 @@ PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
     ),
     ProviderSpec(
         id="deepseek",
-        label="DeepSeek (V3 / R1 Reasoner)",
+        label="DeepSeek API",
         kind="api",
-        default_model="deepseek-chat",
+        default_model="deepseek-flash",
         suggested_models=(
-            "deepseek-chat",
-            "deepseek-reasoner",
+            "deepseek-flash",
+            "deepseek-v4-pro",
         ),
         key_field="deepseek_api_key",
     ),

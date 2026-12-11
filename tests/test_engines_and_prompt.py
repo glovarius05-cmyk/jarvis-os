@@ -50,12 +50,23 @@ def test_prompt_builder_assembles_kernel_memory_and_runtime(tmp_path: Path, proj
 
 
 @pytest.mark.asyncio
-async def test_openai_compat_engine_streaming_and_tool_loop() -> None:
+@pytest.mark.parametrize("provider,model", [
+    ("openai", "openrouter/auto"),
+    ("deepseek", "deepseek-flash"),
+    ("deepseek", "deepseek-v4-pro"),
+])
+async def test_openai_compat_engine_streaming_and_tool_loop(provider, model) -> None:
     call_count = 0
 
     def handler(request: httpx.Request) -> httpx.Response:
         nonlocal call_count
         call_count += 1
+        payload = json.loads(request.content)
+        assert payload["model"] == model
+        if provider == "deepseek":
+            assert payload["thinking"] == {"type": "disabled"}
+        else:
+            assert "thinking" not in payload
         if call_count == 1:
             sse = (
                 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tc_1","function":{"name":"get_sum","arguments":"{\\"a\\":2,"}}]}}]}\n\n'
@@ -74,7 +85,7 @@ async def test_openai_compat_engine_streaming_and_tool_loop() -> None:
         return httpx.Response(200, content=sse2.encode(), headers={"content-type": "text/event-stream"})
 
     engine = OpenAICompatEngine(
-        provider_id="openai",
+        provider_id=provider,
         base_url="https://mock.local/v1",
         api_key="test-key",
         transport=httpx.MockTransport(handler),
@@ -89,8 +100,8 @@ async def test_openai_compat_engine_streaming_and_tool_loop() -> None:
         brain="Brain Default",
         system_prompt="You are Jarvis.",
         messages=[{"role": "user", "content": "Add 2 and 3"}],
-        provider="openai",
-        model="openrouter/auto",
+        provider=provider,
+        model=model,
         tools=[{"name": "get_sum", "description": "Add", "parameters": {"type": "object"}}],
         tool_executor=exec_tool,
     )

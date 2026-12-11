@@ -333,7 +333,7 @@ export function ModelsView({ data, onUpdated, t }: ModelsViewProps) {
           <div className="space-y-1.5">
             <label className="flex items-center justify-between text-xs font-medium text-zinc-300">
               <span className="flex items-center gap-1.5">
-                <KeyRound className="h-3.5 w-3.5 text-blue-400" /> DeepSeek API Key (V3 &amp; R1)
+                <KeyRound className="h-3.5 w-3.5 text-blue-400" /> DeepSeek API Key
               </span>
               <span className="text-zinc-400">
                 {data?.secrets_configured.deepseek_api_key ? t("models.keyConfigured") : t("models.keyMissing")}
