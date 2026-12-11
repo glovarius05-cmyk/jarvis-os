@@ -1,0 +1,86 @@
+"""Test the shared desktop/mobile chat path without opening an external service."""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+
+from app.container import AppContainer
+from app.engines.base import EngineEvent
+from app.integrations.models import AccountStatus, ConnectedAccount
+
+TOOL = "sheets_create_spreadsheet"
+HEADERS = ["Номер телефона", "ФИО", "Email", "Тема звонка"]
+TITLE = "Звонки клиентов — синтетический тест"
+TABLE_URL = "https://docs.google.com/spreadsheets/d/qa_spreadsheet/edit"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("run_mode", ["full", "suggest"])
+async def test_create_google_sheet_through_chat_with_headers(tmp_path: Path, project_root: Path, run_mode):
+    requests = []
+    holder = {}
+
+    def google(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "sheets.googleapis.com"
+        assert request.headers["Authorization"] == "Bearer synthetic-google-token"
+        requests.append((request.method, request.url, json.loads(request.content)))
+        if request.method == "POST":
+            return httpx.Response(200, json={
+                "spreadsheetId": "qa_spreadsheet",
+                "spreadsheetUrl": TABLE_URL,
+                "properties": {"title": TITLE},
+                "sheets": [{"properties": {"sheetId": 0, "title": "Лист1"}}],
+            })
+        assert request.method == "PUT"
+        return httpx.Response(200, json={"updatedCells": 4})
+
+    class Model:
+        async def stream(self, request):
+            names = {t["name"] for t in request.tools}
+            holder["names"] = names
+            if TOOL not in names:
+                yield EngineEvent(type="final", content="Создание недоступно в этом режиме.")
+                return
+            assert request.tool_executor is not None
+            raw = await request.tool_executor(TOOL, {"title": TITLE, "headers": HEADERS})
+            result = json.loads(raw)
+            assert result["spreadsheet_id"] == "qa_spreadsheet"
+            assert result["headers_written"] is True
+            assert result["url"] == TABLE_URL
+            yield EngineEvent(type="final", content=f"[Открыть таблицу]({result['url']})")
+
+    ctr = AppContainer.build(
+        code_dir=project_root,
+        state_dir=tmp_path / "state",
+        brains_dir=tmp_path / "brains",
+        engine_override=Model(),
+    )
+    provider = ctr.integrations.registry.get_provider("google_sheets")
+    provider._http_transport = httpx.MockTransport(google)
+    storage = ctr.integrations.storage
+    storage.save_account(ConnectedAccount(
+        id="sheets-qa", provider_id="google_sheets", account_identifier="sheets-qa@example.invalid",
+        status=AccountStatus.CONNECTED, scopes=["https://www.googleapis.com/auth/spreadsheets"],
+    ))
+    storage.save_credentials("sheets-qa", access_token="synthetic-google-token", expires_at=time.time() + 3600)
+    session = ctr.sessions.create_session(brain="Brain Default", title="Google Sheets QA")
+    ctr.chat_runtime.start_turn(
+        session_id=session.id, provider="local-llama", run_mode=run_mode,
+        user_text="Создай новую Google таблицу «Звонки клиентов» с четырьмя заголовками.",
+    )
+    await ctr.chat_runtime.wait_turn(session.id, timeout=10)
+    messages = ctr.sessions.list_messages(session.id)
+    if run_mode == "full":
+        assert TOOL in holder["names"]
+        assert TABLE_URL in messages[-1].content
+        assert [req[0] for req in requests] == ["POST", "PUT"]
+        assert requests[0][2]["properties"]["title"] == TITLE
+        assert requests[1][1].params["valueInputOption"] == "RAW"
+        assert requests[1][2]["values"] == [HEADERS]
+    else:
+        assert TOOL not in holder["names"]
+        assert requests == []
