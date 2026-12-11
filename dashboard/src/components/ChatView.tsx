@@ -1755,7 +1755,6 @@ export function ChatView({
                     p.id === "codex-cli" ? "ChatGPT (Codex)" :
                     p.id === "gemini-api" ? "Google Gemini" :
                     p.id === "local-llama" ? "Ollama VPS" :
-                    p.id === "ollama-mac" ? "DeepSeek Mac" :
                     p.id === "perplexity" ? "Perplexity" :
                     p.id === "deepseek" ? "DeepSeek" :
                     p.id === "moonshot" ? "Kimi" :
