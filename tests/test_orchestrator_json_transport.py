@@ -75,7 +75,7 @@ async def test_catalog_uses_native_json_in_all_steps_without_thoughts():
     steps = [
         {"goal": f"Шаг {i}", "files": [], "verify": "Проверить", "level": level, "risk": risk}
         for i, (level, risk) in enumerate(
-            [("routine", "none"), ("architecture", "none"), ("routine", "data")], 1
+            [("math", "none"), ("architecture", "none"), ("logic", "data")], 1
         )
     ]
 
@@ -83,7 +83,13 @@ async def test_catalog_uses_native_json_in_all_steps_without_thoughts():
         field = "steps" if not calls else "proposal"
         assert_gemini(request, field)
         calls.append("gemini")
-        data = {"steps": steps} if field == "steps" else {"status": "ready", "proposal": "Черновик"}
+        if field == "steps":
+            schema = json.loads(request.content)["generationConfig"]["responseJsonSchema"]
+            assert "strong_step" in schema["required"]
+            assert schema["properties"]["strong_step"]["type"] == "integer"
+            data = {"steps": steps, "strong_step": 2}
+        else:
+            data = {"status": "ready", "proposal": "Черновик"}
         return gemini(json.dumps(data))
 
     def on_deepseek(request):

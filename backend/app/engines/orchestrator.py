@@ -10,9 +10,11 @@ from app.engines.base import EngineEvent, EngineRequest
 from app.engines.data_boundary import valid_public_text
 
 _PLAN = """You are a coordinator, never write code. Plan 3-6 narrow steps, using cheap workers
-by default. Only mark the single hardest step hard, and only for architecture, complex
-multi-file logic or calculations. If unsure mark routine. Label money, data, server and
-security impact. Output JSON only: {"steps":[{"goal":"...", "files":["relative/path"],
+by default. Classify each step independently. Set strong_step to the 1-based position of
+the single hardest non-routine step, or 0 if none needs a strong model. Choosing a strong
+step does not change the other steps' difficulty or risk labels. If unsure mark routine.
+Label money, data, server and security impact. Output JSON only:
+{"strong_step":0, "steps":[{"goal":"...", "files":["relative/path"],
 "verify":"concrete check to run", "level":"routine|architecture|logic|math",
 "risk":"none|money|data|server|security"}]}. Use [] if no files. Answer in the user's language."""
 _WORK = """You are a proposal-only worker. Never claim to have read or changed files or run
@@ -37,7 +39,7 @@ def _string_schema(*values):
     return {"type": "string", **({"enum": list(values)} if values else {})}
 
 
-_PLAN_SCHEMA = _object_schema(steps={
+_PLAN_SCHEMA = _object_schema(strong_step={"type": "integer", "minimum": 0, "maximum": 6}, steps={
     "type": "array", "minItems": 3, "maxItems": 6,
     "items": _object_schema(
         goal=_string_schema(),
@@ -82,9 +84,12 @@ def _plan(obj):
             raise Invalid("Не указан уровень сложности или риска.")
         clean.append(dict(goal=_string(s.get("goal"), 400), files=files, verify=_string(s.get("verify"), 400),
                           level=s["level"], risk=s["risk"]))
-    if sum(s["level"] != "routine" for s in clean) > 1:
-        raise Invalid("Разрешён только один сложный шаг.")
-    return clean
+    strong_step = obj.get("strong_step")
+    if (type(strong_step) is not int or not 0 <= strong_step <= len(clean)
+            or (strong_step and clean[strong_step - 1]["level"] == "routine")):
+        # Unusable routing metadata must neither reject a valid plan nor authorize a paid call.
+        strong_step = None
+    return clean, strong_step
 
 
 def _report(obj):
@@ -172,20 +177,19 @@ class OrchestratorEngine:
         try:
             deadline = asyncio.get_running_loop().time() + self.run_timeout
             yield EngineEvent(type="status", provider="orchestrator", content="Планирование: " + self.worker[1])
-            steps = _plan(await self._call(self.worker, request, "plan", _PLAN, {"task":text}, deadline))
+            steps, strong_step = _plan(await self._call(self.worker, request, "plan", _PLAN, {"task":text}, deadline))
             heading = "План (только предложения, без исполнения):" + "".join(
                 f"\n{i+1}. {s['goal']}. Файлы: {', '.join(s['files']) or 'нет'}. Проверка: {s['verify']}"
                 for i, s in enumerate(steps)
             )
             yield EngineEvent(type="text", content=heading, provider="orchestrator")
-            reserved = next((i for i,s in enumerate(steps) if s["level"] != "routine"), None)
             strong_used = False
             for i, s in enumerate(steps):
                 feedback = ""
                 for attempt in range(2):
-                    use_strong = not strong_used and (reserved == i or (attempt and reserved is None))
+                    use_strong = not strong_used and (strong_step == i + 1 or (attempt == 1 and strong_step == 0))
                     target = self.primary if use_strong else self.worker
-                    strong_used |= bool(use_strong)
+                    strong_used |= use_strong
                     yield EngineEvent(type="status", provider="orchestrator", content=f"Шаг {i+1}/{len(steps)}: {s['goal']} · {target[1]}")
                     payload = {"task":text, "step":s, "previous_step_proposals":output, "feedback":feedback}
                     try:

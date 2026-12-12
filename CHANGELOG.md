@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- Orchestrator accepts plans with multiple difficult steps. Only the separately nominated step uses DeepSeek V4 Pro; an explicit no-selection plan can escalate one failed proposal. Invalid selections stay on Gemini Flash-Lite. Each run can call Pro at most once, and risk reviews still run independently.
+
 ## [1.0.0] - 2026-12-03
 
 ### Release Readiness & Verification

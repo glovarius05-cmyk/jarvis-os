@@ -87,9 +87,9 @@ def test_orchestrator_dispatches_only_expected_model_to_each_step(tmp_path, proj
     old_build = ctr.engine_router.build_engine
     calls = []
     steps = [
-        {"goal": "Summarize inputs", "files": [], "verify": "check assumptions", "level": "routine", "risk": "none"},
+        {"goal": "Summarize inputs", "files": [], "verify": "check assumptions", "level": "logic", "risk": "none"},
         {"goal": "Design calculation", "files": [], "verify": "check bounds", "level": "math", "risk": "none"},
-        {"goal": "Write a note", "files": [], "verify": "read note", "level": "routine", "risk": "none"},
+        {"goal": "Write a note", "files": [], "verify": "read note", "level": "architecture", "risk": "none"},
     ]
 
     class StubModel:
@@ -98,7 +98,7 @@ def test_orchestrator_dispatches_only_expected_model_to_each_step(tmp_path, proj
             calls.append((role, request.provider, request.model))
             assert not request.tools and request.tool_executor is None
             assert "PRIVATE HISTORY" not in json.dumps(request.messages)
-            result = {"steps": steps} if role == "plan" else {"status": "ready", "proposal": "Synthetic proposal for " + role}
+            result = {"steps": steps, "strong_step": 2} if role == "plan" else {"status": "ready", "proposal": "Synthetic proposal for " + role}
             response = json.dumps(result)
             yield EngineEvent(type="text", content=response)
             yield EngineEvent(type="final", content=response)
