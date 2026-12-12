@@ -131,3 +131,45 @@ def test_orchestrator_dispatches_only_expected_model_to_each_step(tmp_path, proj
         ("step2-1", "deepseek", "deepseek-v4-pro"),
         ("step3-1", "gemini-api", "gemini-3.5-flash-lite"),
     ]
+
+
+def test_orchestrator_websocket_reports_only_safe_gemini_failure(tmp_path, project_root, monkeypatch, caplog):
+    import httpx
+
+    from app.engines import router
+
+    original_engine = router.GeminiApiEngine
+    key = "test-key-not-for-logs"
+    prompt = "Synthetic task not for logs"
+    provider_body = "Provider detail not for logs"
+    monkeypatch.setenv("GEMINI_API_KEY", key)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-deepseek")
+    requests = []
+
+    def provider(request):
+        requests.append(request)
+        return httpx.Response(400, json={"error": {"message": f"{provider_body}: {key} {prompt}"}})
+
+    monkeypatch.setattr(
+        router, "GeminiApiEngine",
+        lambda **kwargs: original_engine(**kwargs, transport=httpx.MockTransport(provider)),
+    )
+    ctr = AppContainer.build(code_dir=project_root, state_dir=tmp_path / "state", brains_dir=tmp_path / "brains")
+    with TestClient(create_app(ctr)) as client:
+        sid = client.post("/api/sessions", json={"title": "Gemini diagnostic QA"}).json()["id"]
+        with client.websocket_connect("/ws/chat") as ws:
+            assert ws.receive_json()["type"] == "hello"
+            ws.send_json({"type": "send", "session_id": sid, "mode": "orchestrator", "content": prompt})
+            for _ in range(20):
+                event = ws.receive_json()
+                assert event["type"] != "final"
+                if event["type"] == "error":
+                    assert event["content"] == "Планирование: ошибка Gemini API (HTTP 400)."
+                    assert "error_code" not in event
+                    break
+            else:
+                raise AssertionError("Expected safe diagnostic in the chat")
+    assert len(requests) == 1
+    assert "code=api_http http_status=400" in caplog.text
+    for secret in (key, prompt, provider_body):
+        assert secret not in caplog.text

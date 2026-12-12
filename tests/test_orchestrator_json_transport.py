@@ -1,5 +1,6 @@
 """Provider wire contract for proposal-only Orchestrator (offline, no real keys)."""
 import json
+import logging
 
 import httpx
 import pytest
@@ -7,6 +8,10 @@ import pytest
 from app.engines.api_engine import GeminiApiEngine, OpenAICompatEngine
 from app.engines.base import EngineRequest
 from app.engines.orchestrator import OrchestratorEngine
+
+_TEST_KEY = "local-test-credential-never-log"
+_TEST_PROMPT = "Вымышленный каталог"
+_TEST_RESPONSE = "diagnostic-response-must-not-leak"
 
 
 def sse(*chunks):
@@ -27,7 +32,7 @@ def gemini(content, finish="STOP"):
 class Router:
     def __init__(self, on_gemini, on_deepseek):
         self.engines = {
-            "gemini-api": GeminiApiEngine(api_key="test", transport=httpx.MockTransport(on_gemini)),
+            "gemini-api": GeminiApiEngine(api_key=_TEST_KEY, transport=httpx.MockTransport(on_gemini)),
             "deepseek": OpenAICompatEngine(
                 provider_id="deepseek", api_key="test", base_url="https://api.deepseek.com",
                 transport=httpx.MockTransport(on_deepseek),
@@ -55,12 +60,14 @@ def user_request():
     return EngineRequest(
         session_id="test", brain="test", system_prompt="must not be reused", provider="", model="",
         messages=[{"role": "user", "content": "must not be reused"}],
-        public_chat_text="Вымышленный каталог",
+        public_chat_text=_TEST_PROMPT,
     )
 
 
 def assert_gemini(request, field):
     assert request.url.path.endswith("/gemini-3.5-flash-lite:streamGenerateContent")
+    assert request.url.params == httpx.QueryParams(alt="sse")
+    assert request.headers["x-goog-api-key"] == _TEST_KEY
     body = json.loads(request.content)
     assert "tools" not in body
     assert "must not be reused" not in request.content.decode()
@@ -114,8 +121,8 @@ async def test_catalog_uses_native_json_in_all_steps_without_thoughts():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reply,error_fragment", [
     ("malformed", "не соответствует формату JSON"),
-    ("truncated", "не вернула завершённый ответ"),
-    ("unavailable", "не вернула завершённый ответ"),
+    ("truncated", "MAX_TOKENS"),
+    ("unavailable", "ошибка Gemini API (HTTP 404)"),
     ("invalid_plan", "3–6 шагов"),
 ])
 async def test_bad_planning_response_stops_after_one_call(reply, error_fragment):
@@ -138,3 +145,67 @@ async def test_bad_planning_response_stops_after_one_call(reply, error_fragment)
     assert error_fragment in events[-1].content
     assert "ordinary prose" not in events[-1].content
     assert "synthetic raw provider error" not in events[-1].content
+
+
+class UnreadableErrorBody(httpx.AsyncByteStream):
+    async def __aiter__(self):
+        pytest.fail("The HTTP error body must not be read")
+        yield b""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("scenario", "code", "detail"), [
+    (400, "api_http", "HTTP 400"),
+    (429, "api_http", "HTTP 429"),
+    (503, "api_http", "HTTP 503"),
+    ("embedded_error", "api_stream", "ошибка Gemini API внутри потока"),
+    ("truncated", "max_tokens", "MAX_TOKENS"),
+    ("missing_finish", "incomplete", "не завершил ответ"),
+    ("unknown_finish", "incomplete", "не завершил ответ"),
+    ("blocked", "blocked", "заблокировал"),
+    ("invalid_stream", "invalid_stream", "некорректный поток"),
+    ("invalid_json", "invalid_json", "не соответствует формату JSON"),
+    ("empty", "empty", "пустой ответ"),
+    ("timeout", "timeout", "истекло время"),
+    ("transport", "transport", "сбой соединения"),
+])
+async def test_diagnostics_are_safe_and_stop_without_retry(scenario, code, detail, caplog):
+    calls = []
+
+    def on_gemini(request):
+        assert_gemini(request, "steps")
+        calls.append(request)
+        if isinstance(scenario, int):
+            return httpx.Response(scenario, stream=UnreadableErrorBody())
+        if scenario == "embedded_error":
+            return sse({"error": {"message": f"{_TEST_KEY}: {_TEST_PROMPT}: {_TEST_RESPONSE}"}})
+        if scenario == "truncated":
+            return gemini(_TEST_RESPONSE, finish="MAX_TOKENS")
+        if scenario == "unknown_finish":
+            return gemini(_TEST_RESPONSE, finish=_TEST_KEY)
+        if scenario == "blocked":
+            return sse({"promptFeedback": {"blockReason": "SAFETY", "blockReasonMessage": _TEST_PROMPT}})
+        if scenario == "invalid_stream":
+            return httpx.Response(200, text=f"data: {_TEST_RESPONSE}\n\n")
+        if scenario == "invalid_json":
+            return gemini(_TEST_RESPONSE)
+        if scenario == "empty":
+            return sse({"candidates": [{"finishReason": "STOP"}]})
+        if scenario == "timeout":
+            raise httpx.ReadTimeout(f"{_TEST_KEY} {_TEST_RESPONSE}", request=request)
+        if scenario == "transport":
+            raise httpx.ReadError(f"{_TEST_PROMPT} {_TEST_RESPONSE}", request=request)
+        return sse({"candidates": [{"content": {"parts": [{"text": _TEST_RESPONSE}]}}]})
+
+    with caplog.at_level(logging.INFO):
+        events = [ev async for ev in orchestrator(on_gemini).stream(user_request())]
+    assert len(calls) == 1
+    assert [ev.type for ev in events] == ["status", "error"]
+    assert events[-1].content.startswith("Планирование: ")
+    assert detail in events[-1].content
+    assert f"code={code}" in caplog.text
+    if isinstance(scenario, int):
+        assert f"http_status={scenario}" in caplog.text
+    for secret in (_TEST_KEY, _TEST_PROMPT, _TEST_RESPONSE):
+        assert secret not in caplog.text
+        assert all(secret not in ev.content for ev in events)

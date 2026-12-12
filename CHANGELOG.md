@@ -5,6 +5,7 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Orchestrator now distinguishes Gemini API errors, incomplete or empty answers, and connection failures. Its diagnostic logs contain only the stage, a fixed category, and an HTTP status when applicable. Gemini text requests use an API-key header rather than a URL parameter.
 - Orchestrator accepts plans with multiple difficult steps. Only the separately nominated step uses DeepSeek V4 Pro; an explicit no-selection plan can escalate one failed proposal. Invalid selections stay on Gemini Flash-Lite. Each run can call Pro at most once, and risk reviews still run independently.
 
 ## [1.0.0] - 2026-12-03
