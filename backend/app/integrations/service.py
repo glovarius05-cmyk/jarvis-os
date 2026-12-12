@@ -485,6 +485,7 @@ class IntegrationService:
         session_id: str = "default",
         brain: str = "Brain Default",
         run_mode: str = "full",
+        retry_reads: bool = True,
     ):
         approval_cfg = self._settings.load().get("approval", {}) if self._settings else {}
         return await self.executor.execute_structured(
@@ -495,6 +496,7 @@ class IntegrationService:
             brain=brain,
             run_mode=run_mode,
             approval_config=approval_cfg,
+            retry_reads=retry_reads,
         )
 
     async def execute_action(
