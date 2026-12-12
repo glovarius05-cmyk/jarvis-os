@@ -38,8 +38,9 @@ class ProviderSpec:
     phase2_cli: bool = False
 
 
-MAC_OLLAMA_BASE_URL = "http://127.0.0.1:11435/v1"
-MAC_OLLAMA_MODEL = "deepseek-r1:1.5b"
+def _reject_retired_provider(provider: str) -> None:
+    if provider == "ollama-mac":
+        raise ValueError("DeepSeek на Mac отключён. Выберите другую модель в Jarvis.")
 
 
 OPENROUTER_QWEN_FLASH = "qwen/qwen3.8-flash"
@@ -82,13 +83,6 @@ PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
             "llama3.1:8b",
             "llama3.2:3b",
         ),
-    ),
-    ProviderSpec(
-        id="ollama-mac",
-        label="DeepSeek на Mac (Ollama)",
-        kind="local",
-        default_model=MAC_OLLAMA_MODEL,
-        suggested_models=(MAC_OLLAMA_MODEL,),
     ),
     ProviderSpec(
         id="gemini-api",
@@ -343,6 +337,7 @@ class EngineRouter:
             default_model = main_m
 
         provider = (override_provider or pinned_provider or default_provider).strip()
+        _reject_retired_provider(provider)
         if provider not in PROVIDER_MAP:
             provider = "openrouter"
 
@@ -450,6 +445,7 @@ class EngineRouter:
         _wrap_budget: bool = True,
         consensus_peer: tuple[str, str] | None = None,
     ) -> EngineProtocol:
+        _reject_retired_provider(provider)
         if getattr(self, "_engine_override", None) is not None:
             eng = self._engine_override
             if _wrap_budget and self._usage is not None and not isinstance(eng, BudgetEnforcedEngine):
@@ -468,6 +464,13 @@ class EngineRouter:
         if _wrap_budget and self._usage is not None and not isinstance(eng, (BudgetEnforcedEngine, FallbackEngine)):
             return BudgetEnforcedEngine(eng, self._usage)
         return eng
+
+    def resolve_orchestrator_models(self) -> tuple[tuple[str, str], tuple[str, str]]:
+        """Pin planner/worker and escalations to the two explicitly disclosed cloud providers."""
+        cfg = self._settings.load()
+        if not str(cfg.get("gemini_api_key") or "").strip() or not str(cfg.get("deepseek_api_key") or "").strip():
+            raise ValueError("Для Оркестратора подключите Gemini API и DeepSeek API в разделе «Модели».")
+        return ("gemini-api", "gemini-3.5-flash-lite"), ("deepseek", "deepseek-v4-pro")
 
     def build_luna_voice_engine(self) -> EngineProtocol:
         """Explicit subscription-backed voice conversation, without CLI/MCP tool context."""
@@ -496,9 +499,14 @@ class EngineRouter:
                 raise ValueError("The model pair is only available in Consensus or Debate mode.")
             self.validate_consensus_pair((provider, model), consensus_peer, mode=run_mode)
 
-        if provider == "ollama-mac" and consensus_peer is None:
-            return OpenAICompatEngine(provider_id=provider, base_url=MAC_OLLAMA_BASE_URL,
-                                      timeout_seconds=120.0, transport=httpx.AsyncHTTPTransport(trust_env=False))
+        if run_mode == "orchestrator":
+            from app.engines.orchestrator import OrchestratorEngine
+
+            worker, strong = self.resolve_orchestrator_models()
+            return OrchestratorEngine(
+                router=self, primary_provider=strong[0], primary_model=strong[1],
+                worker_provider=worker[0], worker_model=worker[1],
+            )
 
         if allow_fallback and run_mode not in {"consensus", "debate"} and not is_public_text_provider(provider):
             prim_m = model or self._default_model_for(provider, cfg)
@@ -695,15 +703,6 @@ class EngineRouter:
                     if cm and cm not in all_local:
                         all_local.insert(0, cm)
                 models = list(local_models) if local_ok else all_local
-            elif spec.id == "ollama-mac":
-                try:
-                    async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
-                        response = await client.get(f"{MAC_OLLAMA_BASE_URL}/models")
-                        response.raise_for_status()
-                        ready = any(m.get("id") == MAC_OLLAMA_MODEL for m in response.json().get("data", []))
-                except (httpx.HTTPError, ValueError, AttributeError, TypeError):
-                    ready = False
-                detail = "Mac connected" if ready else "Mac or model unavailable"
             elif spec.id == "openrouter":
                 ready = bool(cfg.get(spec.key_field))
                 detail = "API key configured" if ready else "API key missing"

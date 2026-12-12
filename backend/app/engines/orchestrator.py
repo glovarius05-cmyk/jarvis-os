@@ -1,0 +1,195 @@
+"""Bounded, proposal-only orchestration. No model in this mode has tools."""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from contextlib import aclosing
+
+from app.engines.base import EngineEvent, EngineRequest
+from app.engines.data_boundary import valid_public_text
+
+_PLAN = """You are a coordinator, never write code. Plan 3-6 narrow steps, using cheap workers
+by default. Only mark the single hardest step hard, and only for architecture, complex
+multi-file logic or calculations. If unsure mark routine. Label money, data, server and
+security impact. Output JSON only: {"steps":[{"goal":"...", "files":["relative/path"],
+"verify":"concrete check to run", "level":"routine|architecture|logic|math",
+"risk":"none|money|data|server|security"}]}. Use [] if no files. Answer in the user's language."""
+_WORK = """You are a proposal-only worker. Never claim to have read or changed files or run
+checks. Work only on the given step and permitted files. Produce a useful draft, text or
+patch proposal, not operational actions. If more input is needed, report blocked. Use
+the user's language and output JSON only: {"status":"ready|blocked","proposal":"..."}."""
+_REVIEW = """You are a coordinator, never write code. Independently review the proposal for
+expensive errors concerning money, data, server or security. No tools, no real verification.
+Return JSON only: {"status":"ready|blocked","proposal":"brief assessment in user's language"}."""
+_PRIMARY = ("deepseek", "deepseek-v4-pro")
+_WORKER = ("gemini-api", "gemini-3.5-flash-lite")
+
+
+class Invalid(ValueError):
+    pass
+
+
+class Stop(RuntimeError):
+    pass
+
+
+def _string(s, limit):
+    if not isinstance(s, str) or not s.strip() or len(s) > limit:
+        raise Invalid("Некорректное текстовое поле.")
+    return s.strip()
+
+
+def _plan(obj):
+    steps = obj.get("steps")
+    if not isinstance(steps, list) or not 3 <= len(steps) <= 6:
+        raise Invalid("В плане должно быть 3–6 шагов.")
+    clean = []
+    for s in steps:
+        if not isinstance(s, dict):
+            raise Invalid("Некорректный шаг.")
+        files = s.get("files")
+        if not isinstance(files, list) or len(files) > 3:
+            raise Invalid("На шаг разрешено до трёх файлов.")
+        for f in files:
+            if not isinstance(f, str) or len(f) > 220 or not re.fullmatch(r"[\w.-]+(?:/[\w.-]+)*", f) or any(
+                x in (".", "..") or x.startswith(".") for x in f.split("/")
+            ):
+                raise Invalid("Недопустимый относительный путь.")
+        if s.get("level") not in ("routine", "architecture", "logic", "math") or s.get("risk") not in (
+            "none", "money", "data", "server", "security"
+        ):
+            raise Invalid("Не указан уровень сложности или риска.")
+        clean.append(dict(goal=_string(s.get("goal"), 400), files=files, verify=_string(s.get("verify"), 400),
+                          level=s["level"], risk=s["risk"]))
+    if sum(s["level"] != "routine" for s in clean) > 1:
+        raise Invalid("Разрешён только один сложный шаг.")
+    return clean
+
+
+def _report(obj):
+    if obj.get("status") not in ("ready", "blocked"):
+        raise Invalid("Не указан итог исполнителя.")
+    return obj["status"], _string(obj.get("proposal"), 4500)
+
+
+class OrchestratorEngine:
+    call_timeout = 50
+    run_timeout = 240
+    def __init__(self, *, router, primary_provider, primary_model, worker_provider, worker_model):
+        self.router = router
+        self.primary = primary_provider, primary_model
+        self.worker = worker_provider, worker_model
+        if self.primary != _PRIMARY or self.worker != _WORKER:
+            raise ValueError("Оркестратор требует Gemini Flash-Lite и прямой DeepSeek V4 Pro.")
+
+    async def _call(self, target, request, role, prompt, payload, deadline):
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            raise Stop("Истекло время работы оркестратора.")
+        p, m = target
+        engine = self.router.build_engine(p, brain=request.brain, model=m, run_mode="full", allow_fallback=False)
+        req = EngineRequest(session_id=request.session_id + ":" + role, brain=request.brain,
+                            provider=p, model=m, system_prompt=prompt,
+                            messages=[{"role":"user","content":json.dumps(payload, ensure_ascii=False)}],
+                            max_tool_rounds=1, cancel_event=request.cancel_event)
+
+        async def collect():
+            parts, size, result = [], 0, None
+            async with aclosing(engine.stream(req)) as events:
+                async for ev in events:
+                    if ev.type in ("tool_call", "tool_result"):
+                        raise Stop("Инструменты не разрешены.")
+                    if ev.type == "error":
+                        # Never re-route provider, auth, budget or transport errors.
+                        raise Stop(f"Провайдер {p} не завершил вызов.")
+                    if ev.type == "text":
+                        size += len(ev.content)
+                        if size > 12000:
+                            raise Invalid("Ответ превысил лимит.")
+                        parts.append(ev.content)
+                    elif ev.type == "final":
+                        if len(ev.content) > 12000:
+                            raise Invalid("Ответ превысил лимит.")
+                        result = ev.content or "".join(parts)
+            if result is None:
+                raise Invalid("Нет завершённого ответа.")
+            try:
+                obj = json.loads(result)
+            except (ValueError, RecursionError):
+                raise Invalid("Ответ модели не соответствует формату JSON.") from None
+            if not isinstance(obj, dict):
+                raise Invalid("Ожидался объект JSON.")
+            return obj
+
+        if request.cancel_event and request.cancel_event.is_set():
+            raise Stop("Остановлено пользователем.")
+        work = asyncio.create_task(collect())
+        cancel = asyncio.create_task(request.cancel_event.wait()) if request.cancel_event else None
+        tasks = [work, cancel] if cancel else [work]
+        try:
+            done, _ = await asyncio.wait(tasks, timeout=min(self.call_timeout, remaining), return_when=asyncio.FIRST_COMPLETED)
+            if cancel and cancel in done:
+                raise Stop("Остановлено пользователем.")
+            if work not in done:
+                raise Stop("Истекло время ожидания модели.")
+            return work.result()
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def stream(self, request):
+        text = request.public_chat_text
+        if not valid_public_text(text) or len(text) > 12000:
+            yield EngineEvent(type="error", provider="orchestrator", content="Нужен текущий текст без вложений, до 12000 знаков.")
+            return
+        output = []
+        try:
+            deadline = asyncio.get_running_loop().time() + self.run_timeout
+            yield EngineEvent(type="status", provider="orchestrator", content="Планирование: " + self.worker[1])
+            steps = _plan(await self._call(self.worker, request, "plan", _PLAN, {"task":text}, deadline))
+            heading = "План (только предложения, без исполнения):" + "".join(
+                f"\n{i+1}. {s['goal']}. Файлы: {', '.join(s['files']) or 'нет'}. Проверка: {s['verify']}"
+                for i, s in enumerate(steps)
+            )
+            yield EngineEvent(type="text", content=heading, provider="orchestrator")
+            reserved = next((i for i,s in enumerate(steps) if s["level"] != "routine"), None)
+            strong_used = False
+            for i, s in enumerate(steps):
+                feedback = ""
+                for attempt in range(2):
+                    use_strong = not strong_used and (reserved == i or (attempt and reserved is None))
+                    target = self.primary if use_strong else self.worker
+                    strong_used |= bool(use_strong)
+                    yield EngineEvent(type="status", provider="orchestrator", content=f"Шаг {i+1}/{len(steps)}: {s['goal']} · {target[1]}")
+                    payload = {"task":text, "step":s, "previous_step_proposals":output, "feedback":feedback}
+                    try:
+                        status, detail = _report(await self._call(target, request, f"step{i+1}-{attempt+1}", _WORK, payload, deadline))
+                        if status != "ready":
+                            raise Invalid(detail)
+                        review = ""
+                        if s["risk"] != "none":
+                            status, review = _report(await self._call(self.worker, request, f"review{i+1}-{attempt+1}",
+                                                                      _REVIEW, {"task":text,"step":s,"proposal":detail}, deadline))
+                            if status != "ready":
+                                raise Invalid(review)
+                        break
+                    except Invalid as exc:
+                        feedback = str(exc)
+                        if attempt:
+                            raise Stop(f"Шаг {i+1}: две неудачи подряд. Причина: {feedback}") from None
+                output.append(f"{i+1}. {s['goal']} ({target[1]})\nРазрешённые файлы: {', '.join(s['files']) or 'нет'}. "
+                              f"Изменено: ничего.\nПредложение: {detail}\nПроверка (не запускалась): {s['verify']}"
+                              + (f"\nОценка риска моделью: {review}" if review else ""))
+                yield EngineEvent(type="text", content="\n\n" + output[-1], provider="orchestrator")
+        except (Stop, Invalid) as exc:
+            yield EngineEvent(type="error", provider="orchestrator", content=str(exc))
+            return
+        except Exception:
+            yield EngineEvent(type="error", provider="orchestrator", content="Оркестратор остановлен: модель или её настройки недоступны.")
+            return
+        footer = "\n\nПредложения готовы. Файлы не изменялись, команды не выполнялись."
+        yield EngineEvent(type="text", content=footer, provider="orchestrator")
+        report = heading + "".join("\n\n" + item for item in output) + footer
+        yield EngineEvent(type="final", content=report, provider="orchestrator")

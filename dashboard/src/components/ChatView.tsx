@@ -47,6 +47,7 @@ import { dispatchMediaCommand, explicitlyNamesMediaService, formatMediaResult, s
 import { getSavedVoice, isFemaleVoice, VOICE_CATALOG } from "../voiceCatalog";
 import { speechLocale, type UiLang } from "../i18n";
 import { MarkdownText } from "./MarkdownText";
+import { PrivateChat } from "./PrivateChat";
 
 export interface AttachedFileItem {
   id: string;
@@ -278,7 +279,8 @@ export function ChatView({
   };
   const [provider, setProvider] = useState(defaultProvider);
   const [model, setModel] = useState(defaultModel);
-  const [runMode, setRunMode] = useState<"suggest" | "auto" | "full" | "consensus" | "debate">("full");
+  const [runMode, setRunMode] = useState<"suggest" | "auto" | "full" | "consensus" | "debate" | "orchestrator">("full");
+  const orchestratorMode = runMode === "orchestrator";
   const [debateManual, setDebateManual] = useState(false);
   const [debateSelection, setDebateSelection] = useState<{first: string; second: string} | null>(null);
   const [consensusSelection, setConsensusSelection] = useState<{ first: string; second: string } | null>(null);
@@ -935,6 +937,7 @@ export function ChatView({
   }, [startQaListening]);
 
   const handleQaToggle = async (forceStt = false, useLuna = false) => {
+    if (orchestratorMode) return;
     if (geminiLive.liveState !== "off") {
       geminiLive.stopLive();
       return;
@@ -1414,14 +1417,14 @@ export function ChatView({
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      if (!nvidiaConsensus) void handleFilesAdded(e.target.files);
+      if (!nvidiaConsensus && !orchestratorMode) void handleFilesAdded(e.target.files);
       e.target.value = "";
     }
   };
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
-    if (!nvidiaConsensus) setIsDragging(true);
+    if (!nvidiaConsensus && !orchestratorMode) setIsDragging(true);
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
@@ -1433,14 +1436,14 @@ export function ChatView({
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      if (!nvidiaConsensus) void handleFilesAdded(e.dataTransfer.files);
+      if (!nvidiaConsensus && !orchestratorMode) void handleFilesAdded(e.dataTransfer.files);
     }
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     if (e.clipboardData.files && e.clipboardData.files.length > 0) {
       e.preventDefault();
-      if (!nvidiaConsensus) void handleFilesAdded(e.clipboardData.files);
+      if (!nvidiaConsensus && !orchestratorMode) void handleFilesAdded(e.clipboardData.files);
     }
   };
 
@@ -1475,7 +1478,7 @@ export function ChatView({
       return true;
     }
     if (!canSendConsensus) return false;
-    if (!nvidiaConsensus && await handleMediaRequest(transcript, language)) {
+    if (!nvidiaConsensus && !orchestratorMode && await handleMediaRequest(transcript, language)) {
       setDraft("");
       // A link is shown instead of starting a chat turn; stop the listening loop.
       return false;
@@ -1500,7 +1503,7 @@ export function ChatView({
     if (attachedFiles.some((f) => f.uploading)) return;
     if (textOnlyTurn && attachedFiles.length) return;
     if (!text && attachedFiles.length === 0) return;
-    if (!nvidiaConsensus && attachedFiles.length === 0 && await handleMediaRequest(text, lang)) {
+    if (!nvidiaConsensus && !orchestratorMode && attachedFiles.length === 0 && await handleMediaRequest(text, lang)) {
       setDraft("");
       return;
     }
@@ -1537,7 +1540,7 @@ export function ChatView({
       }
     }
 
-    const publicTextOnly = overrideText === undefined && attachedFiles.length === 0 && isPublicTextProvider(provider);
+    const publicTextOnly = !orchestratorMode && overrideText === undefined && attachedFiles.length === 0 && isPublicTextProvider(provider);
     const ok = sendChatTurn(sid, fullContent, undefined, publicTextOnly);
     if (ok) {
       setDraft("");
@@ -1578,8 +1581,8 @@ export function ChatView({
     ? resolveConsensusPair(consensusOptions, pairSelection.first, pairSelection.second) : null;
   const nvidiaConsensus = runMode === "consensus" && consensusPair !== null &&
     [consensusPair.first, consensusPair.second].some((target) => isNvidiaConsensusTarget(target.provider, target.model));
-  const textOnlyTurn = nvidiaConsensus || (!explicitPairMode && isPublicTextProvider(provider));
-  const canSendConsensus = (!explicitPairMode || consensusPair !== null) && !(nvidiaConsensus && attachedFiles.length);
+  const textOnlyTurn = orchestratorMode || nvidiaConsensus || (!explicitPairMode && isPublicTextProvider(provider));
+  const canSendConsensus = (!explicitPairMode || consensusPair !== null) && !((orchestratorMode || nvidiaConsensus) && attachedFiles.length);
   const sendChatTurn = (sid: string, text: string, language?: UiLang, publicTextOnly = false): boolean => {
     if (!explicitPairMode) return onSend(sid, text, provider, model, runMode, language, undefined, publicTextOnly);
     if (!consensusPair) return false;
@@ -1696,6 +1699,7 @@ export function ChatView({
       {/* Main Chat Area */}
       <section className="flex min-w-0 flex-1 flex-col bg-zinc-950">
         {/* Top bar: equal full-width controls on desktop (grid-cols-4), clean 2-row controls on mobile */}
+        <PrivateChat t={t} />
         <header className="flex flex-col gap-1.5 border-b border-zinc-800 px-3 py-2 md:gap-2 md:px-5 md:py-3">
           <div className="flex w-full min-w-0 flex-col gap-1.5 md:grid md:grid-cols-4 md:items-center md:gap-2.5">
             {/* Column 1 (and mobile row 1): History / New on mobile + Model Selector + mobile Auto-Speak */}
@@ -1718,7 +1722,11 @@ export function ChatView({
               </button>
 
               {/* The ordinary model selector does not change the Consensus pair. */}
-              {explicitPairMode ? (
+              {orchestratorMode ? (
+                <span className="flex h-9 min-w-0 flex-1 items-center truncate rounded-lg border border-sky-800 px-2.5 text-xs text-sky-200" title={t("chat.orchestrator.models")}>
+                  {t("chat.orchestrator.models")}
+                </span>
+              ) : explicitPairMode ? (
                 <span className="flex h-9 min-w-0 flex-1 items-center truncate rounded-lg border border-emerald-800 px-2.5 text-xs text-emerald-200">
                   {t(runMode === "debate" ? "chat.debate.help" : "chat.consensus.help")}
                 </span>
@@ -1755,7 +1763,6 @@ export function ChatView({
                     p.id === "codex-cli" ? "ChatGPT (Codex)" :
                     p.id === "gemini-api" ? "Google Gemini" :
                     p.id === "local-llama" ? "Ollama VPS" :
-                    p.id === "ollama-mac" ? "DeepSeek Mac" :
                     p.id === "perplexity" ? "Perplexity" :
                     p.id === "deepseek" ? "DeepSeek" :
                     p.id === "moonshot" ? "Kimi" :
@@ -1803,7 +1810,15 @@ export function ChatView({
             <div className="grid w-full grid-cols-2 gap-1.5 md:contents">
               <select
                 value={runMode}
-                onChange={(e) => setRunMode(e.target.value as "suggest" | "auto" | "full" | "consensus" | "debate")}
+                onChange={(e) => {
+                  const next = e.target.value as typeof runMode;
+                  if (next === "orchestrator") {
+                    if (qaMode) stopQaMode();
+                    if (geminiLive.liveState !== "off") geminiLive.stopLive();
+                    if (wakeMode) handleWakeToggle();
+                  }
+                  setRunMode(next);
+                }}
                 title={ui("Режим работы и координации моделей")}
                 className={`h-9 w-full truncate rounded-lg border px-2.5 text-xs font-medium outline-none transition ${
                   runMode === "consensus"
@@ -1818,6 +1833,7 @@ export function ChatView({
                 <option value="suggest">{ui("👁️ Режим: Suggest")}</option>
                 <option value="consensus">{ui("🤝 Consensus (Multi-AI)")}</option>
                 <option value="debate">{ui("⚔️ Debate (Multi-AI)")}</option>
+                <option value="orchestrator">{t("chat.orchestrator.title")}</option>
               </select>
 
               <select
@@ -2472,7 +2488,12 @@ export function ChatView({
               {t("chat.consensus.nvidiaPrivacy")}
             </p>
           )}
-          {isPublicTextProvider(provider) && !explicitPairMode && (
+          {orchestratorMode && (
+            <p className="mx-auto mb-2 max-w-3xl text-xs text-sky-200" role="status">
+              {t("chat.orchestrator.privacy")}
+            </p>
+          )}
+          {isPublicTextProvider(provider) && !explicitPairMode && !orchestratorMode && (
             <p className="mx-auto mb-2 max-w-3xl text-xs text-amber-300" role="status">
               {ui("Только текущий текст. История, вложения и интеграции недоступны. Не вставляйте личные данные.")}
             </p>
@@ -2494,7 +2515,7 @@ export function ChatView({
               {/* Plus / Attach Files Button */}
               <button
                 type="button"
-                disabled={nvidiaConsensus}
+                disabled={nvidiaConsensus || orchestratorMode}
                 onClick={() => fileInputRef.current?.click()}
                 title={t("chat.attachFiles")}
                 className="relative flex h-10 w-full sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-300 transition hover:border-amber-500 hover:text-amber-400 hover:bg-zinc-800 active:scale-95"
@@ -2531,6 +2552,7 @@ export function ChatView({
               {/* Live Voice Q&A Mode Button */}
               <button
                 type="button"
+                disabled={orchestratorMode}
                 onClick={() => void handleQaToggle()}
                 title={
                   qaMode || geminiLive.liveState !== "off"
@@ -2557,6 +2579,7 @@ export function ChatView({
               {/* Wake Word Standby Button */}
               <button
                 type="button"
+                disabled={orchestratorMode}
                 onClick={handleWakeToggle}
                 title={t(wakeMode ? "chat.wakeDisable" : "chat.wakeEnable").replace("{phrase}", wakeWord)}
                 className={`relative flex h-10 w-full sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl border transition active:scale-95 ${

@@ -95,6 +95,7 @@ export function ChatScreen({
   const [provider, setProvider] = useState(defaultProvider || "openrouter");
   const [model, setModel] = useState(defaultModel || "openrouter/auto");
   const [runMode, setRunMode] = useState<RunMode>("full");
+  const orchestratorMode = runMode === "orchestrator";
   const [autoSpeak, setAutoSpeak] = useState(false);
 
   const quickSendingRef = useRef(false);
@@ -298,6 +299,7 @@ export function ChatScreen({
   };
 
   const handlePickAttachment = () => {
+    if (orchestratorMode) return;
     Alert.alert(t("Прикрепить файл"), t("Выберите источник"), [
       {
         text: t("Фото из галереи"),
@@ -348,6 +350,7 @@ export function ChatScreen({
 
     const rawText = (quickPrompt ?? inputText).trim();
     const outgoingAttachments = quickPrompt ? [] : attachments;
+    if (orchestratorMode && (quickPrompt || outgoingAttachments.length || uploading)) return;
     if (!rawText && outgoingAttachments.length === 0) return;
     const restricted = isPublicTextProvider(provider);
     if (restricted && (outgoingAttachments.length || quickPrompt)) {
@@ -355,7 +358,7 @@ export function ChatScreen({
       return;
     }
 
-    if (!quickPrompt && !outgoingAttachments.length && isLikelyMediaCommand(rawText)) {
+    if (!orchestratorMode && !quickPrompt && !outgoingAttachments.length && isLikelyMediaCommand(rawText)) {
       if (mediaCommandBusy.current) return;
       mediaCommandBusy.current = true;
       try {
@@ -421,7 +424,7 @@ export function ChatScreen({
         provider,
         model,
         mode: quickPrompt ? "suggest" : runMode,
-        ...(restricted ? { public_text_only: true } : {}),
+        ...(restricted && !orchestratorMode ? { public_text_only: true } : {}),
       });
     } catch (e) {
       setIsStreaming(false);
@@ -569,6 +572,14 @@ export function ChatScreen({
       color: "#c084fc",
       icon: "git-compare-outline",
     },
+    {
+      id: "orchestrator",
+      label: t("Оркестратор"),
+      short: t("Оркестратор"),
+      desc: t("Разбивает задачу на шаги и делегирует их моделям."),
+      color: COLORS.sky,
+      icon: "git-network-outline",
+    },
   ];
   const currentModeMeta = RUN_MODE_OPTIONS.find((m) => m.id === runMode) || RUN_MODE_OPTIONS[0];
 
@@ -664,12 +675,12 @@ export function ChatScreen({
           </Pressable>
         </View>
 
-        <Pressable onPress={() => setModelModal(true)} style={styles.modelFullBtn}>
+        <Pressable disabled={orchestratorMode} onPress={() => setModelModal(true)} style={styles.modelFullBtn}>
           <Ionicons name="hardware-chip-outline" size={15} color={COLORS.amber} />
           <Text numberOfLines={1} style={styles.modelFullText}>
-            {shortProviderLabel(provider)}: {model}
+            {orchestratorMode ? t("Gemini Flash‑Lite + DeepSeek V4 Pro") : `${shortProviderLabel(provider)}: ${model}`}
           </Text>
-          <Ionicons name="chevron-down" size={15} color={COLORS.textMuted} />
+          {!orchestratorMode && <Ionicons name="chevron-down" size={15} color={COLORS.textMuted} />}
         </Pressable>
       </View>
 
@@ -693,7 +704,7 @@ export function ChatScreen({
                   accessibilityRole="button"
                   accessibilityLabel={t(card.title)}
                   accessibilityHint={t(card.description)}
-                  disabled={quickSending || isStreaming}
+                  disabled={quickSending || isStreaming || orchestratorMode}
                   onPress={() => { void handleQuickCard(t(card.prompt)); }}
                   style={({ pressed }) => [styles.quickCard, pressed && styles.quickCardPressed]}
                 >
@@ -792,7 +803,12 @@ export function ChatScreen({
       })}
 
       {/* Attachments Strip */}
-      {isPublicTextProvider(provider) && (
+      {orchestratorMode && (
+        <Text style={[styles.modelItemText, { color: COLORS.sky, paddingHorizontal: 12, paddingVertical: 4 }]}>
+          {t("Разбивает задачу на шаги и делегирует их моделям. Текущий запрос и результаты шагов отправляются облачным моделям Gemini Flash‑Lite и DeepSeek V4 Pro. Без истории, вложений и интеграций. Режим предлагает решения, но не меняет файлы и не запускает команды.")}
+        </Text>
+      )}
+      {!orchestratorMode && isPublicTextProvider(provider) && (
         <Text style={[styles.modelItemText, { color: COLORS.amber, paddingHorizontal: 12, paddingVertical: 4 }]}>
           {t("Только текущий текст. История, вложения и интеграции недоступны. Не вставляйте личные данные.")}
         </Text>
@@ -816,7 +832,7 @@ export function ChatScreen({
       {/* Composer: Uniform Button Row ABOVE Full-Width Input */}
       <View style={styles.composerWrap}>
         <View style={styles.composerTopActions}>
-          <Pressable onPress={handlePickAttachment} disabled={uploading} style={styles.composerToolBtn}>
+          <Pressable onPress={handlePickAttachment} disabled={uploading || orchestratorMode} style={styles.composerToolBtn}>
             {uploading ? (
               <ActivityIndicator size="small" color={COLORS.amber} />
             ) : (
@@ -1008,8 +1024,9 @@ export function ChatScreen({
       {/* Mode Selector Modal (Full, Auto, Suggest, Consensus, Debate) */}
       <Modal visible={modeModal} transparent animationType="fade" onRequestClose={() => setModeModal(false)}>
         <View style={styles.centerOverlay}>
-          <View style={styles.centerDialog}>
+          <View style={[styles.centerDialog, { maxHeight: "92%" }]}>
             <Text style={styles.modalTitle}>{t("Режим работы моделей")}</Text>
+            <ScrollView contentContainerStyle={{ gap: 8 }}>
             {RUN_MODE_OPTIONS.map((m) => {
               const selected = m.id === runMode;
               return (
@@ -1033,6 +1050,7 @@ export function ChatScreen({
                 </Pressable>
               );
             })}
+            </ScrollView>
             <Pressable onPress={() => setModeModal(false)} style={{ alignItems: "center", paddingTop: 6 }}>
               <Text style={{ color: COLORS.textSecondary }}>{t("Закрыть")}</Text>
             </Pressable>

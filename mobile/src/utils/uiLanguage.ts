@@ -278,6 +278,10 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
     "messages",
     "wiadomości"
   ],
+  "Разбивает задачу на шаги и делегирует их моделям.": ["Breaks the task into steps and delegates them to models.", "Dzieli zadanie na kroki i zleca je modelom."],
+  "Оркестратор": ["Orchestrator", "Orkiestrator"],
+  "Gemini Flash‑Lite + DeepSeek V4 Pro": ["Gemini Flash‑Lite + DeepSeek V4 Pro", "Gemini Flash‑Lite + DeepSeek V4 Pro"],
+  "Разбивает задачу на шаги и делегирует их моделям. Текущий запрос и результаты шагов отправляются облачным моделям Gemini Flash‑Lite и DeepSeek V4 Pro. Без истории, вложений и интеграций. Режим предлагает решения, но не меняет файлы и не запускает команды.": ["Breaks the task into steps and delegates them to models. The current request and step results are sent to the cloud models Gemini Flash‑Lite and DeepSeek V4 Pro. No history, attachments, or integrations. It can propose changes but cannot edit files or run commands.", "Dzieli zadanie na kroki i zleca je modelom. Bieżące polecenie i wyniki kroków są wysyłane do modeli w chmurze: Gemini Flash‑Lite i DeepSeek V4 Pro. Bez historii, załączników i integracji. Tryb proponuje zmiany, ale nie edytuje plików ani nie uruchamia poleceń."],
   "Режим работы моделей": [
     "Model operating mode",
     "Tryb pracy modeli"
