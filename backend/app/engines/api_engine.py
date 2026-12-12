@@ -158,6 +158,12 @@ class OpenAICompatEngine:
                     "messages": _trim_tool_history(conversation, request.tool_budget_chars),
                     "stream": True,
                 }
+                structured = request.response_json_schema is not None
+                if structured:
+                    if self._provider_id != "deepseek" or request.tools or request.tool_executor:
+                        yield EngineEvent(type="error", provider=self._provider_id, model=request.model)
+                        return
+                    payload["response_format"] = {"type": "json_object"}
                 if deepseek_thinking is not None:
                     payload["thinking"] = {"type": deepseek_thinking}
                 if self._provider_id == "local-llama":
@@ -242,7 +248,9 @@ class OpenAICompatEngine:
 
                             content_delta = delta.get("content")
                             reasoning_delta = delta.get("reasoning_content")
-                            chunk_text = content_delta if (content_delta is not None and content_delta != "") else reasoning_delta
+                            chunk_text = (
+                                content_delta if structured or content_delta else reasoning_delta
+                            )
                             if isinstance(chunk_text, str) and chunk_text:
                                 clean = sanitize_text(chunk_text)
                                 if clean:
@@ -292,6 +300,9 @@ class OpenAICompatEngine:
                     )
                     return
 
+                if structured and (stream_err or tool_calls_acc or round_finish_reason != "stop"):
+                    yield EngineEvent(type="error", provider=self._provider_id, model=request.model)
+                    return
                 round_text = "".join(round_text_parts)
                 final_text_parts.extend(round_text_parts)
 
@@ -605,6 +616,15 @@ class GeminiApiEngine:
                     "systemInstruction": {"parts": [{"text": request.system_prompt}]},
                     "contents": contents,
                 }
+                structured = request.response_json_schema is not None
+                if structured:
+                    if request.tools or request.tool_executor:
+                        yield EngineEvent(type="error", provider="gemini-api", model=request.model)
+                        return
+                    payload["generationConfig"] = {
+                        "responseMimeType": "application/json",
+                        "responseJsonSchema": request.response_json_schema,
+                    }
                 if request.tools and not force_no_tools:
                     decls = []
                     for t in request.tools:
@@ -638,12 +658,12 @@ class GeminiApiEngine:
                     "gemini-3-flash-preview",
                     "gemini-flash-lite-latest",
                 ):
-                    if candidate not in models_to_try:
+                    if not structured and candidate not in models_to_try:
                         models_to_try.append(candidate)
 
                 for cur_model in models_to_try:
                     cur_url = f"{self._base_url}/models/{cur_model}:streamGenerateContent"
-                    model_attempts = 2 if cur_model != models_to_try[-1] else 3
+                    model_attempts = 1 if structured else (2 if cur_model != models_to_try[-1] else 3)
 
                     for attempt in range(model_attempts):
                         round_parts.clear()
@@ -731,6 +751,8 @@ class GeminiApiEngine:
                                             last_finish_reason = str(cand["finishReason"])
                                         content = cand.get("content") or {}
                                         for part in content.get("parts") or []:
+                                            if structured and part.get("thought") is True:
+                                                continue
                                             if "text" in part and isinstance(part["text"], str):
                                                 clean = sanitize_text(part["text"])
                                                 if clean:
@@ -793,6 +815,9 @@ class GeminiApiEngine:
                     )
                     return
 
+                if structured and (last_stream_err or block_reason or function_calls or last_finish_reason != "STOP"):
+                    yield EngineEvent(type="error", provider="gemini-api", model=request.model)
+                    return
                 active_calls = [] if force_no_tools else function_calls
                 if not active_calls or request.tool_executor is None:
                     if not "".join(final_text_parts).strip():
