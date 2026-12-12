@@ -2,7 +2,7 @@
   "expo": {
     "name": "Jarvis OS",
     "slug": "jarvis-os-mobile",
-    "version": "1.0.21",
+    "version": "1.0.22",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -36,7 +36,7 @@
         "android.permission.READ_MEDIA_IMAGES"
       ],
       "predictiveBackGestureEnabled": false,
-      "versionCode": 22
+      "versionCode": 23
     },
     "plugins": [
       "expo-secure-store",
