@@ -20,6 +20,7 @@ from app.ingest_office import office_available, office_kind, read_upload
 from app.api.deps import get_container
 from app.engines.base import sanitize_text
 from app.container import AppContainer
+from app.integrations import full_mcp_sheets_qa
 from app.security.auth import extract_request_session_token
 from app.security.middleware import is_websocket_origin_allowed
 
@@ -149,6 +150,56 @@ async def send_chat(payload: SendChatPayload, container: AppContainer = Depends(
         "provider": job.provider,
         "model": job.model,
     }
+
+
+@router.post("/api/chat/full-mcp/sheets-qa")
+async def full_mcp_sheets_qa_read(
+    request: Request, response: Response, container: AppContainer = Depends(get_container),
+) -> dict:
+    """Explicit, single-use QA route, independent of ordinary chat and private mode."""
+    no_store = {"Cache-Control": "no-store"}
+    if os.getenv("JARVIS_FULL_MCP_QA_ENABLED") != "1":
+        raise HTTPException(status_code=404, detail="qa_disabled", headers=no_store)
+    token = extract_request_session_token(request.headers, request.cookies)
+    if not container.auth.validate_session(token):
+        raise HTTPException(status_code=401, detail="Authentication required", headers=no_store)
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 2048:
+            raise HTTPException(status_code=413, detail="qa_request_too_large", headers=no_store)
+        body.extend(chunk)
+    try:
+        data = json.loads(body)
+    except (ValueError, RecursionError):
+        data = None
+    if (not isinstance(data, dict) or set(data) != {"confirm", "allow_paid_fallback"}
+            or data["confirm"] is not True or type(data["allow_paid_fallback"]) is not bool):
+        raise HTTPException(status_code=400, detail="qa_confirmation_required", headers=no_store)
+    paid = data["allow_paid_fallback"]
+    if paid and os.getenv("JARVIS_FULL_MCP_QA_PAID_FALLBACK") != "1":
+        raise HTTPException(status_code=403, detail="qa_paid_fallback_disabled", headers=no_store)
+    qa = full_mcp_sheets_qa
+    try:
+        target = qa.QATarget.read_env()
+        qa.verify_target(target, container.integrations)
+        config = container.settings.load()
+        primary_key = str(config.get("openrouter_api_key") or "").strip()
+        paid_key = str(config.get("deepseek_api_key") or "").strip() if paid else None
+        if not primary_key or (paid and not paid_key):
+            raise qa.QAPilotError("qa_model_not_configured")
+        qa.claim_run(container.paths.state_dir, target.run_id)
+        model = await qa.run_qa(
+            target=target, integrations=container.integrations, usage=container.usage,
+            primary_key=primary_key, paid_key=paid_key,
+        )
+    except qa.QAPilotError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code, headers=no_store) from None
+    except TimeoutError:
+        raise HTTPException(status_code=504, detail="qa_timeout", headers=no_store) from None
+    except Exception:  # noqa: BLE001 - never echo outbound requests or provider error bodies
+        raise HTTPException(status_code=503, detail="qa_unavailable", headers=no_store) from None
+    response.headers.update(no_store)
+    return {"ok": True, "model": model, "matched": True}
 
 
 PRIVATE_CHAT_MODEL = "deepseek-r1:1.5b"

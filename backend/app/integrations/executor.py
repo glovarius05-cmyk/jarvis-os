@@ -103,6 +103,7 @@ class IntegrationExecutor:
         approval_config: dict[str, Any] | None = None,
         context: ExecutionContext | None = None,
         timeout_s: float = DEFAULT_PROVIDER_TIMEOUT_S,
+        retry_reads: bool = True,
     ) -> IntegrationExecutionResult:
         """Execute an integration action and always return a structured IntegrationExecutionResult."""
         t0 = time.perf_counter()
@@ -226,7 +227,7 @@ class IntegrationExecutor:
         if getattr(provider, "supports_idempotency", False) and not exec_args.get("idempotency_key"):
             exec_args["idempotency_key"] = op_id
 
-        max_attempts = 2 if effective_risk == RiskLevel.READ else 1
+        max_attempts = 2 if effective_risk == RiskLevel.READ and retry_reads else 1
         last_exc: Exception | None = None
         for attempt in range(max_attempts):
             try:
