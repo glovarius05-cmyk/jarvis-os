@@ -39,6 +39,10 @@ class EngineEvent:
     model: str = ""
     usage: dict[str, Any] = field(default_factory=dict)
 
+    # Adapter diagnostics are internal; never serialize them to client events.
+    error_code: str = ""
+    http_status: int | None = None
+
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {"type": self.type}
         if self.content:

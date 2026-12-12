@@ -23,3 +23,9 @@
 
 ## 7. `Too many failed login attempts` behind reverse proxy
 - Verify `JARVIS_TRUSTED_PROXIES` includes your reverse proxy IP (e.g., `127.0.0.1,::1`) and that Caddy/Nginx forwards `X-Forwarded-For` so rate limiting isolates individual client IPs rather than locking out `127.0.0.1`.
+
+## 8. Orchestrator stops during a Gemini call
+- In the server log, look for `Orchestrator Gemini`. The stage, fixed category, and optional HTTP status identify the failing call without logging the prompt, API key, or provider error body.
+- `api_http` is an HTTP response from the API (for example 429 or 503); `api_stream` is an explicit API error inside an otherwise successful HTTP stream.
+- `max_tokens` is a generation cut off at the output limit; `incomplete` means the stream did not confirm successful completion. `empty` means it confirmed completion but had no visible text. `timeout` and `transport` indicate connection or waiting failures, not an HTTP rejection.
+- These errors stop the current Orchestrator run. Diagnostics do not add retries or switch models.

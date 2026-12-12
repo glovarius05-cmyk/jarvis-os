@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from contextlib import aclosing
 
@@ -30,6 +31,22 @@ _LEVELS = ("routine", "architecture", "logic", "math")
 _RISKS = ("none", "money", "data", "server", "security")
 _STATUSES = ("ready", "blocked")
 
+_LOG = logging.getLogger(__name__)
+_GEMINI_ERRORS = {
+    "api_http": "ошибка Gemini API",
+    "api_stream": "ошибка Gemini API внутри потока",
+    "max_tokens": "Gemini не завершил ответ: достигнут лимит вывода (MAX_TOKENS)",
+    "incomplete": "Gemini не завершил ответ: нет подтверждения завершения",
+    "empty": "Gemini завершил генерацию, но вернул пустой ответ",
+    "blocked": "Gemini заблокировал запрос или ответ",
+    "unexpected_tools": "Gemini запросил недопустимый вызов инструмента",
+    "invalid_stream": "Gemini вернул некорректный поток данных",
+    "transport": "сбой соединения с Gemini API",
+    "timeout": "истекло время ожидания Gemini API",
+    "not_configured": "доступ к Gemini API не настроен",
+    "unknown": "вызов Gemini не удался: точная причина недоступна",
+}
+
 
 def _object_schema(**properties):
     return {"type": "object", "properties": properties, "required": list(properties)}
@@ -56,6 +73,15 @@ class Invalid(ValueError):
 
 class Stop(RuntimeError):
     pass
+
+
+def _gemini_stop(stage: str, code: str, http_status: int | None = None) -> Stop:
+    # Only application-owned categories and a bounded HTTP status may reach the log/UI.
+    code = code if code in _GEMINI_ERRORS else "unknown"
+    status = http_status if code == "api_http" and type(http_status) is int and 100 <= http_status <= 599 else None
+    _LOG.warning("Orchestrator Gemini: stage=%s code=%s http_status=%s", stage, code, status)
+    suffix = f" (HTTP {status})" if status is not None else ""
+    return Stop(f"{stage}: {_GEMINI_ERRORS[code]}{suffix}.")
 
 
 def _string(s, limit):
@@ -131,6 +157,8 @@ class OrchestratorEngine:
                         raise Stop("Инструменты не разрешены.")
                     if ev.type == "error":
                         # Never re-route provider, auth, budget or transport errors.
+                        if p == "gemini-api":
+                            raise _gemini_stop(stage, ev.error_code, ev.http_status)
                         raise Stop(f"{stage}: модель {m} не вернула завершённый ответ.")
                     if ev.type == "text":
                         size += len(ev.content)
@@ -142,10 +170,14 @@ class OrchestratorEngine:
                             raise Invalid("Ответ превысил лимит.")
                         result = ev.content or "".join(parts)
             if result is None:
+                if p == "gemini-api":
+                    raise _gemini_stop(stage, "incomplete")
                 raise Invalid("Нет завершённого ответа.")
             try:
                 obj = json.loads(result)
             except (ValueError, RecursionError):
+                if p == "gemini-api":
+                    _LOG.warning("Orchestrator Gemini: stage=%s code=invalid_json", stage)
                 raise Invalid(f"{stage}: ответ модели не соответствует формату JSON.") from None
             if not isinstance(obj, dict):
                 raise Invalid("Ожидался объект JSON.")
@@ -161,6 +193,8 @@ class OrchestratorEngine:
             if cancel and cancel in done:
                 raise Stop("Остановлено пользователем.")
             if work not in done:
+                if p == "gemini-api":
+                    raise _gemini_stop(stage, "timeout")
                 raise Stop("Истекло время ожидания модели.")
             return work.result()
         finally:

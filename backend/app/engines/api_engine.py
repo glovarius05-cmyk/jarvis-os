@@ -556,8 +556,18 @@ class GeminiApiEngine:
         self._timeout = timeout_seconds
         self._transport = transport
 
+    @staticmethod
+    def _structured_error(model: str, code: str, http_status: int | None = None) -> EngineEvent:
+        return EngineEvent(
+            type="error", provider="gemini-api", model=model, error_code=code, http_status=http_status,
+        )
+
     async def stream(self, request: EngineRequest) -> AsyncIterator[EngineEvent]:
+        structured = request.response_json_schema is not None
         if not self._api_key:
+            if structured:
+                yield self._structured_error(request.model, "not_configured")
+                return
             yield EngineEvent(
                 type="error",
                 content="[gemini-api] Gemini API key is not configured in Settings.",
@@ -579,8 +589,9 @@ class GeminiApiEngine:
             contents.append({"role": role, "parts": [{"text": str(msg["content"])}]})
 
         model_name = request.model.removeprefix("models/").strip()
-        url = f"{self._base_url}/models/{model_name}:streamGenerateContent"
-        params = {"alt": "sse", "key": self._api_key}
+        # httpx can log request URLs at INFO; credentials must not be in the URL.
+        params = {"alt": "sse"}
+        headers = {"x-goog-api-key": self._api_key}
         total_usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0}
         final_text_parts: list[str] = []
 
@@ -616,10 +627,9 @@ class GeminiApiEngine:
                     "systemInstruction": {"parts": [{"text": request.system_prompt}]},
                     "contents": contents,
                 }
-                structured = request.response_json_schema is not None
                 if structured:
                     if request.tools or request.tool_executor:
-                        yield EngineEvent(type="error", provider="gemini-api", model=request.model)
+                        yield self._structured_error(request.model, "unexpected_tools")
                         return
                     payload["generationConfig"] = {
                         "responseMimeType": "application/json",
@@ -669,7 +679,11 @@ class GeminiApiEngine:
                         round_parts.clear()
                         function_calls.clear()
                         try:
-                            async with client.stream("POST", cur_url, params=params, json=payload) as resp:
+                            async with client.stream("POST", cur_url, params=params, headers=headers, json=payload) as resp:
+                                if structured and not resp.is_success:
+                                    # Do not read the error body: it may echo request data.
+                                    yield self._structured_error(cur_model, "api_http", resp.status_code)
+                                    return
                                 if resp.status_code == 404:
                                     if cur_model != models_to_try[-1]:
                                         next_m = models_to_try[models_to_try.index(cur_model) + 1]
@@ -730,9 +744,18 @@ class GeminiApiEngine:
                                     try:
                                         chunk = json.loads(data_str)
                                     except json.JSONDecodeError:
+                                        if structured:
+                                            yield self._structured_error(cur_model, "invalid_stream")
+                                            return
                                         continue
+                                    if structured and not isinstance(chunk, dict):
+                                        yield self._structured_error(cur_model, "invalid_stream")
+                                        return
 
                                     if isinstance(chunk.get("error"), dict):
+                                        if structured:
+                                            yield self._structured_error(cur_model, "api_stream")
+                                            return
                                         err_obj = chunk["error"]
                                         last_stream_err = str(err_obj.get("message") or err_obj.get("status") or json.dumps(err_obj))[:500]
                                         continue
@@ -788,6 +811,10 @@ class GeminiApiEngine:
                                     model=next_m,
                                 )
                                 break
+                            if structured:
+                                code = "timeout" if isinstance(exc, httpx.TimeoutException) else "transport"
+                                yield self._structured_error(cur_model, code)
+                                return
                             yield EngineEvent(
                                 type="error",
                                 content=f"[gemini-api] Connection error: {exc}",
@@ -796,6 +823,10 @@ class GeminiApiEngine:
                             )
                             return
                         except Exception as exc:  # noqa: BLE001
+                            if structured:
+                                code = "transport" if isinstance(exc, httpx.TransportError) else "invalid_stream"
+                                yield self._structured_error(cur_model, code)
+                                return
                             yield EngineEvent(
                                 type="error",
                                 content=f"[gemini-api] Stream error: {exc}",
@@ -815,9 +846,21 @@ class GeminiApiEngine:
                     )
                     return
 
-                if structured and (last_stream_err or block_reason or function_calls or last_finish_reason != "STOP"):
-                    yield EngineEvent(type="error", provider="gemini-api", model=request.model)
-                    return
+                if structured:
+                    code = ""
+                    if block_reason or last_finish_reason in ("SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"):
+                        code = "blocked"
+                    elif function_calls:
+                        code = "unexpected_tools"
+                    elif last_finish_reason == "MAX_TOKENS":
+                        code = "max_tokens"
+                    elif last_finish_reason != "STOP":
+                        code = "incomplete"
+                    elif not "".join(final_text_parts).strip():
+                        code = "empty"
+                    if code:
+                        yield self._structured_error(request.model, code)
+                        return
                 active_calls = [] if force_no_tools else function_calls
                 if not active_calls or request.tool_executor is None:
                     if not "".join(final_text_parts).strip():
