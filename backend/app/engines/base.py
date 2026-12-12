@@ -76,6 +76,8 @@ class EngineRequest:
     cancel_event: asyncio.Event | None = None
     # Only an explicitly opted-in text chat turn may set this field.
     public_chat_text: str | None = None
+    # Server-owned schema for provider-native JSON, never supplied by clients or used with tools.
+    response_json_schema: dict[str, Any] | None = None
 
 
 class EngineProtocol(Protocol):

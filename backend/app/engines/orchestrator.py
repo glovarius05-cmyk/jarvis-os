@@ -24,6 +24,28 @@ expensive errors concerning money, data, server or security. No tools, no real v
 Return JSON only: {"status":"ready|blocked","proposal":"brief assessment in user's language"}."""
 _PRIMARY = ("deepseek", "deepseek-v4-pro")
 _WORKER = ("gemini-api", "gemini-3.5-flash-lite")
+_LEVELS = ("routine", "architecture", "logic", "math")
+_RISKS = ("none", "money", "data", "server", "security")
+_STATUSES = ("ready", "blocked")
+
+
+def _object_schema(**properties):
+    return {"type": "object", "properties": properties, "required": list(properties)}
+
+
+def _string_schema(*values):
+    return {"type": "string", **({"enum": list(values)} if values else {})}
+
+
+_PLAN_SCHEMA = _object_schema(steps={
+    "type": "array", "minItems": 3, "maxItems": 6,
+    "items": _object_schema(
+        goal=_string_schema(),
+        files={"type": "array", "items": _string_schema(), "maxItems": 3},
+        verify=_string_schema(), level=_string_schema(*_LEVELS), risk=_string_schema(*_RISKS),
+    ),
+})
+_REPORT_SCHEMA = _object_schema(status=_string_schema(*_STATUSES), proposal=_string_schema())
 
 
 class Invalid(ValueError):
@@ -56,9 +78,7 @@ def _plan(obj):
                 x in (".", "..") or x.startswith(".") for x in f.split("/")
             ):
                 raise Invalid("Недопустимый относительный путь.")
-        if s.get("level") not in ("routine", "architecture", "logic", "math") or s.get("risk") not in (
-            "none", "money", "data", "server", "security"
-        ):
+        if s.get("level") not in _LEVELS or s.get("risk") not in _RISKS:
             raise Invalid("Не указан уровень сложности или риска.")
         clean.append(dict(goal=_string(s.get("goal"), 400), files=files, verify=_string(s.get("verify"), 400),
                           level=s["level"], risk=s["risk"]))
@@ -68,7 +88,7 @@ def _plan(obj):
 
 
 def _report(obj):
-    if obj.get("status") not in ("ready", "blocked"):
+    if obj.get("status") not in _STATUSES:
         raise Invalid("Не указан итог исполнителя.")
     return obj["status"], _string(obj.get("proposal"), 4500)
 
@@ -88,11 +108,15 @@ class OrchestratorEngine:
         if remaining <= 0:
             raise Stop("Истекло время работы оркестратора.")
         p, m = target
+        stage = "Планирование" if role == "plan" else (
+            "Проверка предложения" if role.startswith("review") else "Подготовка предложения"
+        )
         engine = self.router.build_engine(p, brain=request.brain, model=m, run_mode="full", allow_fallback=False)
         req = EngineRequest(session_id=request.session_id + ":" + role, brain=request.brain,
                             provider=p, model=m, system_prompt=prompt,
                             messages=[{"role":"user","content":json.dumps(payload, ensure_ascii=False)}],
-                            max_tool_rounds=1, cancel_event=request.cancel_event)
+                            max_tool_rounds=1, cancel_event=request.cancel_event,
+                            response_json_schema=_PLAN_SCHEMA if role == "plan" else _REPORT_SCHEMA)
 
         async def collect():
             parts, size, result = [], 0, None
@@ -102,7 +126,7 @@ class OrchestratorEngine:
                         raise Stop("Инструменты не разрешены.")
                     if ev.type == "error":
                         # Never re-route provider, auth, budget or transport errors.
-                        raise Stop(f"Провайдер {p} не завершил вызов.")
+                        raise Stop(f"{stage}: модель {m} не вернула завершённый ответ.")
                     if ev.type == "text":
                         size += len(ev.content)
                         if size > 12000:
@@ -117,7 +141,7 @@ class OrchestratorEngine:
             try:
                 obj = json.loads(result)
             except (ValueError, RecursionError):
-                raise Invalid("Ответ модели не соответствует формату JSON.") from None
+                raise Invalid(f"{stage}: ответ модели не соответствует формату JSON.") from None
             if not isinstance(obj, dict):
                 raise Invalid("Ожидался объект JSON.")
             return obj
