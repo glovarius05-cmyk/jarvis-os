@@ -4,15 +4,15 @@ import json
 import pytest
 
 from app.engines.base import EngineEvent, EngineRequest
-from app.engines.orchestrator import OrchestratorEngine, _plan
+from app.engines.orchestrator import OrchestratorEngine
 
 
 def step(level="routine", risk="none"):
     return dict(goal="Изменить заголовок", files=["src/title.py"], verify="pytest", level=level, risk=risk)
 
 
-def plan(*steps):
-    return {"steps": list(steps)}
+def plan(*steps, strong_step=0):
+    return {"steps": list(steps), "strong_step": strong_step}
 
 
 OK = {"status":"ready","proposal":"Предложение для заголовка"}
@@ -63,7 +63,7 @@ def run(e,r=None):
 
 
 def test_execution_routes_and_privacy():
-    r,e = setup([plan(step(),step("architecture","server"),step()),OK,OK,OK,OK])
+    r,e = setup([plan(step(),step("architecture","server"),step(), strong_step=2),OK,OK,OK,OK])
     result = run(e)
     assert result[-1].type == "final"
     assert result[-1].content == "".join(ev.content for ev in result if ev.type == "text")
@@ -83,9 +83,39 @@ def test_two_failures_stop_entire_run():
 
 
 def test_reserved_hardest_does_not_escalate_other_step():
-    r,e = setup([plan(step(),step(),step("math")),NO,OK,OK,OK])
+    r,e = setup([plan(step(),step(),step("math"), strong_step=3),NO,OK,OK,OK])
     assert run(e)[-1].type == "final"
     assert [p for p,m in r.targets] == ["gemini-api"] * 4 + ["deepseek"]
+
+
+def test_multiple_difficult_steps_use_only_the_nominated_step_for_pro():
+    p = plan(step("architecture", "security"), step("logic", "data"), step("math"), strong_step=2)
+    r,e = setup([p, OK, OK, NO, OK, OK, OK])
+    assert run(e)[-1].type == "final"
+    assert [(req.session_id.split(":")[-1], req.provider) for req in r.requests] == [
+        ("plan", "gemini-api"), ("step1-1", "gemini-api"), ("review1-1", "gemini-api"),
+        ("step2-1", "deepseek"), ("step2-2", "gemini-api"), ("review2-2", "gemini-api"),
+        ("step3-1", "gemini-api"),
+    ]
+
+
+@pytest.mark.parametrize("selection", [None, True, "2", 2.0, -1, 4, [2, 3], 1])
+def test_invalid_selection_never_authorizes_pro_even_if_worker_needs_retry(selection):
+    r,e = setup([plan(step(), step("logic"), step("math"), strong_step=selection), NO, OK, OK, OK])
+    assert run(e)[-1].type == "final"
+    assert [p for p,m in r.targets] == ["gemini-api"] * 5
+
+
+def test_missing_selection_does_not_charge_for_an_ambiguous_plan():
+    r,e = setup([{"steps": [step("architecture"), step("logic"), step()]}, OK, OK, OK])
+    assert run(e)[-1].type == "final"
+    assert [p for p,m in r.targets] == ["gemini-api"] * 4
+
+
+def test_no_preselected_step_allows_one_escalation_on_retry():
+    r,e = setup([plan(step(), step(), step()), NO, OK, NO, OK, OK])
+    assert run(e)[-1].type == "final"
+    assert [p for p,m in r.targets] == ["gemini-api", "gemini-api", "deepseek", "gemini-api", "gemini-api", "gemini-api"]
 
 
 @pytest.mark.parametrize("txt", [None, "", "a"*12001, "[Вложение notes.md]"])
@@ -101,7 +131,7 @@ def test_unapproved_route_rejected(over):
         setup([],**over)
 
 
-@pytest.mark.parametrize("bad", [plan(step()),plan(step("math"),step("logic"),step()),
+@pytest.mark.parametrize("bad", [plan(step()),
                                  plan(dict(step(),files=["../x"]),step(),step()), plan({},step(),step())])
 def test_invalid_plan_stops_before_dispatch(bad):
     r,e = setup([bad])
