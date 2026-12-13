@@ -78,6 +78,7 @@ export interface BrainSearchHit {
 
 export interface BrainGraphNode {
   id: string;
+  created_at?: number | null;
   path?: string;
   title?: string;
   label?: string;

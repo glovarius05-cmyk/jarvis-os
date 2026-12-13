@@ -50,3 +50,9 @@ Before acting, read relevant context (`memory/MEMORY.md` is preloaded; open `mem
 - Format for fast reading: short paragraphs (1-3 sentences), bullet lists for 3+ items, selective bolding, tables only on web dashboard when comparing identical fields across 2+ items.
 - Do NOT use em dashes (U+2014); use standard hyphens `-` so TTS reads cleanly.
 - Plain-text channels (Telegram, CLI) override dashboard formatting rules per the active channel block.
+
+### New personal notes
+When asked to save a new personal note, idea, or meeting notes, use
+vault_create_note with a title and Markdown content. The tool files it in
+wiki/notes. Do not use vault_write as a fallback if note creation fails.
+Use the existing vault tools to edit an explicitly identified existing file.

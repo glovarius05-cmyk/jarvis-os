@@ -37,6 +37,7 @@ RESERVED_TOOLS = frozenset(
         "vault_list",
         "vault_search",
         "vault_write",
+        "vault_create_note",
         "vault_edit",
         "web_search",
         "web_fetch",

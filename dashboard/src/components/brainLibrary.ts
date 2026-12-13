@@ -1,3 +1,5 @@
+export const PERSONAL_NOTES_FOLDER = "wiki/notes";
+
 export type LibrarySection = "notes" | "attachments" | "system";
 
 export interface LibraryFile {
@@ -5,6 +7,7 @@ export interface LibraryFile {
   path: string;
   size: number;
   folder: string;
+  created_at?: number | null;
 }
 
 const editableExtensions = new Set(["md", "markdown", "txt", "json", "yaml", "yml", "csv", "tsv", "ini", "toml", "css", "js", "ts", "py", "sh", "xml", "html", "rtf", "canvas", "base", "log"]);
@@ -43,8 +46,14 @@ export function splitLibrary(files: LibraryFile[], language: string) {
       if (group) group.push(file);
       else result.set(folder, [file]);
     }
-    return Array.from(result, ([folder, children]) => [folder, children.sort((a, b) => sorter.compare(a.name, b.name))] as const)
-      .sort(([a], [b]) => sorter.compare(a, b));
+    return Array.from(result, ([folder, children]) => [
+      folder,
+      children.sort((a, b) => (
+        folder === PERSONAL_NOTES_FOLDER ? (b.created_at ?? 0) - (a.created_at ?? 0) : 0
+      ) || sorter.compare(a.name, b.name)),
+    ] as const).sort(([a], [b]) =>
+      Number(b === PERSONAL_NOTES_FOLDER) - Number(a === PERSONAL_NOTES_FOLDER) || sorter.compare(a, b)
+    );
   };
 
   return {

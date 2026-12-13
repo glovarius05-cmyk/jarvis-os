@@ -778,6 +778,11 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ path, content, expected_sha256: expectedSha256 }),
     }),
+  createBrainNote: (title: string, content: string, brain: string) =>
+    requestJson<{ ok: boolean; brain: string; path: string }>(`/api/brain/notes?brain=${encodeURIComponent(brain)}`, {
+      method: "POST",
+      body: JSON.stringify({ title, content }),
+    }),
   deleteBrainNote: (path: string, brain: string, expectedSha256: string) =>
     requestJson<{ ok: boolean }>(
       `/api/brain/file?${new URLSearchParams({ path, brain, expected_sha256: expectedSha256 })}`,
@@ -790,7 +795,7 @@ export const api = {
   listCloudFiles: () =>
     requestJson<{
       brain: string;
-      files: Array<{ name: string; path: string; size: number; folder: string; download_url: string }>;
+      files: Array<{ name: string; path: string; size: number; folder: string; created_at?: number | null; download_url: string }>;
       count: number;
     }>("/api/storage/files"),
   uploadChatFile: async (file: File, brain?: string): Promise<FileUploadResult> => {

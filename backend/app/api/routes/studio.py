@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_container
 from app.brain.graph import build_knowledge_graph
-from app.brain.vault import VaultConflictError, VaultPathError, safe_resolve
+from app.brain.vault import PERSONAL_NOTES_DIR, VaultConflictError, VaultPathError, safe_resolve
 from app.container import AppContainer
 
 router = APIRouter(tags=["studio"])
@@ -54,6 +54,11 @@ class WriteFilePayload(BaseModel):
     path: str = Field(..., min_length=1)
     content: str
     expected_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+class CreateNotePayload(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    content: str
 
 
 def _active_brain(container: AppContainer, brain: str | None) -> str:
@@ -217,7 +222,16 @@ def list_workflow_runs(
 def get_brain_graph(brain: str | None = Query(default=None), container: AppContainer = Depends(get_container)) -> dict:
     b = _active_brain(container, brain)
     root = container.vaults.brain_path(b)
-    return {"brain": b, **build_knowledge_graph(root)}
+    graph = build_knowledge_graph(root)
+    for node in graph["nodes"]:
+        path = node["id"]
+        if not node["exists"] or not path.startswith(f"{PERSONAL_NOTES_DIR}/"):
+            continue
+        try:
+            node["created_at"] = container.vaults.personal_note_date(b, path, safe_resolve(root, path).stat())
+        except (OSError, VaultPathError):
+            continue
+    return {"brain": b, **graph}
 
 
 @router.get("/api/brain/file")
@@ -239,6 +253,22 @@ def read_brain_file(
         "sha256": hashlib.sha256(data).hexdigest(),
         "can_delete": container.vaults.can_trash_note(b, path),
     }
+
+
+@router.post("/api/brain/notes", status_code=201)
+def create_personal_note(
+    payload: CreateNotePayload,
+    brain: str | None = Query(default=None),
+    container: AppContainer = Depends(get_container),
+) -> dict:
+    b = _active_brain(container, brain)
+    try:
+        path = container.vaults.create_personal_note(b, payload.title, payload.content)
+    except VaultConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (ValueError, VaultPathError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "brain": b, "path": path}
 
 
 @router.put("/api/brain/file")
@@ -406,11 +436,17 @@ def list_cloud_files(
                 rel = f.relative_to(brain_root)
                 if any(p.startswith(".git") for p in rel.parts):
                     continue
-                rel_str = str(rel)
+                rel_str = rel.as_posix()
+                try:
+                    st = f.stat()
+                except OSError:
+                    continue
+                created_at = container.vaults.personal_note_date(b, rel_str, st)
                 items.append({
                     "name": f.name,
                     "path": rel_str,
-                    "size": f.stat().st_size,
+                    "size": st.st_size,
+                    "created_at": created_at,
                     "folder": str(rel.parent) if str(rel.parent) != "." else "",
                     "download_url": f"/api/brain/raw?path={quote(rel_str, safe='/')}&download=true",
                 })

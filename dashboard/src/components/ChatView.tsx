@@ -384,17 +384,16 @@ export function ChatView({
         .replace(/[^\p{L}\p{N}\s-]/gu, "")
         .replace(/\s+/g, "-")
         .slice(0, 40) || `note-${Date.now()}`;
-      const path = `wiki/notes/${title}-${Date.now().toString().slice(-4)}.md`;
-      await api.writeBrainFile(path, content);
+      const { path } = await api.createBrainNote(title, content, activeBrain);
       setSavedBrainMsg(`Сохранено: ${path}`);
       window.setTimeout(() => setSavedBrainMsg(null), 3500);
-    } catch {
-      setSavedBrainMsg("Ошибка сохранения во Второй мозг");
+    } catch (error) {
+      setSavedBrainMsg(error instanceof Error ? error.message : "Ошибка сохранения во Второй мозг");
       window.setTimeout(() => setSavedBrainMsg(null), 3500);
     } finally {
       setSavingBrainId(null);
     }
-  }, []);
+  }, [activeBrain]);
 
   const handleQuickPrompt = async (promptText: string) => {
     if (!canSendConsensus) return;

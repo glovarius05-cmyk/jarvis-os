@@ -215,6 +215,12 @@ export class JarvisApiClient {
     );
   };
 
+  createBrainNote = (title: string, content: string, brain: string) =>
+    this.requestJson<{ ok: boolean; brain: string; path: string }>(
+      `/api/brain/notes?brain=${encodeURIComponent(brain)}`,
+      { method: "POST", body: JSON.stringify({ title, content }) },
+    );
+
   deleteBrainNote = (path: string, brain: string, expectedSha256: string) => {
     const params = new URLSearchParams({ path, brain, expected_sha256: expectedSha256 });
     return this.requestJson<{ ok: boolean }>(`/api/brain/file?${params.toString()}`, { method: "DELETE" });

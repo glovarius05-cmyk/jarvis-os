@@ -28,7 +28,7 @@ import {
 import { api, type BrainItem, type BrainSearchHit, type BrainSyncStatus, type GitRemoteStatus, type GraphResponse } from "../api/client";
 import { MarkdownText } from "./MarkdownText";
 import { NoteDraftReview } from "./NoteDraftReview";
-import { fileExtension, fileKind, formatFileSize, librarySection, splitLibrary, type LibraryFile, type LibrarySection } from "./brainLibrary";
+import { fileExtension, fileKind, formatFileSize, librarySection, splitLibrary, PERSONAL_NOTES_FOLDER, type LibraryFile, type LibrarySection } from "./brainLibrary";
 
 const NOTE_INDEX = "memory/MEMORY.md";
 const BUTTON = "inline-flex min-h-9 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-j-border/60 bg-j-card px-3 py-1.5 text-xs font-medium text-j-text transition hover:border-j-brand focus-visible:outline-2 focus-visible:outline-j-focus disabled:opacity-50";
@@ -70,6 +70,8 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   const [listingError, setListingError] = useState(false);
   const [section, setSection] = useState<LibrarySection>("notes");
   const [showCreate, setShowCreate] = useState(false);
+  const [newNote, setNewNote] = useState<{ brain: string; title: string; body: string } | null>(null);
+  const [creatingNote, setCreatingNote] = useState(false);
   const [draftSource, setDraftSource] = useState<{ brain: string; path: string; content: string } | null>(null);
   const [shownPerFolder, setShownPerFolder] = useState<Record<string, number>>({});
   const [hoveredNode, setHoveredNode] = useState<string>("");
@@ -238,6 +240,25 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   const visibleGraph = graph?.brain === activeBrain ? graph : null;
   const files = useMemo(() => listing?.brain === activeBrain ? listing.files : [], [listing, activeBrain]);
   const library = useMemo(() => splitLibrary(files, lang), [files, lang]);
+
+  const handleCreatePersonalNote = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!newNote?.title.trim() || newNote.brain !== activeBrain || creatingNote) return;
+    setCreatingNote(true);
+    setError(null);
+    try {
+      await api.createBrainNote(newNote.title, newNote.body, newNote.brain);
+      setNewNote(null);
+      setSection("notes");
+      setLeftMode("tree");
+      setCollapsedFolders((previous) => ({...previous, [PERSONAL_NOTES_FOLDER]: false}));
+      await loadGraph();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : ui("Failed to create note"));
+    } finally {
+      setCreatingNote(false);
+    }
+  };
 
   const kind = fileKind(selectedPath);
   const quickTitle = QUICK_FILES.find(([path]) => path === selectedPath)?.[1];
@@ -466,6 +487,25 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                 <Network className="h-3.5 w-3.5" />{ui("Граф")}
               </button>
             </div>
+            <button type="button" className={BUTTON}
+              onClick={() => setNewNote({brain: activeBrain, title: "", body: ""})}
+              disabled={creatingNote || newNote?.brain === activeBrain}>
+              <Plus className="h-3.5 w-3.5" />{ui("Create personal note")}
+            </button>
+            {newNote?.brain === activeBrain && (
+              <form onSubmit={handleCreatePersonalNote} className="grid gap-2">
+                <input className={FIELD} required maxLength={200} value={newNote.title} autoFocus
+                  aria-label={ui("Personal note title")} placeholder={ui("Personal note title")}
+                  disabled={creatingNote} onChange={(e) => setNewNote({...newNote, title: e.target.value})}/>
+                <textarea className={FIELD} rows={4} value={newNote.body}
+                  aria-label={ui("Personal note text")} placeholder={ui("Personal note text")}
+                  disabled={creatingNote} onChange={(e) => setNewNote({...newNote, body: e.target.value})}/>
+                <div className="flex gap-2">
+                  <button type="submit" disabled={creatingNote || !newNote.title.trim()} className={BUTTON}>{ui("Saved note action")}</button>
+                  <button type="button" disabled={creatingNote} className={BUTTON} onClick={() => setNewNote(null)}>{ui("Close")}</button>
+                </div>
+              </form>
+            )}
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-j-muted" />
               <input type="search" aria-label={ui("Search notes")} placeholder={ui("Search notes")}
@@ -533,7 +573,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                       className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-j-text hover:bg-j-card focus-visible:outline-2 focus-visible:outline-j-focus">
                       {expanded ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-j-muted" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-j-muted" />}
                       <Folder className="h-4 w-4 shrink-0 text-j-accent" />
-                      <span className="min-w-0 flex-1 truncate">{folder || ui("Root folder")}</span>
+                      <span className="min-w-0 flex-1 truncate">{folder === PERSONAL_NOTES_FOLDER ? ui("Personal notes folder") : folder || ui("Root folder")}</span>
                       <span className="rounded bg-j-elevated px-1.5 py-0.5 tabular-nums text-[10px] text-j-secondary">{children.length}</span>
                     </button>
                     {expanded && (

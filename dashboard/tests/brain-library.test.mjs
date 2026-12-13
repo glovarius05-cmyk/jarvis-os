@@ -36,3 +36,13 @@ test("sidebar counts files by section and sorts natural names without altering p
   assert.deepEqual(result.groups.notes[0][1].map((entry) => entry.path), ["wiki/Note 2.md", "wiki/Note 10.md"]);
   assert.equal(files[0].name, "Note 10.md");
 });
+
+test("personal notes appear first and newest creation date beats filename order", () => {
+  const file = (name, folder, created_at) => ({name, folder, path: folder + "/" + name, size: 20, created_at});
+  const result = splitLibrary([
+    file("A-old.md", "wiki/notes", 10), file("Z-new.md", "wiki/notes", 20),
+    file("No date.md", "wiki/notes", null), file("Other.md", "archive", 30),
+  ], "en");
+  assert.equal(result.groups.notes[0][0], "wiki/notes");
+  assert.deepEqual(result.groups.notes[0][1].map(f => f.name), ["Z-new.md", "A-old.md", "No date.md"]);
+});

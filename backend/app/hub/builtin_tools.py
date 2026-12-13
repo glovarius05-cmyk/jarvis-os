@@ -205,6 +205,15 @@ def build_builtin_tools(
                         return "\n".join(hits)
         return "\n".join(hits) if hits else "No matches found."
 
+    async def vault_create_note(args: dict[str, Any], brain: str) -> str:
+        try:
+            path = vaults.create_personal_note(
+                brain, str(args.get("title") or ""), str(args.get("content") or ""),
+            )
+            return f"Created note: {path}"
+        except (ValueError, OSError) as exc:
+            return f"ERROR: {exc}"
+
     async def vault_write(args: dict[str, Any], brain: str) -> str:
         path = str(args.get("path") or "").strip()
         content = str(args.get("content") or "")
@@ -951,8 +960,21 @@ def build_builtin_tools(
             handler=vault_search,
         ),
         ToolDefinition(
+            name="vault_create_note",
+            description="Use for all new personal notes, ideas and meeting notes. Saves in wiki/notes without overwriting. Pass a title, not a path.",
+            parameters={
+                "type": "object",
+                "properties": {"title": {"type": "string"}, "content": {"type": "string"}},
+                "required": ["title", "content"],
+            },
+            required_perm=PermLevel.SAFE,
+            source="builtin:vault",
+            handler=vault_create_note,
+            shape_output=False,
+        ),
+        ToolDefinition(
             name="vault_write",
-            description="Create or overwrite a file inside the active Second Brain vault.",
+            description="Create or overwrite a specifically requested vault file. For a new personal note, use vault_create_note instead.",
             parameters={
                 "type": "object",
                 "properties": {
