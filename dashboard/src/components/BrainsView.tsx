@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { api, type BrainItem, type BrainSearchHit, type BrainSyncStatus, type GitRemoteStatus, type GraphResponse } from "../api/client";
 import { MarkdownText } from "./MarkdownText";
+import { NoteDraftReview } from "./NoteDraftReview";
 import { fileExtension, fileKind, formatFileSize, librarySection, splitLibrary, type LibraryFile, type LibrarySection } from "./brainLibrary";
 
 const NOTE_INDEX = "memory/MEMORY.md";
@@ -69,6 +70,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   const [listingError, setListingError] = useState(false);
   const [section, setSection] = useState<LibrarySection>("notes");
   const [showCreate, setShowCreate] = useState(false);
+  const [draftSource, setDraftSource] = useState<{ brain: string; path: string; content: string } | null>(null);
   const [shownPerFolder, setShownPerFolder] = useState<Record<string, number>>({});
   const [hoveredNode, setHoveredNode] = useState<string>("");
   const readerRef = useRef<HTMLElement | null>(null);
@@ -640,6 +642,11 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                       <MessageSquare className="h-3.5 w-3.5 text-j-secondary" /> {ui("В чат")}
                     </button>
                   )}
+                  {lang === "ru" && ready && !dirty && /^wiki\/notes\/.+\.(md|markdown)$/i.test(selectedPath) && savedContent.trim() && (
+                    <button type="button" className={BUTTON} onClick={() => setDraftSource({brain: activeBrain, path: selectedPath, content: savedContent})}>
+                      <FileText className="h-3.5 w-3.5" /> Черновик из заметки
+                    </button>
+                  )}
                   <a href={api.getBrainRawUrl(selectedPath, true, activeBrain)} download={selectedPath.split("/").pop()} className={BUTTON}>
                     <Download className="h-3.5 w-3.5 text-j-secondary" /> {ui("Скачать")}
                   </a>
@@ -696,6 +703,9 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
         </section>
       </div>
 
+      {draftSource && draftSource.brain === activeBrain && draftSource.path === selectedPath && draftSource.content === savedContent && (
+        <NoteDraftReview note={draftSource.content} filename={draftSource.path.split("/").pop() ?? "Заметка"} onClose={() => setDraftSource(null)} />
+      )}
       {showRemoteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
           onKeyDown={(e) => { if (e.key === "Escape") setShowRemoteModal(false); }}>
