@@ -606,6 +606,8 @@ const labels: Readonly<Record<string, readonly [string, string]>> = {
     "New note in",
     "Nowa notatka w"
   ],
+  "Укажите название заметки": ["Enter a note title", "Podaj tytuł notatki"],
+  "Название заметки (папка «Заметки»)": ["Note title (Notes folder)", "Tytuł notatki (folder Notatki)"],
   "Путь, например notes/idea.md": [
     "Path, e.g. notes/idea.md",
     "Ścieżka, np. notes/pomysl.md"

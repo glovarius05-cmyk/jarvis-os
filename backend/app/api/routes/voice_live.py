@@ -203,7 +203,7 @@ def _build_live_system_instruction(
                 "с action_id='sheets_create_spreadsheet'. В arguments_json передай title и, если названы колонки, headers. "
                 "Не заменяй создание браузером. Сообщай об успехе только когда инструмент вернул ID созданного файла. "
                 "Если заголовки не подтверждены, скажи об этом; не повторяй создание автоматически. URL вслух не читай.",
-                "Если пользователь просит записать заметку, идею или найти/прочитать заметки во Втором мозге (Obsidian Vault) - ОБЯЗАТЕЛЬНО вызови vault_write (сохраняй в wiki/notes/<slug>.md), vault_edit, vault_search, vault_read или vault_list.",
+                "Если пользователь просит записать заметку, идею или найти/прочитать заметки во Втором мозге (Obsidian Vault) - ОБЯЗАТЕЛЬНО вызови vault_create_note для новых заметок, vault_edit для существующих, либо vault_search, vault_read или vault_list для чтения.",
                 "Если пользователь явно просит поиск в веб-Spotify (не в плеере на Mac или Spotifast), вызови jarvis_spotify_search_link "
                 "с названием песни и исполнителем, если назван. Это даёт ссылку на поиск; не отказывай, "
                 "не обещай найти точную запись в каталоге и не запускай воспроизведение. "
@@ -367,15 +367,15 @@ def _build_live_tools(*, include_composio: bool = False, include_office: bool = 
                     },
                 },
                 {
-                    "name": "vault_write",
-                    "description": "Create or overwrite a Markdown note in the Second Brain (Obsidian Vault).",
+                    "name": "vault_create_note",
+                    "description": "Create a new personal Markdown note in wiki/notes without overwriting an existing note.",
                     "parameters": {
                         "type": "OBJECT",
                         "properties": {
-                            "path": {"type": "STRING", "description": "Relative file path (e.g. wiki/notes/my-note.md)"},
+                            "title": {"type": "STRING", "description": "Note title, not a file path"},
                             "content": {"type": "STRING", "description": "Markdown content of the note"},
                         },
-                        "required": ["path", "content"],
+                        "required": ["title", "content"],
                     },
                 },
                 {

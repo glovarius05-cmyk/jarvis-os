@@ -13,15 +13,19 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+
+PERSONAL_NOTES_DIR = "wiki/notes"
 
 BRAIN_DIRECTORIES: tuple[str, ...] = (
     "memory",
     "memory/facts",
     "memory/conversations",
     "wiki",
+    PERSONAL_NOTES_DIR,
     "sources",
     "agents",
     "workflows",
@@ -247,6 +251,65 @@ class VaultManager:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
             return target
+
+    def _personal_note_date_path(self, brain_name: str, rel_path: str) -> Path:
+        digest = hashlib.sha256(rel_path.encode("utf-8")).hexdigest()
+        return safe_resolve(self._brains_dir, f".jarvis-note-dates/{validate_brain_name(brain_name)}/{digest}")
+
+    def personal_note_date(self, brain_name: str, rel_path: str, st: os.stat_result) -> float | None:
+        if not rel_path.startswith(f"{PERSONAL_NOTES_DIR}/") or Path(rel_path).suffix.lower() not in {".md", ".markdown"}:
+            return None
+        try:
+            value = float(self._personal_note_date_path(brain_name, rel_path).read_text(encoding="ascii"))
+            if 0 < value < float("inf"):
+                return value
+        except (OSError, ValueError):
+            pass
+        return getattr(st, "st_birthtime", st.st_mtime)
+
+    def create_personal_note(self, brain_name: str, title: str, content: str) -> str:
+        """Create one Markdown note in the active vault; never replace an existing file."""
+        title = title.strip()
+        if title.lower().endswith((".md", ".markdown")):
+            title = title.rsplit(".", 1)[0].strip()
+        if (
+            not title or title.startswith(".") or title.endswith(".")
+            or len(title.encode("utf-8")) > 200
+            or re.search(r'[<>:"/\\|?*\x00-\x1f\x7f]', title)
+            or re.fullmatch(r"(?i:con|prn|aux|nul|com[1-9]|lpt[1-9])", title.split(".")[0])
+        ):
+            raise ValueError("Use a note title, not a folder or file path.")
+        rel_path = f"{PERSONAL_NOTES_DIR}/{title}.md"
+        with self._note_write_lock:
+            root = self.brain_path(brain_name).resolve()
+            target = safe_resolve(root, rel_path)
+            if target != root / rel_path or any(
+                (root / part).is_symlink() for part in ("wiki", PERSONAL_NOTES_DIR, rel_path)
+            ):
+                raise VaultPathError("Personal notes folder must not be redirected.")
+            self._guard_note_recreation(brain_name, root, target)
+            if target.exists():
+                raise VaultConflictError("A note with this title already exists.")
+            date_path = self._personal_note_date_path(brain_name, rel_path)
+            date_path.parent.mkdir(parents=True, exist_ok=True)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent,
+                                             prefix=".jarvis-note-", delete=False) as handle:
+                tmp = Path(handle.name)
+                try:
+                    handle.write(content or f"# {title}\n\n")
+                    handle.close()
+                    date_path.write_text(str(time.time()), encoding="ascii")
+                    try:
+                        os.link(tmp, target)
+                    except OSError as exc:
+                        date_path.unlink(missing_ok=True)
+                        if not isinstance(exc, FileExistsError):
+                            raise
+                        raise VaultConflictError("A note with this title already exists.") from exc
+                finally:
+                    tmp.unlink(missing_ok=True)
+        return rel_path
 
     def write_text_safe(
         self,

@@ -217,6 +217,16 @@
     "en": "characters · Markdown artifact",
     "pl": "znaków · artefakt Markdown"
   },
+  "Create personal note": {"ru": "Новая заметка", "en": "New note", "pl": "Nowa notatka"},
+  "Personal note title": {"ru": "Название заметки", "en": "Note title", "pl": "Tytuł notatki"},
+  "Personal note text": {"ru": "Текст заметки", "en": "Note text", "pl": "Treść notatki"},
+  "Saved note action": {"ru": "Сохранить", "en": "Save", "pl": "Zapisz"},
+  "Failed to create note": {"ru": "Не удалось создать заметку", "en": "Could not create note", "pl": "Nie można utworzyć notatki"},
+  "Personal notes folder": {
+    "ru": "Личные заметки",
+    "en": "Personal notes",
+    "pl": "Notatki osobiste"
+  },
   "Сохранить заметку во Второй мозг (wiki/notes)": {
     "ru": "Сохранить заметку во Второй мозг (wiki/notes)",
     "en": "Save note to Second Brain (wiki/notes)",

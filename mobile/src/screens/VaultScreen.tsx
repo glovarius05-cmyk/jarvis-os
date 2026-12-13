@@ -198,20 +198,19 @@ export function VaultScreen({
   };
 
   const handleCreateNote = async () => {
-    let p = newNotePath.trim();
-    if (!p) {
-      Alert.alert(t("Путь пуст"), t("Укажите имя заметки, например notes/idea.md"));
+    const title = newNotePath.trim();
+    if (!title) {
+      Alert.alert(t("Укажите название заметки"));
       return;
     }
-    if (!p.includes(".")) p += ".md";
     setSavingNote(true);
     try {
-      await client.writeBrainFile(p, newNoteBody || `# ${p}\n\n`, activeBrain);
+      const { path } = await client.createBrainNote(title, newNoteBody, activeBrain);
       setNewNoteModal(false);
       setNewNotePath("");
       setNewNoteBody("");
       await loadGraph();
-      await openNote(p);
+      await openNote(path);
     } catch (e) {
       Alert.alert(t("Ошибка создания"), e instanceof Error ? e.message : String(e));
     } finally {
@@ -236,6 +235,11 @@ export function VaultScreen({
     if (!query.trim()) return true;
     const label = `${n.path || n.id} ${n.title || n.label || ""}`.toLowerCase();
     return label.includes(query.trim().toLowerCase());
+  }).sort((a, b) => {
+    const first = (a.path || a.id).startsWith("wiki/notes/");
+    const second = (b.path || b.id).startsWith("wiki/notes/");
+    if (first && second) return (b.created_at ?? 0) - (a.created_at ?? 0);
+    return Number(second) - Number(first);
   });
 
   return (
@@ -501,7 +505,7 @@ export function VaultScreen({
             <TextInput
               value={newNotePath}
               onChangeText={setNewNotePath}
-              placeholder={t("Путь, например notes/idea.md")}
+              placeholder={t("Название заметки (папка «Заметки»)")}
               placeholderTextColor={COLORS.textMuted}
               autoCapitalize="none"
               style={styles.dialogInput}
