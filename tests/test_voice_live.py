@@ -51,7 +51,11 @@ def test_voice_live_tools_and_date_instruction(tmp_path: Path):
     assert "web_fetch" in names
     assert "jarvis_browser_navigate" in names
     assert "jarvis_browser_task" in names
-    assert "vault_write" in names
+    assert "vault_create_note" in names
+    assert "vault_write" not in names
+    note_tool = next(item for item in fn_decls if item["name"] == "vault_create_note")
+    assert set(note_tool["parameters"]["required"]) == {"title", "content"}
+    assert "wiki/notes" in note_tool["description"]
     assert "vault_edit" in names
     assert "vault_read" in names
     assert "vault_search" in names
@@ -119,7 +123,7 @@ def test_voice_mapping_and_gender_persona(tmp_path: Path):
     ctr.settings.update({"composio_enabled": True, "composio_connected_apps": ["gmail", "googlecalendar", "notion"]})
     fem_instr = _build_live_system_instruction(ctr, "Brain Default", voice_name="Aoede", with_tools=True)
     assert "женском роде" in fem_instr
-    assert "vault_write" in fem_instr
+    assert "vault_create_note" in fem_instr
     assert "zoom (owner@example.com)" in fem_instr
     assert "gmail" in fem_instr and "googlecalendar" in fem_instr and "notion" in fem_instr
     no_tools_instr = _build_live_system_instruction(ctr, "Brain Default", voice_name="Aoede", with_tools=False)
