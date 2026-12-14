@@ -5,9 +5,10 @@ export type ReviewRow = { source: string; text: string; approved: boolean };
 
 /** Prepare review candidates only. Nothing here infers a person, agreement, or deadline. */
 export function noteReviewRows(note: string): ReviewRow[] {
-  return note.replace(/<!--[\s\S]*?-->/g, "").split("\n")
+  const body = note.replace(/^\uFEFF?---\r?\n[\s\S]*?^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m, (match, offset: number) => offset === 0 ? "" : match);
+  return body.replace(/<!--[\s\S]*?-->/g, "").split("\n")
     .map((line) => line.trim())
-    .filter((line) => line && !/^[#>]/.test(line) && !/^(?:---+|\*\*\*+|```.*)$/.test(line))
+    .filter((line) => line && !/^(?:#{1,6}(?:\s|$)|>)/.test(line) && !/^(?:---+|\*\*\*+|```.*)$/.test(line))
     .flatMap((line) => line.replace(/^(?:[-*+]\s+|\d+[.)]\s+)/, "").split(/(?<=[.!?])\s+(?=\p{Lu})/u))
     .filter(Boolean)
     .map((source) => ({ source, text: source, approved: false }));

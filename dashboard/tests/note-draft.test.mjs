@@ -41,3 +41,7 @@ test("blank and overlong approved rows cannot silently enter the draft", () => {
   const row = (text) => ({ source: text, text, approved: true });
   assert.equal(assembleNoteDraft("Маяк.md", [row(" "), row("a".repeat(MAX_REVIEW_ROW_LENGTH + 1))]), "");
 });
+
+test("Obsidian properties stay out of the draft while inline tags are kept", () => {
+  assert.deepEqual(noteReviewRows("---\njarvis_note_status: archived\ntags: [маяк]\n---\n# Заголовок\n#маяк Анна пришлёт смету.").map(r => r.text), ["#маяк Анна пришлёт смету."]);
+});

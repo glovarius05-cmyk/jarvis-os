@@ -486,6 +486,12 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export interface WhatsAppContact { id: string; name: string; phone: string }
 
+export type NoteCollectionFilters = {
+  q: string; tag: string; day: string | null;
+  view: "active" | "pinned" | "archived"; open_tasks: boolean;
+};
+export type SavedNoteCollection = NoteCollectionFilters & { id: string; name: string };
+
 export const api = {
   privateChat: (content: string, signal: AbortSignal) =>
     requestJson<{ model: string; answer: string }>("/api/chat/private", {
@@ -778,6 +784,33 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ path, content, expected_sha256: expectedSha256 }),
     }),
+  listPersonalNotes: (brain: string, offset: number, q: string, tag: string, day?: { from: number; before: number }, view: "active" | "pinned" | "archived" = "active", openTasks = false) =>
+    requestJson<{ brain: string; notes: Array<{ path: string; title: string; created_at: number; preview: string; tags: string[]; status: "active" | "pinned" | "archived"; sha256: string | null }>; next_offset: number | null; limited?: boolean }>(
+      `/api/brain/notes?${new URLSearchParams({
+        brain, offset: String(offset), q, tag, view, open_tasks: String(openTasks),
+        ...(day ? { created_from: String(day.from), created_before: String(day.before) } : {}),
+      })}`, { cache: "no-store" },
+    ),
+  listNoteCollections: (brain: string) =>
+    requestJson<{ brain: string; collections: SavedNoteCollection[] }>(`/api/brain/notes/collections?${new URLSearchParams({ brain })}`, { cache: "no-store" }),
+  saveNoteCollection: (brain: string, name: string, filters: NoteCollectionFilters) =>
+    requestJson<SavedNoteCollection>(`/api/brain/notes/collections?${new URLSearchParams({ brain })}`, {
+      method: "POST", body: JSON.stringify({ name, ...filters }),
+    }),
+  removeNoteCollection: (brain: string, id: string) =>
+    requestJson<{ ok: boolean }>(`/api/brain/notes/collections/${encodeURIComponent(id)}?${new URLSearchParams({ brain })}`, {
+      method: "DELETE",
+    }),
+  changePersonalNoteStatus: (brain: string, path: string, status: "active" | "pinned" | "archived", sha256: string) =>
+    requestJson<{ ok: boolean }>(`/api/brain/notes/status?brain=${encodeURIComponent(brain)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ path, status, expected_sha256: sha256 }),
+    }),
+  createQuickNote: (brain: string, content: string, requestId: string) =>
+    requestJson<{ path: string }>(`/api/brain/notes/quick?brain=${encodeURIComponent(brain)}`, {
+      method: "POST",
+      body: JSON.stringify({ content, request_id: requestId }),
+    }),
   createBrainNote: (title: string, content: string, brain: string) =>
     requestJson<{ ok: boolean; brain: string; path: string }>(`/api/brain/notes?brain=${encodeURIComponent(brain)}`, {
       method: "POST",
@@ -797,7 +830,7 @@ export const api = {
       brain: string;
       files: Array<{ name: string; path: string; size: number; folder: string; created_at?: number | null; download_url: string }>;
       count: number;
-    }>("/api/storage/files"),
+    }>("/api/storage/files", { cache: "no-store" }),
   uploadChatFile: async (file: File, brain?: string): Promise<FileUploadResult> => {
     const formData = new FormData();
     formData.append("file", file);

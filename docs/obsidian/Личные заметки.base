@@ -1,0 +1,50 @@
+filters:
+  and:
+    - 'file.folder == "wiki/notes"'
+    - 'file.ext == "md" || file.ext == "markdown"'
+formulas:
+  created: 'if(note.jarvis_created_at, date(note.jarvis_created_at), file.ctime)'
+properties:
+  file.name:
+    displayName: Заметка
+  formula.created:
+    displayName: Создана
+  file.tags:
+    displayName: Теги
+views:
+  - type: cards
+    name: Личные заметки
+    filters: 'note.jarvis_note_status != "archived"'
+    order:
+      - file.name
+      - formula.created
+      - file.tags
+    sort:
+      - property: formula.created
+        direction: DESC
+      - property: file.name
+        direction: ASC
+  - type: cards
+    name: Закреплённые
+    filters: 'note.jarvis_note_status == "pinned"'
+    order:
+      - file.name
+      - formula.created
+      - file.tags
+    sort:
+      - property: formula.created
+        direction: DESC
+      - property: file.name
+        direction: ASC
+  - type: cards
+    name: Архив
+    filters: 'note.jarvis_note_status == "archived"'
+    order:
+      - file.name
+      - formula.created
+      - file.tags
+    sort:
+      - property: formula.created
+        direction: DESC
+      - property: file.name
+        direction: ASC
