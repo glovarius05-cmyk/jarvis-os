@@ -2394,6 +2394,11 @@
     "en": "Light",
     "pl": "Jasny"
   },
+  "Dusk": {
+    "ru": "Сумеречная",
+    "en": "Dusk",
+    "pl": "Zmierzch"
+  },
   "System": {
     "ru": "Системная",
     "en": "System",

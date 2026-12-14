@@ -6,7 +6,6 @@ import {
   ListChecks,
   Menu,
   MessageSquare,
-  Monitor,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -17,6 +16,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  Sunset,
   Terminal,
   X,
 } from "lucide-react";
@@ -447,7 +447,7 @@ export function App() {
 const THEME_OPTIONS = [
   { mode: "light", label: "Light" },
   { mode: "dark", label: "Dark" },
-  { mode: "system", label: "System" },
+  { mode: "dusk", label: "Dusk" },
 ] as const satisfies ReadonlyArray<{ mode: ThemeMode; label: string }>;
 
 function ThemeSettings() {
@@ -481,13 +481,13 @@ function ThemeSettings() {
 function ThemeCycleButton() {
   const ui = useUiLabels();
   const { mode, setMode } = useTheme();
-  const next = mode === "dark" ? "light" : mode === "light" ? "system" : "dark";
-  const Icon = mode === "dark" ? Moon : mode === "light" ? Sun : Monitor;
+  const next = mode === "dark" ? "light" : mode === "light" ? "dusk" : "dark";
+  const Icon = mode === "dark" ? Moon : mode === "light" ? Sun : Sunset;
   return (
     <button
       type="button"
       onClick={() => setMode(next)}
-      title={`${ui("Theme")}: ${ui(mode === "dark" ? "Dark" : mode === "light" ? "Light" : "System")}. ${ui("Switch theme")}: ${ui(next === "dark" ? "Dark" : next === "light" ? "Light" : "System")}`}
+      title={`${ui("Theme")}: ${ui(mode === "dark" ? "Dark" : mode === "light" ? "Light" : "Dusk")}. ${ui("Switch theme")}: ${ui(next === "dark" ? "Dark" : next === "light" ? "Light" : "Dusk")}`}
       aria-label={ui("Switch theme")}
       className="rounded border border-j-border p-1 text-j-secondary hover:text-j-text cursor-pointer"
     >
