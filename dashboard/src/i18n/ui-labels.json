@@ -1,4 +1,226 @@
 {
+  "Saved note collections": {
+    "ru": "Подборки",
+    "en": "Saved note collections",
+    "pl": "Zapisane kolekcje"
+  },
+  "Save note collection": {
+    "ru": "Сохранить подборку",
+    "en": "Save note collection",
+    "pl": "Zapisz kolekcję"
+  },
+  "Note collection name": {
+    "ru": "Название подборки",
+    "en": "Note collection name",
+    "pl": "Nazwa kolekcji"
+  },
+  "No saved note collections": {
+    "ru": "Сохранённых подборок пока нет",
+    "en": "No saved note collections",
+    "pl": "Nie ma zapisanych kolekcji"
+  },
+  "Note collection failed": {
+    "ru": "Не удалось изменить подборку. Проверь название и фильтры.",
+    "en": "Note collection failed",
+    "pl": "Nie udało się zmienić kolekcji. Sprawdź nazwę i filtry."
+  },
+  "Cannot load note collections": {
+    "ru": "Не удалось загрузить подборки",
+    "en": "Cannot load note collections",
+    "pl": "Nie udało się wczytać kolekcji"
+  },
+  "Delete note collection": {
+    "ru": "Удалить подборку",
+    "en": "Delete note collection",
+    "pl": "Usuń kolekcję"
+  },
+  "Delete note collection confirmation": {
+    "ru": "Удалить только подборку? Заметки останутся.",
+    "en": "Delete note collection confirmation",
+    "pl": "Usunąć tylko kolekcję? Notatki pozostaną."
+  },
+  "Apply filters before saving": {
+    "ru": "Сначала нажми «Найти», чтобы применить фильтры.",
+    "en": "Apply filters before saving",
+    "pl": "Najpierw kliknij Szukaj, aby zastosować filtry."
+  },
+  "Only open checklists": {
+    "ru": "Только незакрытые чек-листы",
+    "en": "Only open checklists",
+    "pl": "Tylko otwarte listy zadań"
+  },
+  "Note collections": {
+    "ru": "Разделы ленты",
+    "en": "Note collections",
+    "pl": "Kolekcje notatek"
+  },
+  "Active notes": {
+    "ru": "Обычные",
+    "en": "Active notes",
+    "pl": "Aktywne"
+  },
+  "Pinned notes": {
+    "ru": "Закреплённые",
+    "en": "Pinned notes",
+    "pl": "Przypięte"
+  },
+  "Archived notes": {
+    "ru": "Архив",
+    "en": "Archived notes",
+    "pl": "Archiwum"
+  },
+  "Pin note": {
+    "ru": "Закрепить",
+    "en": "Pin note",
+    "pl": "Przypnij"
+  },
+  "Unpin note": {
+    "ru": "Открепить",
+    "en": "Unpin note",
+    "pl": "Odepnij"
+  },
+  "Archive note": {
+    "ru": "В архив",
+    "en": "Archive note",
+    "pl": "Archiwizuj"
+  },
+  "Restore note to feed": {
+    "ru": "Вернуть в ленту",
+    "en": "Restore note to feed",
+    "pl": "Przywróć do listy"
+  },
+  "Note status updated": {
+    "ru": "Статус заметки обновлён",
+    "en": "Note status updated",
+    "pl": "Zmieniono stan notatki"
+  },
+  "Note status not changed": {
+    "ru": "Статус не изменён. Если заметка правилась, попробуй ещё раз после обновления.",
+    "en": "Note status not changed",
+    "pl": "Stan nie został zmieniony. Po edycji odśwież i spróbuj ponownie."
+  },
+  "Notes calendar": {
+    "ru": "Календарь заметок",
+    "en": "Notes calendar",
+    "pl": "Kalendarz notatek"
+  },
+  "Filter by creation date": {
+    "ru": "По дате создания",
+    "en": "Filter by creation date",
+    "pl": "Według daty utworzenia"
+  },
+  "Previous month": {
+    "ru": "Предыдущий месяц",
+    "en": "Previous month",
+    "pl": "Poprzedni miesiąc"
+  },
+  "Next month": {
+    "ru": "Следующий месяц",
+    "en": "Next month",
+    "pl": "Następny miesiąc"
+  },
+  "Clear creation date": {
+    "ru": "Сбросить дату",
+    "en": "Clear creation date",
+    "pl": "Wyczyść datę"
+  },
+  "Graph zoom": {
+    "ru": "Масштаб графа",
+    "en": "Graph zoom",
+    "pl": "Powiększenie grafu"
+  },
+  "Zoom graph in": {
+    "ru": "Увеличить граф",
+    "en": "Zoom graph in",
+    "pl": "Powiększ graf"
+  },
+  "Zoom graph out": {
+    "ru": "Уменьшить граф",
+    "en": "Zoom graph out",
+    "pl": "Pomniejsz graf"
+  },
+  "Reset graph zoom": {
+    "ru": "Сбросить масштаб графа",
+    "en": "Reset graph zoom",
+    "pl": "Resetuj powiększenie grafu"
+  },
+  "Expand graph": {"ru": "Развернуть граф", "en": "Expand graph", "pl": "Rozwiń graf"},
+  "Second Brain views": {"ru": "Виды второго мозга", "en": "Second Brain views", "pl": "Widoki drugiego mózgu"},
+  "Search personal note text": {
+    "ru": "Текст заметки",
+    "en": "Search personal note text",
+    "pl": "Treść notatki"
+  },
+  "Filter by tag": {
+    "ru": "Тег, например #маяк",
+    "en": "Filter by tag",
+    "pl": "Tag, np. #projekt"
+  },
+  "Find in feed": {
+    "ru": "Найти",
+    "en": "Find in feed",
+    "pl": "Szukaj"
+  },
+  "Reset feed filters": {
+    "ru": "Сбросить",
+    "en": "Reset feed filters",
+    "pl": "Wyczyść"
+  },
+  "Large notes scanned partially": {
+    "ru": "Для больших заметок проверены только первые 512 КиБ.",
+    "en": "Large notes scanned partially",
+    "pl": "Sprawdzono tylko pierwsze 512 KiB dużych notatek."
+  },
+  "Notes feed": {
+    "ru": "Лента",
+    "en": "Notes feed",
+    "pl": "Strumień notatek"
+  },
+  "Back to library": {
+    "ru": "К библиотеке",
+    "en": "Back to library",
+    "pl": "Do biblioteki"
+  },
+  "Quick note": {
+    "ru": "Быстрая заметка",
+    "en": "Quick note",
+    "pl": "Szybka notatka"
+  },
+  "Quick note hint": {
+    "ru": "Напиши мысль без заголовка. Можно использовать диктовку Mac.",
+    "en": "Write a thought without a title. You can use Mac dictation.",
+    "pl": "Zapisz myśl bez tytułu. Możesz użyć dyktowania na Macu."
+  },
+  "Loading notes": {
+    "ru": "Загрузка заметок…",
+    "en": "Loading notes",
+    "pl": "Wczytywanie notatek…"
+  },
+  "No personal notes yet": {
+    "ru": "Личных заметок пока нет",
+    "en": "No personal notes yet",
+    "pl": "Nie ma jeszcze notatek osobistych"
+  },
+  "Notes feed unavailable": {
+    "ru": "Лента недоступна",
+    "en": "Notes feed unavailable",
+    "pl": "Strumień jest niedostępny"
+  },
+  "Saved to personal notes": {
+    "ru": "Сохранено в «Личные заметки»",
+    "en": "Saved to personal notes",
+    "pl": "Zapisano w notatkach osobistych"
+  },
+  "Previous notes": {
+    "ru": "Новее",
+    "en": "Previous notes",
+    "pl": "Nowsze"
+  },
+  "Older notes": {
+    "ru": "Старее",
+    "en": "Older notes",
+    "pl": "Starsze"
+  },
   "Obsidian synchronized on the server.": {
     "ru": "Obsidian синхронизирован на сервере.",
     "en": "Obsidian synchronized on the server.",

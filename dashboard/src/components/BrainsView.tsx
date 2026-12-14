@@ -1,4 +1,5 @@
 import { UiLocale, useUiLabels } from "../i18n/ui";
+import { createPortal } from "react-dom";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Brain,
@@ -16,6 +17,7 @@ import {
   Plus,
   Settings2,
   MessageSquare,
+  Minus,
   Network,
   Pencil,
   Radio,
@@ -27,6 +29,7 @@ import {
 } from "lucide-react";
 import { api, type BrainItem, type BrainSearchHit, type BrainSyncStatus, type GitRemoteStatus, type GraphResponse } from "../api/client";
 import { MarkdownText } from "./MarkdownText";
+import { PersonalNotesFeed } from "./PersonalNotesFeed";
 import { NoteDraftReview } from "./NoteDraftReview";
 import { fileExtension, fileKind, formatFileSize, librarySection, splitLibrary, PERSONAL_NOTES_FOLDER, type LibraryFile, type LibrarySection } from "./brainLibrary";
 
@@ -65,9 +68,13 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   const lang = useContext(UiLocale);
   const [newBrain, setNewBrain] = useState("");
   const [graph, setGraph] = useState<GraphResponse | null>(null);
-  const [leftMode, setLeftMode] = useState<"tree" | "graph">("tree");
+  const [leftMode, setLeftMode] = useState<"tree" | "graph" | "feed">("tree");
+  const [graphDocument, setGraphDocument] = useState(false);
+  const wideGraph = leftMode === "graph" && !graphDocument;
   const [listing, setListing] = useState<{ brain: string; files: LibraryFile[] } | null>(null);
   const [listingError, setListingError] = useState(false);
+  const listingSequence = useRef(0);
+  const [feedRevision, setFeedRevision] = useState(0);
   const [section, setSection] = useState<LibrarySection>("notes");
   const [showCreate, setShowCreate] = useState(false);
   const [newNote, setNewNote] = useState<{ brain: string; title: string; body: string } | null>(null);
@@ -75,6 +82,10 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   const [draftSource, setDraftSource] = useState<{ brain: string; path: string; content: string } | null>(null);
   const [shownPerFolder, setShownPerFolder] = useState<Record<string, number>>({});
   const [hoveredNode, setHoveredNode] = useState<string>("");
+  const [graphZoom, setGraphZoom] = useState(100);
+  const graphZoomValue = useRef(100);
+  const graphViewport = useRef<HTMLDivElement | null>(null);
+  const [graphLabel, setGraphLabel] = useState<{ text: string; left: number; top: number } | null>(null);
   const readerRef = useRef<HTMLElement | null>(null);
   const readSequence = useRef(0);
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
@@ -231,7 +242,9 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   };
 
   const loadGraph = useCallback(async () => {
+    const seq = ++listingSequence.current;
     const [g, cf] = await Promise.allSettled([api.getBrainGraph(), api.listCloudFiles()]);
+    if (seq !== listingSequence.current) return;
     if (g.status === "fulfilled") setGraph(g.value);
     if (cf.status === "fulfilled") setListing(cf.value);
     setListingError(cf.status === "rejected");
@@ -266,6 +279,8 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   currentDocument.current = `${fileBrain}/${selectedPath}`;
   const ready = !reading && !fileError && fileBrain === activeBrain;
   const dirty = ready && kind === "text" && editorContent !== savedContent;
+  const readerMode = useRef(editorMode);
+  readerMode.current = editorMode;
   const canLeave = () => !saving && !deleteLock.current && (!dirty || window.confirm(ui("Discard unsaved changes?")));
   const listSections: { id: LibrarySection; label: string; icon: typeof Folder }[] = [
     {id: "notes", label: ui("Notes"), icon: FileText},
@@ -301,6 +316,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
 
   const openFile = (path: string) => {
     if (path.startsWith("unresolved:") || !canLeave()) return;
+    if (leftMode === "graph") setGraphDocument(true);
     setSearchOpen(false);
     setSearchQuery("");
     setSection(librarySection(path));
@@ -313,6 +329,13 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   };
 
   useEffect(() => {
+    if (leftMode === "graph" && graphDocument && window.matchMedia("(max-width: 1023px)").matches) {
+      readerRef.current?.scrollIntoView({ block: "start" });
+    }
+  }, [leftMode, graphDocument]);
+
+  useEffect(() => {
+    setGraphDocument(false);
     setSection("notes");
     setCollapsedFolders({});
     setShownPerFolder({});
@@ -362,6 +385,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
         setSavedNotice(true);
         window.setTimeout(() => setSavedNotice(false), 1500);
       }
+      setFeedRevision((revision) => revision + 1);
       await loadGraph();
     } catch (err) {
       setError(err instanceof Error ? err.message : ui("Unable to save file"));
@@ -382,8 +406,16 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
     try {
       await api.deleteBrainNote(path, brain, fileVersion.sha256);
       setSearchResults((items) => items.filter((item) => item.path !== path));
-      if (currentDocument.current === `${brain}/${path}`) await readFile(NOTE_INDEX, brain);
-      await loadGraph();
+      setListing((current) => current?.brain === brain
+        ? { ...current, files: current.files.filter((file) => file.path !== path) }
+        : current);
+      setFeedRevision((revision) => revision + 1);
+      const refreshing = loadGraph();
+      if (currentDocument.current === `${brain}/${path}`) {
+        if (leftMode === "graph") setGraphDocument(false);
+        await readFile(NOTE_INDEX, brain);
+      }
+      await refreshing;
       void onUpdated().catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : ui("Could not move note to trash."));
@@ -392,6 +424,50 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
       setDeleting(false);
     }
   };
+
+  const hideGraphLabel = useCallback(() => { setHoveredNode(""); setGraphLabel(null); }, []);
+  const showGraphLabel = (node: SVGGElement, id: string, text: string) => {
+    const rect = node.getBoundingClientRect();
+    setHoveredNode(id);
+    const width = Math.min(240, window.innerWidth - 16);
+    setGraphLabel({ text, left: Math.max(8, Math.min(rect.right + 8, window.innerWidth - width - 8)),
+      top: Math.max(8, Math.min(rect.top, window.innerHeight - 62)) });
+  };
+  const changeGraphZoom = useCallback((next: number, cursor?: { x: number; y: number }) => {
+    const zoom = Math.max(50, Math.min(250, next));
+    if (graphZoomValue.current === zoom) return;
+    const pane = graphViewport.current;
+    const rect = pane?.getBoundingClientRect();
+    const dx = cursor && rect ? cursor.x - rect.left : (pane?.clientWidth ?? 0) / 2;
+    const dy = cursor && rect ? cursor.y - rect.top : (pane?.clientHeight ?? 0) / 2;
+    const x = pane ? (pane.scrollLeft + dx) / pane.scrollWidth : .5;
+    const y = pane ? (pane.scrollTop + dy) / pane.scrollHeight : .5;
+    graphZoomValue.current = zoom;
+    setGraphZoom(zoom);
+    hideGraphLabel();
+    window.requestAnimationFrame(() => {
+      if (pane?.isConnected && graphZoomValue.current === zoom) {
+        pane.scrollLeft = pane.scrollWidth * x - dx;
+        pane.scrollTop = pane.scrollHeight * y - dy;
+      }
+    });
+  }, [hideGraphLabel]);
+
+  useEffect(() => {
+    const pane = graphViewport.current;
+    if (leftMode !== "graph" || !pane) return;
+    const onWheel = (event: WheelEvent) => {
+      // Horizontal scrolling remains available for panning; leave browser zoom shortcuts alone.
+      if (event.shiftKey || event.ctrlKey || event.metaKey || !event.deltaY || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      event.preventDefault();
+      const units = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 :
+        event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? pane.clientHeight : 1;
+      const step = Math.min(25, Math.max(1, Math.round(Math.abs(event.deltaY) * units / 4)));
+      changeGraphZoom(graphZoomValue.current - Math.sign(event.deltaY) * step, { x: event.clientX, y: event.clientY });
+    };
+    pane.addEventListener("wheel", onWheel, { passive: false });
+    return () => pane.removeEventListener("wheel", onWheel);
+  }, [leftMode, changeGraphZoom]);
 
   // Deterministic circular/radial layout for lightweight offline SVG Knowledge Graph
   const layout = useMemo(() => {
@@ -477,22 +553,35 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(250px,0.75fr)_minmax(0,1.75fr)] xl:grid-cols-[330px_minmax(0,1fr)]">
+      <div className={`grid gap-4 ${wideGraph ? "grid-cols-1" : leftMode === "graph"
+        ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
+        : "lg:grid-cols-[minmax(250px,0.75fr)_minmax(0,1.75fr)] xl:grid-cols-[330px_minmax(0,1fr)]"}`}>
         <aside aria-label={ui("Library")} className="min-w-0 self-start overflow-visible rounded-2xl border border-j-border/55 bg-j-surface">
           <div className="space-y-3 border-b border-j-border/45 p-3.5 sm:p-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-j-text"><LibraryBig className="h-4 w-4 text-j-accent" />{ui("Library")}</h2>
-              <button type="button" onClick={() => setLeftMode(leftMode === "graph" ? "tree" : "graph")} aria-pressed={leftMode === "graph"}
-                className={`${BUTTON} ${leftMode === "graph" ? "border-j-brand bg-j-brand/10 text-j-accent" : ""}`}>
-                <Network className="h-3.5 w-3.5" />{ui("Граф")}
-              </button>
+            <div role="group" aria-label={ui("Second Brain views")} className="flex flex-wrap gap-2">
+              {([
+                ["tree", "Library", LibraryBig],
+                ["graph", "Граф", Network],
+                ["feed", "Notes feed", FileText],
+              ] as const).map(([mode, label, Icon]) => (
+                <button type="button" key={mode} onClick={() => {
+                  if (mode !== leftMode) {
+                    if (mode === "graph") { setGraphDocument(false); graphZoomValue.current = 100; setGraphZoom(100); }
+                    hideGraphLabel();
+                    setLeftMode(mode);
+                  }
+                }} aria-pressed={leftMode === mode}
+                  className={`${BUTTON} ${leftMode === mode ? "border-j-brand bg-j-brand/10 text-j-accent" : ""}`}>
+                  <Icon aria-hidden="true" className="h-3.5 w-3.5" />{ui(label)}
+                </button>
+              ))}
             </div>
-            <button type="button" className={BUTTON}
+            {leftMode !== "feed" && <button type="button" className={BUTTON}
               onClick={() => setNewNote({brain: activeBrain, title: "", body: ""})}
               disabled={creatingNote || newNote?.brain === activeBrain}>
               <Plus className="h-3.5 w-3.5" />{ui("Create personal note")}
-            </button>
-            {newNote?.brain === activeBrain && (
+            </button>}
+            {leftMode !== "feed" && newNote?.brain === activeBrain && (
               <form onSubmit={handleCreatePersonalNote} className="grid gap-2">
                 <input className={FIELD} required maxLength={200} value={newNote.title} autoFocus
                   aria-label={ui("Personal note title")} placeholder={ui("Personal note title")}
@@ -506,15 +595,15 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                 </div>
               </form>
             )}
-            <div className="relative">
+            {leftMode !== "feed" && <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-j-muted" />
               <input type="search" aria-label={ui("Search notes")} placeholder={ui("Search notes")}
                 value={searchQuery} onFocus={() => setSearchOpen(true)}
                 onChange={(e) => { setSearchQuery(e.target.value); setSearchOpen(true); }}
                 onKeyDown={(e) => { if (e.key === "Escape") setSearchOpen(false); }}
                 className={`${FIELD} w-full py-2 pl-9`} />
-            </div>
-            {searchOpen && searchQuery.trim() && (
+            </div>}
+            {leftMode !== "feed" && searchOpen && searchQuery.trim() && (
               <div className="max-h-64 overflow-y-auto rounded-lg border border-j-border/55 bg-j-card p-1" aria-label={ui("Search results")}>
                 {isSearching || searchFailed || searchResults.length === 0 ? (
                   <p role="status" className="px-2.5 py-2 text-xs text-j-secondary">
@@ -543,7 +632,13 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
               </div>
             )}
           </div>
-          {leftMode === "tree" ? (
+          {leftMode === "feed" ? (
+            <PersonalNotesFeed key={activeBrain} brain={activeBrain} vaultRevision={feedRevision} openFile={openFile} onCreated={loadGraph}
+              lockedPath={editorMode === "edit" || dirty || saving || deleting ? selectedPath : undefined}
+              onStatusChanged={(path) => {
+                if (currentDocument.current === `${activeBrain}/${path}` && readerMode.current === "preview") void readFile(path, activeBrain);
+              }} />
+          ) : leftMode === "tree" ? (
             <div className="max-h-[min(52vh,38rem)] min-h-44 overflow-y-auto px-2 py-2.5 lg:max-h-[min(65vh,43rem)] sm:px-2.5">
               {section === "notes" && (
                 <div className="mb-2.5 border-b border-j-border/40 px-1 pb-2.5">
@@ -603,7 +698,27 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
             </div>
           ) : (
             <div className="p-2.5">
-              <svg viewBox="0 0 520 360" className="w-full rounded-lg border border-j-border/40 bg-j-background" aria-label={ui("Knowledge graph")}>
+              <div role="group" aria-label={ui("Graph zoom")} className="mb-2 flex items-center gap-1.5">
+                <button type="button" className={BUTTON} aria-label={ui("Zoom graph out")}
+                  disabled={graphZoom <= 50} onClick={() => changeGraphZoom(graphZoom - 25)}>
+                  <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button type="button" className={BUTTON} title={ui("Reset graph zoom")}
+                  aria-label={ui("Reset graph zoom") + " (" + graphZoom + "%)"}
+                  onClick={() => changeGraphZoom(100)}>{graphZoom}%</button>
+                <button type="button" className={BUTTON} aria-label={ui("Zoom graph in")}
+                  disabled={graphZoom >= 250} onClick={() => changeGraphZoom(graphZoom + 25)}>
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+              <div ref={graphViewport} tabIndex={0} onScroll={hideGraphLabel}
+                className={`overflow-auto rounded-lg border border-j-border/40 bg-j-background ${wideGraph ? "h-[clamp(22rem,70vh,56rem)]" : "h-72"}`}
+                aria-label={ui("Knowledge graph")}>
+                <div className="flex items-center justify-center"
+                  style={{width: `${Math.max(100, graphZoom)}%`, height: `${Math.max(100, graphZoom)}%`}}>
+                  <svg viewBox="0 0 520 360" className="block shrink-0" style={{
+                    width: `${Math.min(100, graphZoom)}%`, height: `${Math.min(100, graphZoom)}%`,
+                  }} aria-label={ui("Knowledge graph")}>
                 {(visibleGraph?.edges ?? []).map((e, i) => {
                   const a = layout[e.source], b = layout[e.target];
                   return a && b ? <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="var(--j-border)" strokeWidth={1.15} /> : null;
@@ -611,24 +726,36 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                 {(visibleGraph?.nodes ?? []).map((n) => {
                   const pt = layout[n.id];
                   if (!pt) return null;
-                  const selected = n.id === selectedPath;
+                  const selected = graphDocument && n.id === selectedPath;
                   return (
-                    <g key={n.id} tabIndex={n.exists ? 0 : undefined} role={n.exists ? "button" : undefined} aria-label={n.label}
-                      onFocus={() => setHoveredNode(n.id)} onBlur={() => setHoveredNode("")}
-                      onMouseEnter={() => setHoveredNode(n.id)} onMouseLeave={() => setHoveredNode("")}
-                      onClick={() => n.exists && openFile(n.id)}
-                      onKeyDown={(e) => { if (n.exists && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openFile(n.id); } }}
+                    <g key={n.id} tabIndex={0} role={n.exists ? "button" : "img"} aria-label={n.label}
+                      onFocus={(e) => showGraphLabel(e.currentTarget, n.id, n.label)} onBlur={hideGraphLabel}
+                      onMouseEnter={(e) => showGraphLabel(e.currentTarget, n.id, n.label)} onMouseLeave={hideGraphLabel}
+                      onClick={() => { hideGraphLabel(); if (n.exists) openFile(n.id); }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") hideGraphLabel();
+                        if (n.exists && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault(); hideGraphLabel(); openFile(n.id);
+                        }
+                      }}
                       className={n.exists ? "cursor-pointer" : ""}>
-                      <title>{n.label}</title>
+                      <circle cx={pt.x} cy={pt.y} r={9} fill="transparent" />
                       <circle cx={pt.x} cy={pt.y} r={selected ? 9 : Math.min(8, 4.5 + n.degree)}
                         fill={GROUP_COLORS[n.group] ?? "var(--j-accent)"} stroke={selected ? "var(--j-text)" : "var(--j-background)"} strokeWidth={selected ? 2 : 1} />
                     </g>
                   );
                 })}
                 {!visibleGraph?.nodes.length && <text x="260" y="180" textAnchor="middle" fill="var(--j-muted)" fontSize="16">{ui("No notes in graph")}</text>}
-              </svg>
+                  </svg>
+                </div>
+              </div>
+              {graphLabel && createPortal(
+                <span role="tooltip" className="pointer-events-none fixed z-50 max-w-[min(240px,calc(100vw_-_16px))] break-words rounded-md border border-j-border bg-j-card px-2.5 py-1.5 text-xs font-medium text-j-text shadow-lg"
+                  style={{ left: graphLabel.left, top: graphLabel.top }}>{graphLabel.text}</span>,
+                document.body,
+              )}
               <p className="min-h-8 truncate px-1 pt-2 text-xs text-j-secondary">
-                {visibleGraph?.nodes.find((n) => n.id === (hoveredNode || selectedPath))?.label || ui("Select a node to open its note")}
+                {visibleGraph?.nodes.find((n) => n.id === (hoveredNode || (graphDocument ? selectedPath : "")))?.label || ui("Select a node to open its note")}
               </p>
             </div>
           )}
@@ -638,9 +765,19 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
           </footer>
         </aside>
 
-        <section ref={readerRef} aria-label={ui("Document viewer")} className="min-w-0 self-start overflow-hidden rounded-2xl border border-j-border/55 bg-j-surface scroll-mt-4">
+        {!wideGraph && <section ref={readerRef} aria-label={ui("Document viewer")} className="min-w-0 self-start overflow-hidden rounded-2xl border border-j-border/55 bg-j-surface scroll-mt-4">
           <div className="space-y-3 border-b border-j-border/45 p-4 sm:p-5">
             <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-j-muted">
+              {leftMode === "graph" && (
+                <button type="button" className={`${BUTTON} ml-auto order-last`} onClick={() => {
+                  if (!canLeave()) return;
+                  if (dirty) setEditorContent(savedContent);
+                  setGraphDocument(false);
+                  hideGraphLabel();
+                }}>
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />{ui("Expand graph")}
+                </button>
+              )}
               <Folder className="h-3.5 w-3.5 shrink-0 text-j-accent" />
               <span className="truncate" title={selectedPath}>{[activeBrain, ...selectedPath.split("/").slice(0, -1)].join(" / ")}</span>
             </div>
@@ -740,7 +877,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
               </div>
             </article>
           )}
-        </section>
+        </section>}
       </div>
 
       {draftSource && draftSource.brain === activeBrain && draftSource.path === selectedPath && draftSource.content === savedContent && (

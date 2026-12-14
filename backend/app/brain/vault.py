@@ -319,15 +319,23 @@ class VaultManager:
         *,
         expected_mtime: float | None = None,
         expected_sha256: str | None = None,
+        preserve_note_date: bool = False,
+        expected_missing: bool = False,
     ) -> Path:
         """Conflict-safe write that rejects overwriting external Obsidian edits."""
         with self._note_write_lock:
-            return self._write_text_checked(brain_name, rel_path, content, expected_mtime, expected_sha256)
+            return self._write_text_checked(brain_name, rel_path, content, expected_mtime, expected_sha256,
+                                            preserve_note_date, expected_missing)
 
-    def _write_text_checked(self, brain_name, rel_path, content, expected_mtime, expected_sha256) -> Path:
+    def _write_text_checked(self, brain_name, rel_path, content, expected_mtime, expected_sha256,
+                            preserve_note_date=False, expected_missing=False) -> Path:
         root = self.brain_path(brain_name)
         target = safe_resolve(root, rel_path)
         self._guard_note_recreation(brain_name, root, target)
+        if expected_missing and (expected_mtime is not None or expected_sha256 is not None):
+            raise ValueError("Specify either expected missing or an existing version")
+        if expected_missing and (target.exists() or target != root / rel_path):
+            raise VaultConflictError("The note already exists. No file was overwritten.")
         if (expected_mtime is not None or expected_sha256 is not None) and not target.exists():
             raise VaultConflictError(
                 f"Conflict detected for '{rel_path}': file was deleted or moved externally."
@@ -345,6 +353,16 @@ class VaultManager:
                     raise VaultConflictError(
                         f"Conflict detected for '{rel_path}': file content changed externally."
                     )
+        if preserve_note_date and target.is_file():
+            created = self.personal_note_date(brain_name, rel_path, target.stat())
+            if created is not None:
+                date_path = self._personal_note_date_path(brain_name, rel_path)
+                date_path.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    with date_path.open("x", encoding="ascii") as handle:
+                        handle.write(str(created))
+                except FileExistsError:
+                    pass
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent,
                                          prefix=".jarvis-note-", delete=False) as handle:
@@ -354,7 +372,13 @@ class VaultManager:
                 if target.is_file():
                     os.fchmod(handle.fileno(), target.stat().st_mode & 0o777)
                 handle.close()
-                tmp.replace(target)
+                if expected_missing:
+                    try:
+                        os.link(tmp, target)
+                    except FileExistsError as exc:
+                        raise VaultConflictError("The note already exists. No file was overwritten.") from exc
+                else:
+                    tmp.replace(target)
             finally:
                 tmp.unlink(missing_ok=True)
         return target
