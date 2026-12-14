@@ -1,3 +1,4 @@
+import { noteFeedQuery } from "../utils/noteFeedFilters";
 import type { MediaCommandResult, MediaDevice, MediaPreferences, SharedMediaService } from "../utils/mediaCommands";
 import type { AppLanguage } from "../utils/appLanguage";
 import { Platform } from "react-native";
@@ -11,6 +12,9 @@ import type {
   FileUploadResult,
   KanbanTask,
   MessageItem,
+  MobileNoteCollection,
+  MobileNotesPage,
+  PersonalNoteFilters,
   ProvidersResponse,
   ReminderItem,
   RunMode,
@@ -191,26 +195,40 @@ export class JarvisApiClient {
     );
   };
 
+  listPersonalNotes = (brain: string, filters: PersonalNoteFilters, offset = 0) =>
+    this.requestJson<MobileNotesPage>(`/api/brain/notes?${noteFeedQuery(brain, filters, offset)}`, { cache: "no-store" });
+
+  listNoteCollections = (brain: string) =>
+    this.requestJson<{ brain: string; collections: MobileNoteCollection[] }>(
+      `/api/brain/notes/collections?brain=${encodeURIComponent(brain)}`, { cache: "no-store" },
+    );
+
   getBrainGraph = (brain?: string) => {
     const qs = brain ? `?brain=${encodeURIComponent(brain)}` : "";
     return this.requestJson<BrainGraphResponse>(`/api/brain/graph${qs}`);
   };
 
+  updatePersonalNoteStatus = (path: string, brain: string, status: PersonalNoteFilters["view"], expectedSha256: string) =>
+    this.requestJson<{ ok: boolean }>(`/api/brain/notes/status?brain=${encodeURIComponent(brain)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ path, status, expected_sha256: expectedSha256 }),
+    });
+
   readBrainFile = (path: string, brain?: string) => {
     const params = new URLSearchParams({ path });
     if (brain) params.set("brain", brain);
-    return this.requestJson<{ brain: string; path: string; content: string; sha256?: string; can_delete?: boolean }>(
-      `/api/brain/file?${params.toString()}`
+    return this.requestJson<{ brain: string; path: string; content: string; sha256?: string; can_delete?: boolean; note_status?: PersonalNoteFilters["view"] | null }>(
+      `/api/brain/file?${params.toString()}`, { cache: "no-store" }
     );
   };
 
-  writeBrainFile = (path: string, content: string, brain?: string, expectedSha256?: string) => {
+  writeBrainFile = (path: string, content: string, brain?: string, expectedSha256?: string, expectedMissing?: boolean) => {
     const qs = brain ? `?brain=${encodeURIComponent(brain)}` : "";
     return this.requestJson<{ ok: boolean; path: string; sha256?: string; mtime?: number }>(
       `/api/brain/file${qs}`,
       {
         method: "PUT",
-        body: JSON.stringify({ path, content, expected_sha256: expectedSha256 }),
+        body: JSON.stringify({ path, content, expected_sha256: expectedSha256, expected_missing: expectedMissing }),
       }
     );
   };
@@ -228,7 +246,7 @@ export class JarvisApiClient {
 
   getBrainManifest = (brain?: string) => {
     const qs = brain ? `?brain=${encodeURIComponent(brain)}` : "";
-    return this.requestJson<{ brain: string; files: import("../types/api").BrainManifestItem[]; truncated?: boolean }>(
+    return this.requestJson<{ brain: string; files: import("../types/api").BrainManifestItem[]; truncated?: boolean; write_create_only?: boolean }>(
       `/api/brain/manifest${qs}`
     );
   };

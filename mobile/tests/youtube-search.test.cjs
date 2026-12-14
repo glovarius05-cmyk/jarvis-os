@@ -62,6 +62,7 @@ function makeClient(fetch) {
   return loadTs("api/client.ts", {
     URL, AbortController, setTimeout, clearTimeout, fetch,
     require(name) {
+      if (name === "../utils/noteFeedFilters") return {};
       if (name === "../utils/youtubeSearch") return yt;
       if (name === "react-native") return { Platform: { OS: "android" } };
       throw new Error(name);

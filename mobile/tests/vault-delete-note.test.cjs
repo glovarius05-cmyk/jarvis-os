@@ -13,6 +13,7 @@ test("Android sends one authenticated DELETE for the exact displayed note versio
   vm.runInNewContext(code, {
     exports, URL, URLSearchParams, AbortController, setTimeout, clearTimeout,
     require(name) {
+      if (name === "../utils/noteFeedFilters") return {};
       if (name === "react-native") return {Platform:{OS:"android"}};
       if (name === "../utils/youtubeSearch") return {};
       throw Error(name);

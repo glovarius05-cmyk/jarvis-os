@@ -100,6 +100,37 @@ export interface BrainManifestItem {
   sha256: string;
 }
 
+export type PersonalNotesView = "active" | "pinned" | "archived";
+
+export interface PersonalNoteFilters {
+  q: string;
+  tag: string;
+  day: string | null;
+  view: PersonalNotesView;
+  open_tasks: boolean;
+}
+
+export interface MobileNoteCollection extends PersonalNoteFilters {
+  id: string;
+  name: string;
+}
+
+export interface MobileFeedNote {
+  path: string;
+  title: string;
+  preview: string;
+  tags: string[];
+  created_at: number;
+  status: PersonalNotesView;
+}
+
+export interface MobileNotesPage {
+  brain: string;
+  notes: MobileFeedNote[];
+  next_offset: number | null;
+  limited?: boolean;
+}
+
 export interface ObsidianSyncConfig {
   folderUri: string;
   folderName: string;
@@ -109,6 +140,7 @@ export interface ObsidianSyncConfig {
   lastSyncAt: number;
   lastSummary?: string;
   lastSyncErrors?: number;
+  lastSyncConflicts?: string[];
   knownHashes: Record<string, string>;
 }
 
@@ -117,6 +149,7 @@ export interface ObsidianSyncResult {
   downloaded: number;
   unchanged: number;
   errors: string[];
+  conflicts: string[];
   nextConfig: ObsidianSyncConfig;
 }
 

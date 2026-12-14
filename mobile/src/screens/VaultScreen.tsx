@@ -16,8 +16,10 @@ import {
   View,
 } from "react-native";
 import type { JarvisApiClient } from "../api/client";
+import { ObsidianConflictReview } from "./ObsidianConflictReview";
+import { PersonalNotesFeed } from "./PersonalNotesFeed";
 import { COLORS } from "../constants/theme";
-import type { BrainGraphNode, BrainItem, BrainSearchHit, ObsidianSyncConfig } from "../types/api";
+import type { BrainGraphNode, BrainItem, BrainSearchHit, ObsidianSyncConfig, PersonalNoteFilters } from "../types/api";
 
 interface Props {
   language: AppLanguage;
@@ -51,6 +53,8 @@ export function VaultScreen({
   onClearSyncFolder,
 }: Props) {
   const t = useCallback((label: string) => translate(language, label), [language]);
+  const [vaultView, setVaultView] = useState<"feed" | "library">("feed");
+  const [feedRevision, setFeedRevision] = useState(0);
   const [nodes, setNodes] = useState<BrainGraphNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
@@ -64,10 +68,15 @@ export function VaultScreen({
   const [deletingNote, setDeletingNote] = useState(false);
   const busyDelete = useRef(false);
   const noteSequence = useRef(0);
-  const [noteVersion, setNoteVersion] = useState<{ brain: string; path: string; sha256: string; canDelete: boolean } | null>(null);
+  const statusBusy = useRef(false);
+  const [changingStatus, setChangingStatus] = useState(false);
+  const [showConflicts, setShowConflicts] = useState(false);
+  const hasConflicts = !!syncConfig?.lastSyncConflicts?.length && syncConfig.brain === activeBrain;
+  useEffect(() => { setShowConflicts(false); }, [activeBrain, syncConfig?.folderUri, syncingVault]);
+  const [noteVersion, setNoteVersion] = useState<{ brain: string; path: string; sha256: string; canDelete: boolean; status?: PersonalNoteFilters["view"] | null } | null>(null);
 
   const closeNote = () => {
-    if (busyDelete.current || savingNote) return;
+    if (busyDelete.current || savingNote || statusBusy.current) return;
     noteSequence.current += 1;
     setSelectedPath(null);
     setNoteVersion(null);
@@ -90,6 +99,7 @@ export function VaultScreen({
   const [newBrainName, setNewBrainName] = useState("");
 
   const loadGraph = useCallback(async () => {
+    if (vaultView !== "library") return;
     setLoading(true);
     try {
       const res = await client.getBrainGraph(activeBrain);
@@ -99,7 +109,7 @@ export function VaultScreen({
     } finally {
       setLoading(false);
     }
-  }, [activeBrain, client, t]);
+  }, [activeBrain, client, t, vaultView]);
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -138,7 +148,7 @@ export function VaultScreen({
       const res = await client.readBrainFile(path, activeBrain);
       if (seq !== noteSequence.current) return;
       setNoteContent(res.content);
-      if (res.sha256) setNoteVersion({ brain: activeBrain, path, sha256: res.sha256, canDelete: res.can_delete === true });
+      if (res.sha256) setNoteVersion({ brain: activeBrain, path, sha256: res.sha256, canDelete: res.can_delete === true, status: res.note_status });
     } catch (e) {
       if (seq === noteSequence.current)
         setNoteContent(`${t("Не удалось прочитать заметку:")} ${e instanceof Error ? e.message : String(e)}`);
@@ -146,15 +156,16 @@ export function VaultScreen({
   };
 
   const handleSaveNote = async () => {
-    if (!selectedPath || savingNote || busyDelete.current) return;
+    if (!selectedPath || savingNote || busyDelete.current || !noteVersion || noteVersion.brain !== activeBrain || noteVersion.path !== selectedPath) return;
     const seq = noteSequence.current;
     setSavingNote(true);
     try {
-      const res = await client.writeBrainFile(selectedPath, noteContent, activeBrain, noteVersion?.sha256);
+      const res = await client.writeBrainFile(selectedPath, noteContent, activeBrain, noteVersion.sha256);
       if (seq === noteSequence.current) {
         setEditing(false);
         setNoteVersion((v) => v && res.sha256 ? { ...v, sha256: res.sha256 } : v);
       }
+      setFeedRevision(value => value + 1);
       await loadGraph();
     } catch (e) {
       Alert.alert(t("Ошибка сохранения"), e instanceof Error ? e.message : String(e));
@@ -163,16 +174,38 @@ export function VaultScreen({
     }
   };
 
+  const changeNoteStatus = async (status: PersonalNoteFilters["view"]) => {
+    const v = noteVersion;
+    if (!v?.status || !status || v.brain !== activeBrain || v.path !== selectedPath
+      || editing || savingNote || busyDelete.current || statusBusy.current || syncingVault) return;
+    const seq = noteSequence.current;
+    statusBusy.current = true;
+    setChangingStatus(true);
+    try {
+      await client.updatePersonalNoteStatus(v.path, v.brain, status, v.sha256);
+      setFeedRevision(value => value + 1);
+      if (seq === noteSequence.current) await openNote(v.path);
+    } catch (error) {
+      if (seq !== noteSequence.current) return;
+      const stale = typeof error === "object" && !!error && "status" in error && error.status === 409;
+      Alert.alert(t(stale ? "Заметка изменилась. Откройте её заново." : "Не удалось изменить статус заметки."));
+      if (stale) await openNote(v.path);
+    } finally {
+      statusBusy.current = false;
+      setChangingStatus(false);
+    }
+  };
+
   const confirmDeleteNote = () => {
     const v = noteVersion;
-    if (!v?.canDelete || v.brain !== activeBrain || v.path !== selectedPath || savingNote || busyDelete.current) return;
+    if (!v?.canDelete || v.brain !== activeBrain || v.path !== selectedPath || savingNote || busyDelete.current || statusBusy.current) return;
     const seq = noteSequence.current;
     Alert.alert(t("Переместить заметку в корзину?"), v.path + (editing ? "\n" + t("Несохранённые изменения будут потеряны.") : ""), [
       { text: t("Отмена"), style: "cancel" },
       {
         text: t("Удалить"), style: "destructive",
         onPress: async () => {
-          if (busyDelete.current || seq !== noteSequence.current) return;
+          if (busyDelete.current || statusBusy.current || seq !== noteSequence.current) return;
           busyDelete.current = true;
           setDeletingNote(true);
           try {
@@ -184,6 +217,7 @@ export function VaultScreen({
               setNoteContent("");
               setSearchHits(null);
             }
+            setFeedRevision(value => value + 1);
             await loadGraph();
             void onRefreshBrains().catch(() => {});
           } catch (e) {
@@ -209,6 +243,7 @@ export function VaultScreen({
       setNewNoteModal(false);
       setNewNotePath("");
       setNewNoteBody("");
+      setFeedRevision(value => value + 1);
       await loadGraph();
       await openNote(path);
     } catch (e) {
@@ -275,6 +310,18 @@ export function VaultScreen({
         </ScrollView>
 
         <View style={styles.searchRow}>
+          {([["feed", "Лента"], ["library", "Библиотека"]] as const).map(([id, label]) => (
+            <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: vaultView === id }}
+              onPress={() => setVaultView(id)} style={[styles.brainChip, vaultView === id && styles.brainChipActive]}>
+              <Text style={[styles.brainChipText, vaultView === id && styles.brainChipTextActive]}>{t(label)}</Text>
+            </Pressable>
+          ))}
+          {vaultView === "feed" && <Pressable onPress={() => setNewNoteModal(true)} style={styles.newNoteBtn}
+            accessibilityRole="button" accessibilityLabel={t("Новая заметка")}>
+            <Ionicons name="add" size={20} color="#09090b" />
+          </Pressable>}
+        </View>
+        {vaultView === "library" && <View style={styles.searchRow}>
           <View style={styles.searchBox}>
             <Ionicons name="search" size={16} color={COLORS.textMuted} />
             <TextInput
@@ -312,7 +359,7 @@ export function VaultScreen({
           <Pressable onPress={() => setNewNoteModal(true)} style={styles.newNoteBtn}>
             <Ionicons name="add" size={20} color="#09090b" />
           </Pressable>
-        </View>
+        </View>}
 
         {/* Android Local Obsidian Auto-Sync Bar */}
         <View style={styles.syncBar}>
@@ -326,6 +373,7 @@ export function VaultScreen({
                 {!syncConfig?.folderUri ? t("Выберите локальный Vault на телефоне для авто-синхронизации")
                   : syncingVault ? t("Синхронизация…")
                   : syncFeedback === "error" ? t("Ошибка синхронизации")
+                  : syncConfig.lastSyncConflicts?.length ? t("Есть конфликты: версии не перезаписаны")
                   : syncFeedback === "partial" || syncConfig.lastSyncErrors ? t("Синхронизация с ошибками")
                   : syncConfig.lastSyncAt ? `${t("Синхронизировано")} · ${new Date(syncConfig.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
                   : t("Готово к синхронизации")}
@@ -334,6 +382,11 @@ export function VaultScreen({
             </View>
           </Pressable>
 
+          {hasConflicts && !syncingVault && (
+            <Pressable accessibilityRole="button" style={styles.syncNowBtn} onPress={() => setShowConflicts(true)}>
+              <Text style={styles.editPillText}>{t("Сравнить версии")}</Text>
+            </Pressable>
+          )}
           {syncConfig?.folderUri && (
             <View style={styles.syncActions}>
               <Pressable
@@ -349,6 +402,7 @@ export function VaultScreen({
               <Pressable
                 onPress={async () => {
                   await onSyncNow();
+                  setFeedRevision(value => value + 1);
                   await loadGraph();
                 }}
                 disabled={syncingVault}
@@ -381,7 +435,11 @@ export function VaultScreen({
       </View>
 
       {/* Search Results OR Note List */}
-      {searchHits ? (
+      {vaultView === "feed" ? (
+        <PersonalNotesFeed key={activeBrain} brain={activeBrain} client={client} language={language}
+          revision={feedRevision + (syncConfig?.lastSyncAt ?? 0)} onOpen={(path) => void openNote(path)}
+          onLibrary={() => setVaultView("library")} />
+      ) : searchHits ? (
         <FlatList
           data={searchHits}
           keyExtractor={(item, idx) => `${item.path}_${idx}`}
@@ -445,25 +503,30 @@ export function VaultScreen({
         />
       )}
 
+      {showConflicts && hasConflicts && syncConfig && !syncingVault && (
+        <ObsidianConflictReview client={client} config={syncConfig} language={language}
+          onClose={() => setShowConflicts(false)} />
+      )}
+
       {/* Note Viewer / Editor Modal */}
       <Modal visible={selectedPath !== null} animationType="slide" onRequestClose={closeNote}>
         <View style={styles.modalContainer}>
           <View style={styles.modalHeader}>
-            <Pressable onPress={closeNote} disabled={deletingNote || savingNote} style={styles.modalBtn}>
+            <Pressable onPress={closeNote} disabled={deletingNote || savingNote || changingStatus} style={styles.modalBtn}>
               <Ionicons name="chevron-down" size={22} color={COLORS.text} />
             </Pressable>
             <Text numberOfLines={1} style={styles.modalTitle}>
               {selectedPath}
             </Text>
             {noteVersion?.canDelete && noteVersion.brain === activeBrain && noteVersion.path === selectedPath && (
-              <Pressable onPress={confirmDeleteNote} disabled={savingNote || deletingNote}
+              <Pressable onPress={confirmDeleteNote} disabled={savingNote || deletingNote || changingStatus}
                 accessibilityRole="button" accessibilityLabel={t("Удалить заметку")} hitSlop={8} style={styles.modalBtn}>
                 {deletingNote ? <ActivityIndicator size="small" color={COLORS.rose} /> :
                   <Ionicons name="trash-outline" size={20} color={COLORS.rose} />}
               </Pressable>
             )}
             {editing ? (
-              <Pressable onPress={handleSaveNote} disabled={savingNote || deletingNote} style={styles.savePill}>
+              <Pressable onPress={handleSaveNote} disabled={savingNote || deletingNote || changingStatus} style={styles.savePill}>
                 {savingNote ? (
                   <ActivityIndicator size="small" color="#09090b" />
                 ) : (
@@ -471,13 +534,28 @@ export function VaultScreen({
                 )}
               </Pressable>
             ) : (
-              <Pressable onPress={() => setEditing(true)} disabled={deletingNote} style={styles.editPill}>
+              <Pressable onPress={() => setEditing(true)} disabled={deletingNote || changingStatus || !noteVersion} style={styles.editPill}>
                 <Ionicons name="create-outline" size={16} color={COLORS.amber} />
                 <Text style={styles.editPillText}>{t("Править")}</Text>
               </Pressable>
             )}
           </View>
 
+          {!editing && noteVersion?.status && noteVersion.brain === activeBrain && noteVersion.path === selectedPath && (
+            <View style={[styles.syncActions, { padding: 12, flexWrap: "wrap" }]}>
+              {changingStatus ? <ActivityIndicator accessibilityLabel={t("Сохранение…")} /> :
+                (noteVersion.status === "archived"
+                  ? ([["active", "Вернуть из архива"]] as const)
+                  : ([[noteVersion.status === "pinned" ? "active" : "pinned",
+                       noteVersion.status === "pinned" ? "Открепить" : "Закрепить"], ["archived", "В архив"]] as const)
+                ).map(([status, label]) => (
+                  <Pressable key={status} accessibilityRole="button" style={styles.editPill}
+                    disabled={deletingNote || savingNote || syncingVault} onPress={() => void changeNoteStatus(status)}>
+                    <Text style={styles.editPillText}>{t(label)}</Text>
+                  </Pressable>
+                ))}
+            </View>
+          )}
           {editing ? (
             <TextInput
               value={noteContent}

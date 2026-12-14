@@ -99,7 +99,6 @@ interface LocalEntry {
   file: File;
   content: string;
   sha256: string;
-  mtimeMs: number;
 }
 
 const MAX_NOTE_BYTES = 2 * 1024 * 1024;
@@ -143,8 +142,7 @@ async function scanLocalVault(
         if (child.size > MAX_NOTE_BYTES) throw new Error("Note is too large for automatic sync");
         const content = await readLocalNote(child, deadline);
         const sha256 = sha256Utf8(content);
-        const mtimeMs = child.modificationTime || 0;
-        out.set(rel, { relPath: rel, file: child, content, sha256, mtimeMs });
+        out.set(rel, { relPath: rel, file: child, content, sha256 });
       } catch {
         unreadable.add(rel);
       }
@@ -172,6 +170,42 @@ function writeLocalNote(rootDir: Directory, relPath: string, content: string, up
   const target = existingFile || cur.createFile(filename, "application/octet-stream");
   if (target.name !== filename) throw new Error("Android storage returned a different filename");
   target.write(content);
+}
+
+// Compare on demand. Do not persist note content or mutate either side.
+export async function readObsidianConflict(
+  client: JarvisApiClient, config: ObsidianSyncConfig, path: string,
+): Promise<{ local: string | null; server: string | null }> {
+  if (!config.lastSyncConflicts?.includes(path) || !safeSyncPath(path) || !isNoteFile(path)) {
+    throw new Error("Invalid conflict path");
+  }
+  const readLocal = async () => {
+    let dir = new Directory(config.folderUri);
+    if (!dir.exists) throw new Error("Cannot access the Obsidian folder");
+    const parts = path.split("/");
+    const filename = parts.pop();
+    for (const part of parts) {
+      const next = dir.list().find((entry): entry is Directory => entry instanceof Directory && entry.name === part);
+      if (!next) return null;
+      dir = next;
+    }
+    const file = dir.list().find((entry): entry is File => entry instanceof File && entry.name === filename);
+    if (!file) return null;
+    if (file.size > MAX_NOTE_BYTES) throw new Error("Note is too large for comparison");
+    return readLocalNote(file, Date.now() + 8_000);
+  };
+  const readServer = async () => {
+    try {
+      const { content } = await client.readBrainFile(path, config.brain);
+      if (content.length > MAX_NOTE_BYTES) throw new Error("Note is too large for comparison");
+      return content;
+    } catch (error) {
+      if (error && typeof error === "object" && "status" in error && error.status === 404) return null;
+      throw error;
+    }
+  };
+  const [local, server] = await Promise.all([readLocal(), readServer()]);
+  return { local, server };
 }
 
 export async function pickObsidianVaultFolder(): Promise<{ uri: string; name: string } | null> {
@@ -204,6 +238,7 @@ export async function syncObsidianVault(
   let downloaded = 0;
   let unchanged = 0;
   const errors: string[] = [...unreadable].map((p) => `${p}: cannot read local note`);
+  const conflicts: string[] = [];
 
   for (const relPath of allPaths) {
     if (Date.now() >= deadline) {
@@ -217,10 +252,14 @@ export async function syncObsidianVault(
 
     try {
       if (loc && !rem) {
-        const res = await client.writeBrainFile(relPath, loc.content, config.brain);
+        if (prevHash) { conflicts.push(relPath); continue; }
+        if (!remoteResp.write_create_only) throw new Error("Update the server to safely upload new notes");
+        if (sha256Utf8(await readLocalNote(loc.file, deadline)) !== loc.sha256) { conflicts.push(relPath); continue; }
+        const res = await client.writeBrainFile(relPath, loc.content, config.brain, undefined, true);
         nextHashes[relPath] = res.sha256 || loc.sha256;
         uploaded += 1;
       } else if (!loc && rem) {
+        if (prevHash) { conflicts.push(relPath); continue; }
         const remoteFile = await client.readBrainFile(relPath, config.brain);
         if (sha256Utf8(remoteFile.content) !== rem.sha256) throw new Error("Server note changed during sync");
         writeLocalNote(rootDir, relPath, remoteFile.content);
@@ -234,17 +273,12 @@ export async function syncObsidianVault(
         }
         const localChanged = prevHash ? loc.sha256 !== prevHash : true;
         const remoteChanged = prevHash ? rem.sha256 !== prevHash : true;
-        let pushLocal = false;
+        // Divergence without a common ancestor is also a conflict. Neither
+        // version is replaced, and the next run still uses the last shared hash.
+        if (localChanged && remoteChanged) { conflicts.push(relPath); continue; }
 
-        if (localChanged && !remoteChanged) {
-          pushLocal = true;
-        } else if (!localChanged && remoteChanged) {
-          pushLocal = false;
-        } else {
-          pushLocal = loc.mtimeMs > rem.mtime * 1000;
-        }
-
-        if (pushLocal) {
+        if (localChanged) {
+          if (sha256Utf8(await readLocalNote(loc.file, deadline)) !== loc.sha256) { conflicts.push(relPath); continue; }
           const res = await client.writeBrainFile(relPath, loc.content, config.brain, rem.sha256);
           nextHashes[relPath] = res.sha256 || loc.sha256;
           uploaded += 1;
@@ -258,7 +292,8 @@ export async function syncObsidianVault(
         }
       }
     } catch (e) {
-      errors.push(`${relPath}: ${e instanceof Error ? e.message : String(e)}`);
+      if (e && typeof e === "object" && "status" in e && e.status === 409) conflicts.push(relPath);
+      else errors.push(`${relPath}: ${e instanceof Error ? e.message : String(e)}`);
       // Preserve the last confirmed common hash for the next retry.
     }
   }
@@ -269,10 +304,12 @@ export async function syncObsidianVault(
     downloaded,
     unchanged,
     errors,
+    conflicts,
     nextConfig: {
       ...config,
-      lastSyncAt: errors.length ? config.lastSyncAt : Date.now(),
-      lastSyncErrors: errors.length,
+      lastSyncAt: errors.length || conflicts.length ? config.lastSyncAt : Date.now(),
+      lastSyncErrors: errors.length + conflicts.length,
+      lastSyncConflicts: conflicts.slice(0, 20),
       lastSummary: summary,
       knownHashes: nextHashes,
     },

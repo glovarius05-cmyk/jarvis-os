@@ -20,6 +20,7 @@ function loadClient(platform) {
   runInNewContext(compiled, {
     exports, URL, WebSocket: Socket,
     require(dependency) {
+      if (dependency === "../utils/noteFeedFilters") return {};
       assert.equal(dependency, "react-native");
       return { Platform: { OS: platform } };
     },

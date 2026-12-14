@@ -231,8 +231,14 @@ export default function App() {
         const res = await syncObsidianVault(client, { ...cfg, brain: cfg.brain || activeBrain });
         await saveObsidianSyncConfig(res.nextConfig);
         updateSyncConfig(res.nextConfig);
-        setSyncFeedback(res.errors.length ? "partial" : "success");
-        if (!silent && res.errors.length) {
+        setSyncFeedback(res.errors.length || res.conflicts.length ? "partial" : "success");
+        if (!silent && res.conflicts.length) {
+          Alert.alert(translate(lang, "Конфликт синхронизации"), [
+            translate(lang, "Ни одна сторона не перезаписана. Сравните версии на телефоне и сервере, сохраните одинаковый текст и повторите."),
+            res.conflicts.slice(0, 5).join("\n"),
+            res.conflicts.length > 5 ? `+${res.conflicts.length - 5}` : "",
+          ].filter(Boolean).join("\n\n"));
+        } else if (!silent && res.errors.length) {
           Alert.alert(translate(lang, "Синхронизация с ошибками"), res.errors[0]);
         }
       } catch (e) {
