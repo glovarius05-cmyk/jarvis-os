@@ -13,6 +13,7 @@ import {
   Search,
   Sparkles,
   Terminal,
+  Users,
   X,
 } from "lucide-react";
 import { api } from "../api/client";
@@ -35,6 +36,7 @@ interface CommandPaletteProps {
 
 const ICON_BY_PAGE: Record<string, typeof MessageSquare> = {
   chat: MessageSquare,
+  team: Users,
   brains: Brain,
   studio: Puzzle,
   models: Cpu,

@@ -18,6 +18,7 @@ import {
   Sun,
   Sunset,
   Terminal,
+  Users,
   X,
 } from "lucide-react";
 import { BrandMark } from "./components/BrandMark";
@@ -34,13 +35,14 @@ import { ModelsView } from "./components/ModelsView";
 import { OnboardingModal } from "./components/OnboardingModal";
 import { StudioView } from "./components/StudioView";
 import { TasksView } from "./components/TasksView";
+import { TeamView, teamWorkspaceOrigin } from "./components/TeamView";
 import { TerminalView } from "./components/TerminalView";
 import { useChatSocket } from "./hooks/useChatSocket";
 import { isUiLang, translate, UI_LANG_STORAGE_KEY, UI_LANGUAGES, type UiLang } from "./i18n";
 
 import { isMusicProvider, MEDIA_PROVIDER_NAMES, MUSIC_PROVIDERS, readMusicProvider, saveMusicProvider } from "./mediaSearch";
 
-type PageId = "chat" | "brains" | "studio" | "models" | "connections" | "tasks" | "learn" | "channels" | "terminal" | "settings";
+type PageId = "chat" | "team" | "brains" | "studio" | "models" | "connections" | "tasks" | "learn" | "channels" | "terminal" | "settings";
 
 export function App() {
   const [musicProvider, setMusicProvider] = useState(readMusicProvider);
@@ -137,8 +139,10 @@ export function App() {
     onBackgroundUpdate: () => setBgRefreshTick((n) => n + 1),
   });
 
+  const teamOrigin = teamWorkspaceOrigin(status?.team?.workspace_url, window.location.hostname);
   const navItems: { id: PageId; label: string; icon: typeof MessageSquare }[] = [
     { id: "chat", label: t("nav.chat"), icon: MessageSquare },
+    ...(teamOrigin ? [{ id: "team" as const, label: t("nav.team"), icon: Users }] : []),
     { id: "brains", label: t("nav.brains"), icon: Brain },
     { id: "studio", label: t("nav.studio"), icon: Puzzle },
     { id: "models", label: t("nav.models"), icon: Cpu },
@@ -262,7 +266,7 @@ export function App() {
           </button>
         )}
 
-        <nav className={`flex flex-1 flex-col gap-1 ${sidebarCollapsed ? "w-full items-center" : ""}`}>
+        <nav className={`flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto ${sidebarCollapsed ? "w-full items-center" : ""}`}>
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = page === item.id;
@@ -273,6 +277,8 @@ export function App() {
                   setPage(item.id);
                   setMobileNavOpen(false);
                 }}
+                aria-label={item.label}
+                aria-current={active ? "page" : undefined}
                 title={sidebarCollapsed ? item.label : undefined}
                 className={`flex items-center rounded-xl transition ${
                   sidebarCollapsed
@@ -340,6 +346,7 @@ export function App() {
             t={t}
           />
         )}
+        {page === "team" && <TeamView origin={teamOrigin} t={t} />}
         {page === "brains" && (
           <BrainsView
             activeBrain={activeBrain}

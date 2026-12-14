@@ -65,6 +65,28 @@ def _release_identity() -> dict[str, str]:
     return {"revision": revision} if re.fullmatch(r"[0-9a-f]{40}", revision) else {}
 
 
+def _team_workspace(allowed_hosts: set[str]) -> dict[str, dict[str, str]]:
+    """Advertise only the operator's canonical HTTPS origin, never an invite or token."""
+    origin = os.getenv("JARVIS_TEAM_WORKSPACE_URL", "").removesuffix("/")
+    if not origin.startswith("https://"):
+        return {}
+    host = origin[len("https://"):]
+    if len(host) > 253 or host.endswith(".localhost"):
+        return {}
+    labels = host.split(".")
+    if len(labels) < 2 or not re.fullmatch(r"[a-z]{2,63}", labels[-1]):
+        return {}
+    if any(
+        label.startswith("xn--") or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in labels[:-1]
+    ):
+        return {}
+    # A workspace is a separate origin, not another route on a personal Jarvis.
+    if any(host == name.partition(":")[0] for name in allowed_hosts):
+        return {}
+    return {"team": {"workspace_url": origin}}
+
+
 @router.get("/health")
 @router.get("/api/health")
 def health(container: AppContainer = Depends(get_container)) -> dict:
@@ -110,6 +132,7 @@ def system_status(container: AppContainer = Depends(get_container)) -> dict:
         "local_llama": settings["local_llama"],
         "cli_providers": settings["cli_providers"],
         "secrets_configured": settings["secrets_configured"],
+        **_team_workspace(container.allowed_hosts),
     }
 
 

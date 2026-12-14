@@ -1,6 +1,7 @@
 import type { UiLang } from "../i18n";
 
 export interface SystemStatus {
+  team?: { workspace_url: string } | null;
   version: string;
   active_brain: string;
   brains_count: number;
