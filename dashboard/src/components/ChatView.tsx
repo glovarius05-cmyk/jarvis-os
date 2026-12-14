@@ -1740,8 +1740,9 @@ export function ChatView({
                     setModel(val.slice(idx + 2));
                   }
                 }}
-                title={activeProviderSpec?.detail || "Выберите модель ИИ"}
-                className="h-9 min-w-0 flex-1 md:w-full truncate rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-xs font-medium text-zinc-100 outline-none transition hover:border-zinc-700 focus:border-amber-500"
+                title={activeProviderSpec?.detail || ui("Выберите подключённую модель")}
+                aria-label={ui("Выберите подключённую модель")}
+                className="jarvis-model-select h-9 min-w-0 flex-1 md:w-full truncate rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-xs font-medium text-zinc-100 outline-none transition hover:border-zinc-700 focus:border-amber-500"
               >
                 {!modelIsSelectable && (
                   <option value="" disabled>{selectableProviders.length ? ui("Выберите подключённую модель") : ui("Нет подключённых моделей")}</option>

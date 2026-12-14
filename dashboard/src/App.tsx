@@ -21,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { BrandMark } from "./components/BrandMark";
-import { useTheme } from "./theme/ThemeProvider";
+import { useTheme, type ThemeMode } from "./theme/ThemeProvider";
 import { api, type BrainItem, type OnboardingStatus, type ProvidersResponse, type SystemStatus } from "./api/client";
 import { BrainsView } from "./components/BrainsView";
 import { ChannelsView } from "./components/ChannelsView";
@@ -378,6 +378,7 @@ export function App() {
         {page === "settings" && (
           <section className="mx-auto w-full max-w-3xl space-y-5 p-5 md:p-8">
             <h1 className="text-2xl font-semibold">{t("nav.settings")}</h1>
+            <ThemeSettings />
             <div className="space-y-3 rounded-xl border border-j-border bg-j-surface p-4">
               <label className="block font-medium" htmlFor="jarvis-language">
                 {t("settings.language")}
@@ -440,6 +441,40 @@ export function App() {
       />
     </div>
     </UiLocale.Provider>
+  );
+}
+
+const THEME_OPTIONS = [
+  { mode: "light", label: "Light" },
+  { mode: "dark", label: "Dark" },
+  { mode: "system", label: "System" },
+] as const satisfies ReadonlyArray<{ mode: ThemeMode; label: string }>;
+
+function ThemeSettings() {
+  const ui = useUiLabels();
+  const { mode, setMode } = useTheme();
+  return (
+    <fieldset className="space-y-3 rounded-xl border border-j-border bg-j-surface p-4">
+      <legend className="px-1 font-medium">{ui("Theme")}</legend>
+      <div className="flex flex-wrap gap-2">
+        {THEME_OPTIONS.map(({ mode: option, label }) => (
+          <label
+            key={option}
+            className="flex cursor-pointer items-center gap-2 rounded-lg border border-j-border bg-j-background px-3 py-2 text-sm text-j-text has-checked:border-j-focus"
+          >
+            <input
+              type="radio"
+              name="jarvis-theme-mode"
+              value={option}
+              checked={mode === option}
+              onChange={() => setMode(option)}
+              className="accent-j-brand"
+            />
+            {ui(label)}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
