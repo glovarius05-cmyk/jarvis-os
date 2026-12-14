@@ -39,40 +39,89 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --j-background: #F3EFE6;
-  --j-surface: #E9E5DC;
+  --j-background: #FFFFFF;
+  --j-surface: #F5ECE2;
   --j-card: #FFFFFF;
-  --j-elevated: #FCFAF5;
+  --j-elevated: #FFF8F0;
   --j-text: #18181B;
   --j-secondary: #52525B;
-  --j-muted: #6D685F;
-  --j-border: #AFA594;
-  --j-brand: #8C622B;
-  --j-accent: #80551F;
+  --j-muted: #625346;
+  --j-border: #AA8061;
+  --j-brand: #713709;
+  --j-accent: #612B0A;
   --j-on-brand: #FFFFFF;
-  --j-focus: #80551F;
-  --j-success: #047857;
+  --j-focus: #612B0A;
+  --j-success: #005C3C;
   --j-warning: #92400E;
-  --j-danger: #BE123C;
+  --j-danger: #9F123B;
   --j-info: #0369A1;
 
   /* Map Tailwind zinc/amber to GOLD Light for full light-mode readability */
-  --color-zinc-950: #F3EFE6;
+  --color-zinc-950: #FFFFFF;
   --color-zinc-900: #FFFFFF;
-  --color-zinc-800: #E9E5DC;
-  --color-zinc-700: #AFA594;
-  --color-zinc-600: #8B8273;
-  --color-zinc-500: #6D685F;
+  --color-zinc-800: #F5ECE2;
+  --color-zinc-700: #AA8061;
+  --color-zinc-600: #856653;
+  --color-zinc-500: #625346;
   --color-zinc-400: #52525B;
   --color-zinc-300: #3F3F46;
   --color-zinc-200: #27272A;
   --color-zinc-100: #18181B;
   --color-zinc-50: #09090B;
-  --color-amber-200: #6B4416;
-  --color-amber-300: #80551F;
-  --color-amber-400: #80551F;
-  --color-amber-500: #8C622B;
-  --color-amber-600: #734E1E;
+  --color-amber-200: #542411;
+  --color-amber-300: #612B0A;
+  --color-amber-400: #612B0A;
+  --color-amber-500: #713709;
+  --color-amber-600: #5B2808;
+
+  /* Legible status text and stronger accents on white and tinted surfaces. */
+  --color-emerald-100: #123D2F;
+  --color-emerald-200: #164C38;
+  --color-emerald-300: #005638;
+  --color-emerald-400: #006342;
+  --color-emerald-500: #08714D;
+  --color-emerald-600: #005C3C;
+  --color-emerald-700: #004C32;
+  --color-emerald-800: #3B8268;
+  --color-emerald-900: #257555;
+  --color-emerald-950: #9ADBBB;
+  --color-green-300: #005638;
+  --color-green-500: #08714D;
+  --color-rose-200: #7C1233;
+  --color-rose-300: #8F173C;
+  --color-rose-400: #9F123B;
+  --color-rose-500: #B01C48;
+  --color-rose-600: #96153C;
+  --color-rose-950: #F4AFC3;
+  --color-pink-400: #9E1653;
+  --color-red-300: #A3223D;
+}
+
+[data-theme="light"] .jarvis-model-select {
+  color: #412514;
+  background-color: #FFF8F0;
+  border-color: #AA8061;
+}
+
+[data-theme="light"] .jarvis-model-select:hover:not(:disabled) {
+  background-color: #F5ECE2;
+  border-color: #713709;
+}
+
+[data-theme="light"] .jarvis-model-select:focus-visible {
+  outline: 2px solid #713709;
+  outline-offset: 2px;
+}
+
+[data-theme="light"] .jarvis-model-select:disabled {
+  color: #625346;
+  opacity: 1;
+}
+
+[data-theme="light"] .jarvis-model-select option,
+[data-theme="light"] .jarvis-model-select optgroup {
+  background-color: #FFFFFF;
+  color: #412514;
 }
 
 @media (prefers-reduced-motion: reduce) {
