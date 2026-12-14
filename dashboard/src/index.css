@@ -3,21 +3,21 @@
 /* Jarvis OS GOLD v1.0 — semantic tokens */
 :root, [data-theme="dark"] {
   color-scheme: dark;
-  --j-background: #09090B;
-  --j-surface: #121214;
-  --j-card: #18181B;
-  --j-elevated: #27272A;
+  --j-background: #141318;
+  --j-surface: #1B191F;
+  --j-card: #222027;
+  --j-elevated: #302C32;
   --j-text: #F3EFE6;
-  --j-secondary: #A1A1AA;
-  --j-muted: #8B8B94;
-  --j-border: #3F3F46;
-  --j-brand: #C69A50;
-  --j-accent: #E8BD74;
-  --j-on-brand: #09090B;
-  --j-focus: #E8BD74;
-  --j-success: #10B981;
+  --j-secondary: #B8AEB6;
+  --j-muted: #A49AA4;
+  --j-border: #4C424D;
+  --j-brand: #CC9F65;
+  --j-accent: #E9BF88;
+  --j-on-brand: #141318;
+  --j-focus: #E9BF88;
+  --j-success: #62D8AC;
   --j-warning: #F59E0B;
-  --j-danger: #FB7185;
+  --j-danger: #FF93A9;
   --j-info: #38BDF8;
   --j-font: "Manrope", system-ui, sans-serif;
   --j-mono: "JetBrains Mono", ui-monospace, monospace;
@@ -30,11 +30,63 @@
   --j-normal: 220ms;
   --j-slow: 400ms;
 
-  /* Map Tailwind zinc/amber to GOLD Dark */
-  --color-amber-300: #F0CB8A;
-  --color-amber-400: #E8BD74;
-  --color-amber-500: #C69A50;
-  --color-amber-600: #A87F3A;
+  /* Align legacy utility surfaces with semantic theme colors. */
+  --color-zinc-950: var(--j-background);
+  --color-zinc-900: var(--j-card);
+  --color-zinc-800: var(--j-elevated);
+  --color-zinc-700: var(--j-border);
+  --color-amber-300: #F2CE9C;
+  --color-amber-400: #E9BF88;
+  --color-amber-500: #CC9F65;
+  --color-amber-600: #BD8C56;
+}
+
+[data-theme="dusk"] {
+  color-scheme: dark;
+  --j-background: #484044;
+  --j-surface: #51464C;
+  --j-card: #594D54;
+  --j-elevated: #645660;
+  --j-text: #FFF5E9;
+  --j-secondary: #F2DED8;
+  --j-muted: #E5CFCB;
+  --j-border: #A58A97;
+  --j-brand: #F4C78E;
+  --j-accent: #FFDAA6;
+  --j-on-brand: #2E2020;
+  --j-focus: #FFD29A;
+  --j-success: #A2E9C5;
+  --j-warning: #FFD488;
+  --j-danger: #FFC0D0;
+  --j-info: #BCE3FF;
+
+  --color-zinc-600: #B298A4;
+  --color-zinc-500: #E5CFCB;
+  --color-zinc-400: #F2DED8;
+  --color-zinc-300: #F8E8E4;
+  --color-zinc-200: #FFF1E8;
+  --color-zinc-100: #FFF5E9;
+  --color-amber-300: #FFDAA6;
+  --color-amber-400: #FFD29A;
+  --color-amber-500: #F4C78E;
+  --color-amber-600: #EABD82;
+  --color-emerald-300: #AEF2D1;
+  --color-emerald-400: #A2E9C5;
+  --color-rose-200: #FFD3DF;
+  --color-rose-300: #FFC0D0;
+  --color-rose-400: #FFB4C8;
+  --color-pink-400: #FFC0E1;
+}
+
+[data-theme="dusk"] .jarvis-model-select:focus-visible {
+  outline: 2px solid var(--j-focus);
+  outline-offset: 2px;
+}
+
+[data-theme="dusk"] .jarvis-model-select option,
+[data-theme="dusk"] .jarvis-model-select optgroup {
+  background: var(--j-card);
+  color: var(--j-text);
 }
 
 [data-theme="light"] {

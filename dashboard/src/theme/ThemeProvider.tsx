@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 
-export type ThemeMode = "dark" | "light" | "system";
-export type ResolvedTheme = "dark" | "light";
+export type ThemeMode = "dark" | "light" | "dusk";
+export type ResolvedTheme = ThemeMode;
 
 interface ThemeContextValue {
   mode: ThemeMode;
@@ -11,16 +11,12 @@ interface ThemeContextValue {
 
 const STORAGE_KEY = "jarvis-theme";
 
-function getSystemTheme(): ResolvedTheme {
-  if (typeof window === "undefined" || !window.matchMedia) return "dark";
-  return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-}
-
 function getInitialMode(): ThemeMode {
   if (typeof window === "undefined") return "dark";
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === "dark" || saved === "light" || saved === "system") {
+    if (saved === "system") return "dusk"; // Legacy third option.
+    if (saved === "dark" || saved === "light" || saved === "dusk") {
       return saved;
     }
   } catch {
@@ -37,23 +33,11 @@ const ThemeContext = createContext<ThemeContextValue>({
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>(getInitialMode);
-  const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(getSystemTheme);
-
-  const resolved: ResolvedTheme = mode === "system" ? systemTheme : mode;
-
-  useEffect(() => {
-    const mq = window.matchMedia?.("(prefers-color-scheme: light)");
-    if (!mq) return;
-    const onChange = (e: MediaQueryListEvent) => {
-      setSystemTheme(e.matches ? "light" : "dark");
-    };
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
+  const resolved = mode;
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", resolved);
-    document.documentElement.style.colorScheme = resolved;
+    document.documentElement.style.colorScheme = resolved === "light" ? "light" : "dark";
   }, [resolved]);
 
   const setMode = (next: ThemeMode) => {
