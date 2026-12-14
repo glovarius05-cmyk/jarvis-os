@@ -1,0 +1,32 @@
+{
+  "jarvis": [
+    {
+      "vm": "qa-a",
+      "host": "jarvis.office-a.example",
+      "volume": "disk-a",
+      "keyset": "keys-a",
+      "backup": "archives-a"
+    },
+    {
+      "vm": "qa-b",
+      "host": "jarvis.office-b.example",
+      "volume": "disk-b",
+      "keyset": "keys-b",
+      "backup": "archives-b"
+    }
+  ],
+  "zulip": {
+    "vm": "qa-chat",
+    "host": "chat.team.example",
+    "volume": "disk-chat",
+    "keyset": "keys-chat",
+    "backup": "archives-chat"
+  },
+  "jitsi": {
+    "vm": "qa-meet",
+    "host": "meet.calls.example",
+    "volume": "disk-meet",
+    "keyset": "keys-meet",
+    "backup": "archives-meet"
+  }
+}
