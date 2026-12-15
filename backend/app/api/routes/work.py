@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_container
 from app.container import AppContainer
+from app.runtime.kanban import ManualTaskError
 
 router = APIRouter(prefix="/api/work", tags=["work"])
 
@@ -105,6 +106,8 @@ def toggle_kanban_auto(
 async def run_task_now(task_id: str, container: AppContainer = Depends(get_container)) -> dict:
     try:
         task = await container.kanban.execute_task(task_id)
+    except ManualTaskError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return task.to_dict()

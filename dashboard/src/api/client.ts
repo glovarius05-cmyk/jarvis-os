@@ -492,8 +492,37 @@ export type NoteCollectionFilters = {
   view: "active" | "pinned" | "archived"; open_tasks: boolean;
 };
 export type SavedNoteCollection = NoteCollectionFilters & { id: string; name: string };
+export type RowField = "client" | "date" | "amount" | "currency";
+export type RowDestination = { kind: "calc" } | { kind: "sheets"; account_id: string; spreadsheet_id: string; sheet: string };
+export interface RowDraft {
+  draft_id: string;
+  target: RowDestination;
+  columns: RowField[];
+  fields: Record<RowField, string>;
+}
+export interface RowPreview {
+  errors: Record<string, string>;
+  values: (string | number)[];
+  token: string;
+  destination: string;
+}
+export interface RowResult {
+  status: "saved" | "duplicate" | "uncertain" | "failed";
+  message: string;
+}
 
 export const api = {
+  calcRowSchema: () => requestJson<{ columns: RowField[] }>("/api/brain/rows/calc-schema", {
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000),
+  }),
+  previewRow: (draft: RowDraft) => requestJson<RowPreview>("/api/brain/rows/preview", {
+    method: "POST", body: JSON.stringify(draft), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000),
+  }),
+  confirmRow: (draft: RowDraft, token: string) => requestJson<RowResult>("/api/brain/rows/confirm", {
+    method: "POST", body: JSON.stringify({ ...draft, token, confirmed: true }),
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(45000),
+  }),
+  calcRowUrl: "/api/brain/rows/calc.ods",
   privateChat: (content: string, signal: AbortSignal) =>
     requestJson<{ model: string; answer: string }>("/api/chat/private", {
       method: "POST", body: JSON.stringify({ content }), cache: "no-store", redirect: "error", signal,
@@ -1008,8 +1037,11 @@ export const api = {
     const data = (await res.json().catch(() => ({}))) as Record<string, string>;
     return { fallbackText: data.spoken_text || text, reason: data.reason };
   },
-  transcribeAudio: async (audioBlob: Blob, filename = "recording.webm", language?: UiLang): Promise<{ text: string }> => {
-    if (language) {
+  transcribeAudio: async (
+    audioBlob: Blob, filename = "recording.webm", language?: UiLang, localOnly = false, purpose?: "spreadsheet_row",
+  ): Promise<{ text: string }> => {
+    const offline = localOnly || Boolean(purpose);
+    if (language || offline) {
       const bytes = new Uint8Array(await audioBlob.arrayBuffer());
       // Limit spread size so longer recordings fit browser argument limits.
       const parts: string[] = [];
@@ -1018,7 +1050,11 @@ export const api = {
       }
       return requestJson<{ text: string }>("/api/voice/stt-base64", {
         method: "POST",
-        body: JSON.stringify({ audio_base64: btoa(parts.join("")), filename, language }),
+        body: JSON.stringify({
+          audio_base64: btoa(parts.join("")), filename, language,
+          ...(offline && { local_only: true }), ...(purpose && { purpose }),
+        }),
+        ...(offline && { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(90000) }),
       });
     }
     const fd = new FormData();

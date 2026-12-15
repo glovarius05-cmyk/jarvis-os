@@ -6,6 +6,7 @@ import {
   ListChecks,
   Menu,
   MessageSquare,
+  Mic,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -24,6 +25,7 @@ import {
 import { BrandMark } from "./components/BrandMark";
 import { useTheme, type ThemeMode } from "./theme/ThemeProvider";
 import { api, type BrainItem, type OnboardingStatus, type ProvidersResponse, type SystemStatus } from "./api/client";
+import { LocalDictationView } from "./components/LocalDictationView";
 import { BrainsView } from "./components/BrainsView";
 import { ChannelsView } from "./components/ChannelsView";
 import { ChatView } from "./components/ChatView";
@@ -42,7 +44,7 @@ import { isUiLang, translate, UI_LANG_STORAGE_KEY, UI_LANGUAGES, type UiLang } f
 
 import { isMusicProvider, MEDIA_PROVIDER_NAMES, MUSIC_PROVIDERS, readMusicProvider, saveMusicProvider } from "./mediaSearch";
 
-type PageId = "chat" | "team" | "brains" | "studio" | "models" | "connections" | "tasks" | "learn" | "channels" | "terminal" | "settings";
+type PageId = "chat" | "team" | "brains" | "dictation" | "studio" | "models" | "connections" | "tasks" | "learn" | "channels" | "terminal" | "settings";
 
 export function App() {
   const [musicProvider, setMusicProvider] = useState(readMusicProvider);
@@ -144,6 +146,7 @@ export function App() {
     { id: "chat", label: t("nav.chat"), icon: MessageSquare },
     ...(teamOrigin ? [{ id: "team" as const, label: t("nav.team"), icon: Users }] : []),
     { id: "brains", label: t("nav.brains"), icon: Brain },
+    { id: "dictation", label: t("nav.dictation"), icon: Mic },
     { id: "studio", label: t("nav.studio"), icon: Puzzle },
     { id: "models", label: t("nav.models"), icon: Cpu },
     { id: "connections", label: t("nav.connections"), icon: Plug },
@@ -347,6 +350,7 @@ export function App() {
           />
         )}
         {page === "team" && <TeamView origin={teamOrigin} t={t} />}
+        {page === "dictation" && <LocalDictationView activeBrain={activeBrain} t={t} />}
         {page === "brains" && (
           <BrainsView
             activeBrain={activeBrain}

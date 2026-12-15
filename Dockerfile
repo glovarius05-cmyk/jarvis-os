@@ -18,7 +18,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN apt-get update \
     && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends git curl \
+    && apt-get install -y --no-install-recommends git curl fonts-dejavu-core tesseract-ocr tesseract-ocr-eng \
+        tesseract-ocr-rus tesseract-ocr-bel tesseract-ocr-pol \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 jarvis \
     && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin jarvis

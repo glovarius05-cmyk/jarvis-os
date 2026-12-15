@@ -320,6 +320,9 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                               </button>
                             )}
                           </div>
+                          {task.route === "personal-manual" && task.description && (
+                            <p className="whitespace-pre-wrap break-words text-[11px] text-zinc-300">{task.description}</p>
+                          )}
                           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-zinc-500">
                             <span>{task.id}</span>
                             <span>·</span>
@@ -368,7 +371,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                             </p>
                           )}
                           <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                            {task.status === "ready" && (
+                            {task.status === "ready" && task.route !== "personal-manual" && (
                               <button
                                 onClick={() => void handleRunTask(task.id)}
                                 disabled={busyId === task.id}
@@ -422,7 +425,7 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                     <span className="rounded-full bg-zinc-800 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
                       {task.status}
                     </span>
-                    {task.status === "ready" && (
+                    {task.status === "ready" && task.route !== "personal-manual" && (
                       <button
                         onClick={() => void handleRunTask(task.id)}
                         disabled={busyId === task.id}
@@ -448,6 +451,9 @@ export function TasksView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
                   </div>
                 </div>
 
+                {task.route === "personal-manual" && task.description && (
+                  <p className="whitespace-pre-wrap break-words text-xs text-zinc-300">{task.description}</p>
+                )}
                 {task.block_reason && (
                   <p className="text-xs text-amber-300">{ui("Note:")} {task.block_reason}</p>
                 )}

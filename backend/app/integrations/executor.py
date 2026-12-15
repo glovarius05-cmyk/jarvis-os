@@ -496,7 +496,12 @@ class IntegrationExecutor:
         operation_id: str = "",
     ) -> None:
         try:
-            safe_args = redact_payload(args)
+            if action.id == "sheets_append_values" and session_id.startswith("voice-row:"):
+                # Audit the operation, not the owner's cells, workbook URL or remote error body.
+                safe_args = {"rows": len(args.get("values", [])), "mode": "voice-row"}
+                error_message = "" if status == "success" else status
+            else:
+                safe_args = redact_payload(args)
             rec = ExecutionRecord(
                 id=operation_id or f"exec_{uuid.uuid4().hex[:12]}",
                 action_id=action.id,

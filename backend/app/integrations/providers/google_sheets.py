@@ -105,6 +105,7 @@ class GoogleSheetsProvider(BaseProvider):
                     "properties": {
                         "spreadsheet_id": {"type": "string", "description": "Идентификатор таблицы"},
                         "range": {"type": "string", "description": "Диапазон или имя листа для добавления (например 'Лист1!A:D')", "default": "A:Z"},
+                        "value_input_option": {"type": "string", "enum": ["USER_ENTERED", "RAW"], "default": "USER_ENTERED"},
                         "values": {
                             "type": "array",
                             "description": "Список строк для добавления, где каждая строка - это массив значений ячеек",
@@ -274,14 +275,18 @@ class GoogleSheetsProvider(BaseProvider):
                 if not isinstance(values, list):
                     raise ValueError("Параметр 'values' должен быть списком строк (list of lists)")
 
+                option = args.get("value_input_option", "USER_ENTERED")
+                if option not in ("USER_ENTERED", "RAW"):
+                    raise ValueError("Некорректный режим записи Google Sheets.")
+                encoded_range = quote(range_str, safe="!:'")
                 resp = await client.post(
-                    f"{SHEETS_API_BASE}/{sid}/values/{range_str}:append",
+                    f"{SHEETS_API_BASE}/{sid}/values/{encoded_range}:append",
                     headers=headers,
-                    params={"valueInputOption": "USER_ENTERED"},
+                    params={"valueInputOption": option},
                     json={"values": values},
                 )
                 if resp.status_code != 200:
-                    raise RuntimeError(f"Не удалось добавить строки в таблицу: {resp.text}")
+                    raise RuntimeError(f"Не удалось добавить строки в таблицу (HTTP {resp.status_code}).")
                 data = resp.json()
                 updates = data.get("updates", {})
                 return {
