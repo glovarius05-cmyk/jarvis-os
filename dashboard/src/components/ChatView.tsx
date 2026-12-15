@@ -183,6 +183,7 @@ export function ChatView({
   const [mobileSessionsOpen, setMobileSessionsOpen] = useState(false);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [draft, setDraft] = useState("");
+  const [transcribing, setTranscribing] = useState(false);
   const [mediaSearch, setMediaSearch] = useState<MediaSearch | null>(null);
   const [mediaNotice, setMediaNotice] = useState<{text: string; link: string | null} | null>(null);
   const [radioNotice, setRadioNotice] = useState<{ text: string; retry?: () => void; label: string } | null>(null);
@@ -675,6 +676,7 @@ export function ChatView({
         const mime = mediaRecorder.mimeType || chunks[0]?.type || "audio/webm";
         const blob = new Blob(chunks, { type: mime });
         const extension = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
+        setTranscribing(true);
         try {
           const res = await api.transcribeAudio(blob, `mic.${extension}`, lang);
           if (res.text?.trim() && !handleSpotifastRequest(res.text) && !handleMacRadioRequest(res.text, lang)) {
@@ -683,6 +685,8 @@ export function ChatView({
         } catch (err) {
           console.error("STT error", err);
           setDraft((prev) => prev || t("settings.dictationError"));
+        } finally {
+          setTranscribing(false);
         }
       };
       mediaRecorder.start();
@@ -2532,6 +2536,7 @@ export function ChatView({
               <button
                 type="button"
                 onClick={handleMicToggle}
+                disabled={transcribing}
                 title={listening ? t("chat.micStop") : t("chat.micStart")}
                 className={`relative flex h-10 w-full sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl border transition active:scale-95 ${
                   listening && !qaMode

@@ -29,6 +29,9 @@ from app.api.routes import (
     media,
     models,
     onboarding,
+    personal_finance,
+    personal_media,
+    personal_knowledge,
     sessions,
     settings,
     studio,
@@ -36,6 +39,7 @@ from app.api.routes import (
     terminal_webhooks,
     v1_compat,
     voice_live,
+    voice_rows,
     work,
 )
 from app.container import AppContainer
@@ -146,6 +150,10 @@ def create_app(container: AppContainer | None = None, *, enable_scheduler: bool 
     application.include_router(terminal_webhooks.router)
     application.include_router(v1_compat.router)
     application.include_router(voice_live.router)
+    application.include_router(voice_rows.router)
+    application.include_router(personal_finance.router)
+    application.include_router(personal_media.router)
+    application.include_router(personal_knowledge.router)
 
     @application.get("/robots.txt", response_class=PlainTextResponse)
     def robots_txt() -> str:

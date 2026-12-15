@@ -49,7 +49,7 @@ export function PrivateChat({ t }: { t: (key: string) => string }) {
 
   return (
     <div className="border-b border-zinc-800 px-3 py-1 md:px-5">
-      <button type="button" onClick={() => dialog.current?.showModal()} className="inline-flex items-center gap-1.5 rounded p-1 text-xs text-emerald-300 hover:bg-zinc-800">
+      <button type="button" onClick={() => dialog.current?.showModal()} className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-md border border-emerald-600/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400">
         <LockKeyhole className="h-4 w-4" />{t("chat.private.title")}
       </button>
       <dialog ref={dialog} aria-labelledby="private-chat-title" onClose={clear} className="m-auto max-h-[85vh] w-[min(92vw,36rem)] rounded-xl border border-emerald-800 bg-zinc-950 p-5 text-zinc-100 backdrop:bg-black/70">

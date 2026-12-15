@@ -8,6 +8,7 @@ import {
   Cloud,
   Download,
   Eye,
+  FileSpreadsheet,
   FileText,
   Folder,
   FolderDown,
@@ -31,6 +32,9 @@ import { api, type BrainItem, type BrainSearchHit, type BrainSyncStatus, type Gi
 import { MarkdownText } from "./MarkdownText";
 import { PersonalNotesFeed } from "./PersonalNotesFeed";
 import { NoteDraftReview } from "./NoteDraftReview";
+import { VoiceRowReview } from "./VoiceRowReview";
+import { PersonalWorkbench } from "./personal/PersonalWorkbench";
+import type { Citation } from "../api/personal";
 import { fileExtension, fileKind, formatFileSize, librarySection, splitLibrary, PERSONAL_NOTES_FOLDER, type LibraryFile, type LibrarySection } from "./brainLibrary";
 
 const NOTE_INDEX = "memory/MEMORY.md";
@@ -79,7 +83,9 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   const [showCreate, setShowCreate] = useState(false);
   const [newNote, setNewNote] = useState<{ brain: string; title: string; body: string } | null>(null);
   const [creatingNote, setCreatingNote] = useState(false);
-  const [draftSource, setDraftSource] = useState<{ brain: string; path: string; content: string } | null>(null);
+  const [draftSource, setDraftSource] = useState<{ kind: "letter" | "row" | "workbench"; brain: string; path: string; content: string; sha256?: string } | null>(null);
+  const [citation, setCitation] = useState<Citation | null>(null);
+  const citationRef = useRef<HTMLElement>(null);
   const [shownPerFolder, setShownPerFolder] = useState<Record<string, number>>({});
   const [hoveredNode, setHoveredNode] = useState<string>("");
   const [graphZoom, setGraphZoom] = useState(100);
@@ -314,9 +320,10 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
     }
   }, []);
 
-  const openFile = (path: string) => {
+  const openFile = (path: string, reference: Citation | null = null) => {
     if (path.startsWith("unresolved:") || !canLeave()) return;
     if (leftMode === "graph") setGraphDocument(true);
+    setCitation(reference);
     setSearchOpen(false);
     setSearchQuery("");
     setSection(librarySection(path));
@@ -336,6 +343,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
 
   useEffect(() => {
     setGraphDocument(false);
+    setCitation(null);
     setSection("notes");
     setCollapsedFolders({});
     setShownPerFolder({});
@@ -347,6 +355,10 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
     void loadGitRemote();
     return () => { readSequence.current += 1; };
   }, [activeBrain, loadGraph, readFile, loadSyncStatus, loadGitRemote]);
+
+  useEffect(() => {
+    if (citation && citation.path === selectedPath && ready) citationRef.current?.focus();
+  }, [citation, selectedPath, ready]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -788,6 +800,14 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
               {fileExtension(selectedPath) && <span className="rounded border border-j-border/55 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-j-secondary">{fileExtension(selectedPath)}</span>}
               {dirty && <span className="text-xs text-j-warning">{ui("Unsaved changes")}</span>}
             </div>
+            {citation && citation.path === selectedPath && ready && (
+              <aside ref={citationRef} tabIndex={-1} className="rounded-lg border border-j-brand/50 p-3 text-sm">
+                {fileVersion?.sha256 === citation.sha256 ? <>
+                  <strong>Источник · строка {citation.line}</strong>
+                  <p className="whitespace-pre-wrap break-words text-j-secondary">{savedContent.split(/\r?\n/)[citation.line - 1] ?? citation.quote}</p>
+                </> : <p role="status">Заметка изменилась после анализа. Открой «Работа с заметкой» и проанализируй актуальную версию.</p>}
+              </aside>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1">
                 {kind === "text" && ready && (
@@ -820,8 +840,20 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
                     </button>
                   )}
                   {lang === "ru" && ready && !dirty && /^wiki\/notes\/.+\.(md|markdown)$/i.test(selectedPath) && savedContent.trim() && (
-                    <button type="button" className={BUTTON} onClick={() => setDraftSource({brain: activeBrain, path: selectedPath, content: savedContent})}>
-                      <FileText className="h-3.5 w-3.5" /> Черновик из заметки
+                    <>
+                      <button type="button" className={BUTTON} onClick={() => setDraftSource({kind: "letter", brain: activeBrain, path: selectedPath, content: savedContent})}>
+                        <FileText className="h-3.5 w-3.5" /> Черновик из заметки
+                      </button>
+                      <button type="button" className={BUTTON} onClick={() => setDraftSource({kind: "row", brain: activeBrain, path: selectedPath, content: savedContent})}>
+                        <FileSpreadsheet className="h-3.5 w-3.5" /> В таблицу
+                      </button>
+                    </>
+                  )}
+                  {lang === "ru" && ready && !dirty && fileVersion?.sha256 && /^wiki\/notes\/[^/]+\.(md|markdown)$/i.test(selectedPath) && (
+                    <button type="button" className={BUTTON} onClick={() => setDraftSource({
+                      kind: "workbench", brain: activeBrain, path: selectedPath, content: savedContent, sha256: fileVersion.sha256,
+                    })}>
+                      <FileText className="h-3.5 w-3.5" /> Работа с заметкой
                     </button>
                   )}
                   <a href={api.getBrainRawUrl(selectedPath, true, activeBrain)} download={selectedPath.split("/").pop()} className={BUTTON}>
@@ -881,7 +913,25 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
       </div>
 
       {draftSource && draftSource.brain === activeBrain && draftSource.path === selectedPath && draftSource.content === savedContent && (
-        <NoteDraftReview note={draftSource.content} filename={draftSource.path.split("/").pop() ?? "Заметка"} onClose={() => setDraftSource(null)} />
+        draftSource.kind === "row"
+          ? <VoiceRowReview source={draftSource.content} onClose={() => setDraftSource(null)} />
+          : draftSource.kind === "workbench" && draftSource.sha256
+            ? <PersonalWorkbench source={{ text: draftSource.content, brain: draftSource.brain, note: {
+                brain: draftSource.brain, path: draftSource.path, sha256: draftSource.sha256,
+              } }}
+              onClose={() => setDraftSource(null)}
+              onOpenSource={(reference) => {
+                if (!/^wiki\/notes\/[^/]+\.(md|markdown)$/i.test(reference.path)) return;
+                if ("line" in reference) {
+                  if (!Number.isSafeInteger(reference.line) || reference.line < 1) return;
+                  setDraftSource(null);
+                  openFile(reference.path, reference);
+                } else if (reference.brain === activeBrain) {
+                  setDraftSource(null);
+                  openFile(reference.path);
+                }
+              }} />
+            : <NoteDraftReview note={draftSource.content} filename={draftSource.path.split("/").pop() ?? "Заметка"} onClose={() => setDraftSource(null)} />
       )}
       {showRemoteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"

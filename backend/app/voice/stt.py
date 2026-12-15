@@ -15,12 +15,14 @@ import subprocess
 import tempfile
 import threading
 import wave
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 _WHISPER_MODEL: Any = None
+_WHISPER_MODEL_LOCK = threading.Lock()
 _BASE_WHISPER_MODEL: Any = None
 _BASE_WHISPER_MODEL_LOCK = threading.Lock()
 FFMPEG_PATH = "/opt/homebrew/bin/ffmpeg" if Path("/opt/homebrew/bin/ffmpeg").exists() else "ffmpeg"
@@ -30,13 +32,46 @@ def _is_ffmpeg_available() -> bool:
     return bool(shutil.which(FFMPEG_PATH) or shutil.which("ffmpeg"))
 
 
-def _get_whisper_model() -> Any:
-    global _WHISPER_MODEL
-    if _WHISPER_MODEL is None:
-        from faster_whisper import WhisperModel
+_ROW_HOTWORDS = "Клиент, дата, сумма, валюта"
 
-        # 'tiny' int8 runs in <0.5s on Apple Silicon / modern CPUs
-        _WHISPER_MODEL = WhisperModel("tiny", device="cpu", compute_type="int8")
+
+def _cached_whisper(size: str) -> Any:
+    """Load complete local assets. A missing tokenizer must not initiate a network fetch."""
+    from faster_whisper import WhisperModel
+    from faster_whisper.utils import download_model
+
+    folder = Path(download_model(size, local_files_only=True, use_auth_token=False))
+    # Passing tokenizer bytes is important: faster-whisper's fallback for an absent
+    # tokenizer can otherwise reach Hugging Face even with local_files_only on weights.
+    tokenizer = (folder / "tokenizer.json").read_bytes()
+    if not tokenizer:
+        raise ValueError("Cached Whisper tokenizer is empty")
+    files: dict[str, Any] = {"tokenizer.json": tokenizer}
+    with ExitStack() as streams:
+        for name in ("model.bin", "config.json", "vocabulary.json", "vocabulary.txt", "preprocessor_config.json"):
+            asset = folder / name
+            if name.startswith(("vocabulary", "preprocessor")) and not asset.is_file():
+                continue
+            # File handles avoid copying the entire model in a separate Python buffer.
+            if name == "preprocessor_config.json":
+                files[name] = asset.read_bytes()
+            else:
+                files[name] = streams.enter_context(asset.open("rb"))
+        return WhisperModel(
+            str(folder), files=files, device="cpu", compute_type="int8", cpu_threads=2,
+            local_files_only=True, use_auth_token=False,
+        )
+
+
+def _get_whisper_model(*, local_only: bool = False) -> Any:
+    global _WHISPER_MODEL
+    with _WHISPER_MODEL_LOCK:
+        if _WHISPER_MODEL is None:
+            if local_only:
+                _WHISPER_MODEL = _cached_whisper("tiny")
+            else:
+                from faster_whisper import WhisperModel
+                _WHISPER_MODEL = WhisperModel("tiny", device="cpu", compute_type="int8")
     return _WHISPER_MODEL
 
 
@@ -44,13 +79,15 @@ def _is_polish(language: str | None) -> bool:
     return (language or "").strip().lower().replace("_", "-") in {"pl", "pl-pl"}
 
 
+def _is_russian(language: str | None) -> bool:
+    return (language or "").strip().lower().replace("_", "-") in {"ru", "ru-ru"}
+
+
 def _get_base_whisper_model() -> Any:
     global _BASE_WHISPER_MODEL
     with _BASE_WHISPER_MODEL_LOCK:
         if _BASE_WHISPER_MODEL is None:
-            from faster_whisper import WhisperModel
-
-            _BASE_WHISPER_MODEL = WhisperModel("base", device="cpu", compute_type="int8", cpu_threads=2, local_files_only=True)
+            _BASE_WHISPER_MODEL = _cached_whisper("base")
     return _BASE_WHISPER_MODEL
 
 
@@ -96,14 +133,47 @@ def _load_audio_as_float32(file_path: str) -> np.ndarray:
                 pass
 
 
-def _transcribe_sync(file_path: str, language: str = "ru", *, prefer_ru_base: bool = False) -> str:
+def _transcribe_cached_row(samples: np.ndarray) -> str:
+    """Prefer cached Base as-is; only Tiny benefits from the fixed field-label hint."""
+    attempts = (
+        (_get_base_whisper_model, {}),
+        (lambda: _get_whisper_model(local_only=True), {"hotwords": _ROW_HOTWORDS}),
+    )
+    for load, options in attempts:
+        try:
+            model = load()
+            # Hotwords caused worse Russian years and omitted fields with Base in
+            # the local benchmark. Neither decoder gets a suggested name or year.
+            segments, _ = model.transcribe(
+                samples, beam_size=5, language="ru", vad_filter=True, **options,
+            )
+            text = " ".join(segment.text.strip() for segment in segments).strip()
+            if text:
+                return text
+        except Exception:
+            # Missing or broken cached base never starts a download.
+            continue
+    return ""
+
+
+def _transcribe_sync(
+    file_path: str, language: str = "ru", *, prefer_ru_base: bool = False, local_only: bool = False,
+    spreadsheet_row: bool = False,
+) -> str:
     samples = _load_audio_as_float32(file_path)
     if len(samples) == 0:
         return ""
+    if spreadsheet_row and local_only and _is_russian(language):
+        return _transcribe_cached_row(samples)
     try:
         polish = _is_polish(language)
-        ru_base = prefer_ru_base and (language or "").strip().lower().replace("_", "-") in {"ru", "ru-ru"}
-        model = _get_base_whisper_model() if polish or ru_base else _get_whisper_model()
+        ru_base = prefer_ru_base and _is_russian(language)
+        if polish or ru_base:
+            model = _get_base_whisper_model()
+        elif local_only:
+            model = _get_whisper_model(local_only=True)
+        else:
+            model = _get_whisper_model()
         segments, _info = model.transcribe(
             samples,
             beam_size=5,
@@ -117,9 +187,15 @@ def _transcribe_sync(file_path: str, language: str = "ru", *, prefer_ru_base: bo
         return ""
 
 
-async def transcribe_audio_file(file_path: str, language: str = "ru", *, prefer_ru_base: bool = False) -> str:
+async def transcribe_audio_file(
+    file_path: str, language: str = "ru", *, prefer_ru_base: bool = False, local_only: bool = False,
+    spreadsheet_row: bool = False,
+) -> str:
     """Transcribe a local audio file asynchronously."""
-    return await asyncio.to_thread(_transcribe_sync, file_path, language, prefer_ru_base=prefer_ru_base)
+    return await asyncio.to_thread(
+        _transcribe_sync, file_path, language, prefer_ru_base=prefer_ru_base, local_only=local_only,
+        spreadsheet_row=spreadsheet_row,
+    )
 
 
 def _guess_audio_mime(filename: str) -> str:
@@ -241,10 +317,14 @@ async def transcribe_audio_bytes(
     gemini_key: str = "",
     *,
     prefer_ru_base: bool = False,
+    local_only: bool = False,
+    spreadsheet_row: bool = False,
 ) -> str:
     """Transcribe in-memory audio bytes (.ogg from Telegram, .webm, or .m4a from mobile)."""
     if not data:
         return ""
+    # Guard callers outside the HTTP route as well: row audio always stays local.
+    local_only = local_only or spreadsheet_row
 
     # 1. Try local faster-whisper if ffmpeg is installed
     if _is_ffmpeg_available():
@@ -253,7 +333,10 @@ async def transcribe_audio_bytes(
             temp_input = f.name
         try:
             local_text = await transcribe_audio_file(
-                temp_input, language=language, **({"prefer_ru_base": True} if prefer_ru_base else {})
+                temp_input, language=language,
+                **({"prefer_ru_base": True} if prefer_ru_base else {}),
+                **({"local_only": True} if local_only else {}),
+                **({"spreadsheet_row": True} if spreadsheet_row else {}),
             )
             if local_text:
                 return local_text
@@ -266,8 +349,8 @@ async def transcribe_audio_bytes(
                 except OSError:
                     pass
 
-    # Polish dictation stays on the VPS even if no speech was recognized.
-    if _is_polish(language):
+    # Do not attempt cloud fallback even if local transcription failed.
+    if local_only or _is_polish(language):
         return ""
 
     # 2. Fall back to cloud Whisper / Gemini

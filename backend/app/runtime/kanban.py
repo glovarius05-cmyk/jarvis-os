@@ -10,6 +10,7 @@ Lifecycle:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -34,6 +35,10 @@ VALID_STATUSES = frozenset({"triage", "ready", "running", "paused", "review", "b
 LEASE_SECONDS = 120.0
 _NEEDS_INPUT_LINE_RE = re.compile(r"^\s*(?:[-*>]+\s*)?\[\[NEEDS_INPUT\]\]\s*(.*)$", re.MULTILINE)
 _JSON_OBJ_RE = re.compile(r"\{[\s\S]*\}")
+
+
+class ManualTaskError(ValueError):
+    """A hand-managed card cannot be run by a model."""
 
 
 @dataclass(frozen=True)
@@ -215,23 +220,47 @@ class KanbanRuntime:
         route: str = "auto",
         owner_chat: str = "",
     ) -> KanbanTask:
+        if route.strip() == "personal-manual":
+            raise ManualTaskError("Ручная карточка создаётся только из подтверждённой заметки.")
+        task, _ = self._insert_task(brain, title, description, mode, route, owner_chat)
+        return task
+
+    def create_manual_task(
+        self, *, brain: str, title: str, description: str, source_key: str
+    ) -> tuple[KanbanTask, bool]:
+        """One local, human-managed review card per confirmed source. Never schedule AI."""
+        if not source_key:
+            raise ValueError("Manual tasks require an idempotency key")
+        return self._insert_task(brain, title, description, "suggest", "personal-manual", "", source_key)
+
+    def _insert_task(
+        self, brain: str, title: str, description: str, mode: str, route: str, owner_chat: str,
+        source_key: str = "",
+    ) -> tuple[KanbanTask, bool]:
         clean_title = (title or "").strip()
         if not clean_title:
             raise ValueError("Task title is required")
         norm_mode = mode if mode in {"suggest", "auto", "full"} else "auto"
-        tid = f"t_{uuid.uuid4().hex[:10]}"
+        # The immutable ID namespace survives status changes, pause/resume and restarts.
+        if source_key:
+            fingerprint = hashlib.sha256(json.dumps([brain, source_key]).encode()).hexdigest()
+            tid, status = "t_note_" + fingerprint[:24], "review"
+        else:
+            tid, status = f"t_{uuid.uuid4().hex[:10]}", "ready"
         now = time.time()
         with self._lock, self._connect() as conn:
-            conn.execute(
+            cur = conn.execute(
                 """
                 INSERT INTO tasks(id, brain, title, description, status, mode, route, owner_chat, created_at, updated_at)
-                VALUES (?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?)
-                """,
-                (tid, brain, clean_title, description.strip(), norm_mode, route.strip() or "auto", owner_chat.strip(), now, now),
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """ + (" ON CONFLICT(id) DO NOTHING" if source_key else ""),
+                (tid, brain, clean_title, description.strip(), status, norm_mode, route.strip() or "auto",
+                 owner_chat.strip(), now, now),
             )
+            duplicate = cur.rowcount == 0
         task = self.get_task(tid)
         assert task is not None
-        return task
+        return task, duplicate
 
     def get_task(self, task_id: str) -> KanbanTask | None:
         with self._lock, self._connect() as conn:
@@ -327,7 +356,7 @@ class KanbanRuntime:
             row = conn.execute(
                 """
                 SELECT id FROM tasks
-                WHERE brain = ?
+                WHERE brain = ? AND id NOT GLOB 't_note_*' AND route <> 'personal-manual'
                   AND (
                     (status = 'ready' AND next_run_at <= ?)
                     OR (status = 'running' AND lease_until > 0 AND lease_until < ? AND attempts < max_attempts)
@@ -705,6 +734,9 @@ class KanbanRuntime:
         task = self.get_task(task_id)
         if task is None:
             raise KeyError(f"Task '{task_id}' not found")
+
+        if task.id.startswith("t_note_") or task.route == "personal-manual":
+            raise ManualTaskError("Эту задачу выполняет человек. Запуск через ИИ недоступен.")
 
         now = time.time()
         with self._lock, self._connect() as conn:

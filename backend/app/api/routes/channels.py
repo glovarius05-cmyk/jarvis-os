@@ -161,7 +161,9 @@ async def voice_tts(
 class STTBase64Payload(BaseModel):
     audio_base64: str = Field(..., min_length=1)
     filename: str = "dictation.m4a"
+    local_only: bool = False
     language: str = "ru"
+    purpose: Literal["spreadsheet_row"] | None = None
 
 
 async def _run_stt_bytes(
@@ -170,11 +172,20 @@ async def _run_stt_bytes(
     filename: str,
     language: str,
     container: AppContainer,
+    local_only: bool = False,
+    purpose: Literal["spreadsheet_row"] | None = None,
 ) -> dict[str, str]:
     from pathlib import Path
     from app.voice.stt import transcribe_audio_bytes
 
     suffix = Path(filename or "audio.webm").suffix or ".webm"
+    if local_only:
+        # The row microphone never loads provider credentials or uses cloud fallback.
+        text = await transcribe_audio_bytes(
+            data, suffix=suffix, language=language, local_only=True,
+            **({"spreadsheet_row": True} if purpose == "spreadsheet_row" else {}),
+        )
+        return {"text": text}
     settings = container.settings.load()
     openai_key = str(settings.get("openai_api_key") or "")
     groq_key = str(settings.get("groq_api_key") or "")
@@ -222,6 +233,8 @@ async def voice_stt_base64(
 ) -> dict[str, str]:
     import base64
 
+    if payload.purpose == "spreadsheet_row" and not payload.local_only:
+        raise HTTPException(status_code=422, detail="Для строки таблицы распознавание должно быть локальным.")
     raw_b64 = payload.audio_base64
     if "," in raw_b64:
         raw_b64 = raw_b64.split(",", 1)[1]
@@ -237,5 +250,7 @@ async def voice_stt_base64(
         data,
         filename=payload.filename,
         language=payload.language,
+        local_only=payload.local_only,
+        purpose=payload.purpose,
         container=container,
     )
