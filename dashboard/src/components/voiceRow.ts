@@ -220,6 +220,13 @@ function dictatedAmount(value: string): string | null {
   return spokenAmount(value) ?? scaledAmount(value);
 }
 
+// Three-digit comma groups are a suggestion only, including a pause transcribed as a space.
+export function commaGroupedAmount(value: string): string | null {
+  const raw = value.trim();
+  if (!/^[1-9][0-9]{0,2}(?:,[ \t\u00a0\u202f]*[0-9]{3}){1,3}$/u.test(raw)) return null;
+  return raw.replace(/[, \t\u00a0\u202f]/gu, "");
+}
+
 // A separator between two numbers is not grouping or a decimal separator.
 // Preserve it for the owner instead of guessing a total or an endpoint.
 export function rangeLikeAmount(value: string): boolean {
@@ -460,7 +467,7 @@ export function inspectRow(source: string, spokenOn?: CalendarDay): {
       if (!code) currencyPhrase = afterLabel(raw).trim().split(/[\n;!?]/u)[0].trim().slice(0, 120);
       continue;
     }
-    if (key === "amount" && /\d(?:[.,]\s+|\s+[.,]\s*)\d/u.test(raw)) continue;
+
     // For money never clip a questionable decimal part (125,,50 must not become 125).
     const [part, ...extras] = afterLabel(raw).split(/[\n;!?]/u).map((value) => value.trim());
     // An additional unlabeled number may be a remainder or a conflicting total.
@@ -469,6 +476,7 @@ export function inspectRow(source: string, spokenOn?: CalendarDay): {
       /^(?:[+−–—-]?\d|(?:сумма|в[ \t]+сумм[ае])(?:[: \t]|$))/iu.test(part) || (part.length <= 240 && dictatedAmount(part.replace(/[.,]$/u, "")) !== null))) continue;
     let value = key === "amount" || key === "date" ? part.replace(/[.,]$/u, "").trim()
       : part.split(/(?<!\d)[.,]|[.,](?!\d)/u)[0].trim().replace(/[ \t]+/g, " ");
+    if (key === "amount" && /\d(?:[.,]\s+|\s+[.,]\s*)\d/u.test(value) && !commaGroupedAmount(value)) continue;
     // Let the owner see an invalid number/date rather than silently truncating it.
     if (/[<>[\]{}|]/u.test(value) || value.length > 240 || (key === "client" && value.split(" ").length > 5)) continue;
     const normalized = key === "date" ? fullDate(value, spokenOn) : key === "amount" ? dictatedAmount(value) : null;

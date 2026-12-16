@@ -364,3 +364,16 @@ test("numeric spoken dates support zero-prefixed month and short year without gu
     assert.equal(inspectRow("Дата: "+raw, captured).fields.date, raw, raw);
   }
 });
+
+test("live feedback: masculine ordinal date and paused thousands are reviewable, not guessed", () => {
+  const day = {year:2026, month:12, day:16};
+  for (const phrase of ["пятнадцатый ноль восьмое двадцать восьмое", "пятнадцатого, ноль восьмого, двадцать восьмого"]) {
+    assert.equal(inspectRow("Дата, "+phrase+", сумма, пятнадцать тысяч, валюта USD",day).fields.date,"15.08.2028");
+  }
+  const fields = inspectRow("Клиент Тест, дата, 15, 0, 4, 20, 8, сумма, 15, 685, валюта, доллара США.",day).fields;
+  assert.equal(fields.date, "15, 0, 4, 20, 8");
+  assert.equal(fields.amount, "15, 685");
+  assert.equal(extractRow("Сумма: пятнадцать тысяч").amount,"15000");
+  assert.equal(extractRow("Сумма: пятнадцать тысяч шестьсот восемьдесят пять").amount,"15685");
+  assert.equal(extractRow("Сумма: 15,68").amount,"15,68");
+});

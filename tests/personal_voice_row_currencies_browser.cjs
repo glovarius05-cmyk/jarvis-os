@@ -73,12 +73,12 @@ async function check() {
 
     if (scenario === "amount-review" || scenario === "comma-review") {
       const comma = scenario === "comma-review";
-      const rawAmount = comma ? "156,585" : "150-285";
-      const confirmedAmount = comma ? "156585" : "150285";
+      const rawAmount = comma ? "15, 685" : "150-285";
+      const confirmedAmount = comma ? "15685" : "150285";
       // Reproduce the structured transcription with a fictional customer name.
-      const rawDate = comma ? "15 ноль первое 28" : "14 декабря 2027 года";
-      const shownDate = comma ? "15.01.2028" : "14.12.2027";
-      const isoDate = comma ? "2028-01-15" : "2027-12-14";
+      const rawDate = comma ? "пятнадцатый ноль восьмое двадцать восьмое" : "14 декабря 2027 года";
+      const shownDate = comma ? "15.08.2028" : "14.12.2027";
+      const isoDate = comma ? "2028-08-15" : "2027-12-14";
       const observed = "Клиент Тест Моторс, дата "+rawDate+", в сумма "+rawAmount+", валюта белорусские рубли.";
       if (audioFile) {
         await show("");
@@ -125,7 +125,7 @@ async function check() {
       assert.ok(await field("Сумма").evaluate(node=>document.activeElement===node &&
         node.selectionStart===0 && node.selectionEnd===node.value.length));
       if (comma) {
-        await buttons(/Да, 156\s585/u).click();
+        await buttons(/Да, 15\s685/u).click();
         assert.equal(await field("Сумма").inputValue(), confirmedAmount);
         assert.deepEqual(previews,[]);
         assert.deepEqual(confirms,[]);

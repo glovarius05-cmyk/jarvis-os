@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Check, FileSpreadsheet, Mic, Square } from "lucide-react";
 
 import { api, type IntegrationAccount, type RowDraft, type RowField, type RowPreview, type RowResult } from "../api/client";
-import { browserCalendarDay, fieldOrder, inspectRow, labels, rangeLikeAmount, rowCurrencies, rowPayload, spokenDateReview, swapColumn, type CalendarDay } from "./voiceRow";
+import { browserCalendarDay, commaGroupedAmount, fieldOrder, inspectRow, labels, rangeLikeAmount, rowCurrencies, rowPayload, spokenDateReview, swapColumn, type CalendarDay } from "./voiceRow";
 
 const input = "mt-1 w-full min-w-0 rounded-lg border border-j-border bg-j-background p-2 text-j-text disabled:opacity-80";
 const button = "min-h-10 rounded-lg border border-j-border px-3 py-2 text-sm font-medium transition active:scale-[.97] disabled:cursor-not-allowed disabled:opacity-50";
@@ -59,8 +59,8 @@ export function VoiceRowReview({ source, onClose }: { source: string; onClose: (
   const needsDateReview = dateReview?.requiresChoice ?? false;
   const amountIsRange = rangeLikeAmount(fields.amount);
   // A comma from transcription may group thousands. Require explicit confirmation.
-  const groupedAmount = fields.amount.trim().match(/^([1-9][0-9]{0,2})((?:,[0-9]{3}){1,3})$/)?.[0];
-  const proposedAmount = groupedAmount?.replaceAll(",", "");
+  const groupedAmount = fields.amount.trim();
+  const proposedAmount = commaGroupedAmount(groupedAmount);
   const needsAmountReview = amountIsRange || Boolean(proposedAmount);
   const missing = fieldOrder.filter((key) => !fields[key].trim());
   const errors = checked?.preview.errors ?? {};
