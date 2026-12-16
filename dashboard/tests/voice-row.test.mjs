@@ -352,6 +352,7 @@ test("numeric spoken dates support zero-prefixed month and short year without gu
     ["15, 01, 28", "15.01.2028"],
     ["28, 0,1, 2020", "28.01.2020"],
     ["29 02 24", "29.02.2024"],
+    ["29, 0, 2, 24", "29.02.2024"],
     ["15 1 две тысячи двадцать восьмого", "15.01.2028"],
   ]) {
     const row = inspectRow("Клиент Север, дата "+raw+", сумма 156,585, валюта BYN", captured);
@@ -360,7 +361,7 @@ test("numeric spoken dates support zero-prefixed month and short year without gu
     assert.equal(row.relativeDate, undefined, raw);
     assert.equal(spokenDateReview(row.fields.date, captured)?.requiresChoice, true, raw);
   }
-  for (const raw of ["31, 04, 28", "29.02.25", "15 ноль первое", "15, 13, 28", "15 или 16 01 28", "15, 01, 2"]) {
+  for (const raw of ["15, 0, 28", "15, 0, 4, 20, 9", "31, 04, 28", "29.02.25", "15 ноль первое", "15, 13, 28", "15 или 16 01 28", "15, 01, 2"]) {
     assert.equal(inspectRow("Дата: "+raw, captured).fields.date, raw, raw);
   }
 });

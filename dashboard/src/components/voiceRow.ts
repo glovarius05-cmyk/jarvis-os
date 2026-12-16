@@ -292,6 +292,8 @@ function numericSpokenDate(value: string): string | null {
   const cleaned = value.toLowerCase().replace(/ё/gu, "е").trim()
     .replace(/\s+(?:года|год|г\.?)$/u, "")
     .replace(/(^|[\s,])0,([1-9])(?=$|[\s,])/gu, (_match, boundary: string, digit: string) => boundary + "0" + digit)
+    // Speech may emit "29, 0, 2, 24"; only merge a single zero-prefixed month with four exact groups.
+    .replace(/^(\d{1,2})\s*,\s*0\s*,\s*([1-9])\s*,\s*(\d{2}|\d{4})$/u, "$1.0$2.$3")
     .replace(/\s+[tт]\s+(?=(?:ноль|нуль)\s|0[1-9]\b)/gu, " ");
   const compact = /^(\d{1,2})[./](\d{1,2})[./](\d{2}|\d{4})$/u.exec(cleaned);
   if (compact) {
