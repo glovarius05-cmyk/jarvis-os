@@ -31,6 +31,7 @@ import {
 import { api, type BrainItem, type BrainSearchHit, type BrainSyncStatus, type GitRemoteStatus, type GraphResponse } from "../api/client";
 import { MarkdownText } from "./MarkdownText";
 import { PersonalNotesFeed } from "./PersonalNotesFeed";
+import { PersonalNoteForm } from "./PersonalNoteForm";
 import { NoteDraftReview } from "./NoteDraftReview";
 import { VoiceRowReview } from "./VoiceRowReview";
 import { PersonalWorkbench } from "./personal/PersonalWorkbench";
@@ -260,8 +261,7 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
   const files = useMemo(() => listing?.brain === activeBrain ? listing.files : [], [listing, activeBrain]);
   const library = useMemo(() => splitLibrary(files, lang), [files, lang]);
 
-  const handleCreatePersonalNote = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const handleCreatePersonalNote = async () => {
     if (!newNote?.title.trim() || newNote.brain !== activeBrain || creatingNote) return;
     setCreatingNote(true);
     setError(null);
@@ -594,18 +594,9 @@ export function BrainsView({ activeBrain, brains, onUpdated, onDiscussInChat, t 
               <Plus className="h-3.5 w-3.5" />{ui("Create personal note")}
             </button>}
             {leftMode !== "feed" && newNote?.brain === activeBrain && (
-              <form onSubmit={handleCreatePersonalNote} className="grid gap-2">
-                <input className={FIELD} required maxLength={200} value={newNote.title} autoFocus
-                  aria-label={ui("Personal note title")} placeholder={ui("Personal note title")}
-                  disabled={creatingNote} onChange={(e) => setNewNote({...newNote, title: e.target.value})}/>
-                <textarea className={FIELD} rows={4} value={newNote.body}
-                  aria-label={ui("Personal note text")} placeholder={ui("Personal note text")}
-                  disabled={creatingNote} onChange={(e) => setNewNote({...newNote, body: e.target.value})}/>
-                <div className="flex gap-2">
-                  <button type="submit" disabled={creatingNote || !newNote.title.trim()} className={BUTTON}>{ui("Saved note action")}</button>
-                  <button type="button" disabled={creatingNote} className={BUTTON} onClick={() => setNewNote(null)}>{ui("Close")}</button>
-                </div>
-              </form>
+              <PersonalNoteForm value={newNote} busy={creatingNote} fieldClass={FIELD} actionClass={BUTTON}
+                onChange={(value) => setNewNote({ ...value, brain: newNote.brain })}
+                onSave={() => void handleCreatePersonalNote()} onCancel={() => setNewNote(null)} />
             )}
             {leftMode !== "feed" && <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-j-muted" />

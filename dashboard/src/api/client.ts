@@ -845,6 +845,7 @@ export const api = {
     requestJson<{ ok: boolean; brain: string; path: string }>(`/api/brain/notes?brain=${encodeURIComponent(brain)}`, {
       method: "POST",
       body: JSON.stringify({ title, content }),
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000),
     }),
   deleteBrainNote: (path: string, brain: string, expectedSha256: string) =>
     requestJson<{ ok: boolean }>(
