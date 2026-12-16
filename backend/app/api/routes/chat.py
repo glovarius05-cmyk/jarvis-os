@@ -383,6 +383,8 @@ async def ws_chat(websocket: WebSocket) -> None:
                         container.auth.validate_session(token)
                         if token
                         and websocket.cookies.get(SESSION_COOKIE_NAME) == token
+                        and not websocket.headers.get("authorization")
+                        and not websocket.query_params.get("token")
                         and (websocket.headers.get("origin") or "").startswith(("https://", "http://"))
                         and public_web_context_enabled()
                         else None
