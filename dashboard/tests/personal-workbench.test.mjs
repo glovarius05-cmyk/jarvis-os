@@ -58,3 +58,22 @@ test("expenses and tasks are explicitly confirmed as an owner action with select
     ["/api/personal/knowledge/task",{...task,confirmed:true}],
   ]);
 });
+
+test("dictation title stays editable and within the personal filename budget without changing the text", async () => {
+  const { draftNoteFromDictation } = await source("../src/components/personalNoteDraft.ts");
+  const body = "  Клиент Север, монтаж двенадцать метров.\nСтрока 2 🪟\n";
+  assert.deepEqual(draftNoteFromDictation(body), { title:"Клиент Север", body });
+  assert.equal(draftNoteFromDictation("CON").title,"Голосовая заметка");
+  assert.equal(draftNoteFromDictation(" / \\ <>: | * ").title,"Голосовая заметка");
+  const many = "🪟".repeat(200);
+  assert.equal(draftNoteFromDictation(many).body,many);
+  assert.ok(Buffer.byteLength(draftNoteFromDictation(many).title) <= 200);
+});
+
+test("note save errors distinguish a definite title collision from an uncertain result", async () => {
+  const { dictationNoteSaveError } = await source("../src/components/personalNoteDraft.ts");
+  assert.match(dictationNoteSaveError(new Error('{"detail":"A note with this title already exists."}')), /таким названием уже есть/);
+  assert.match(dictationNoteSaveError(new Error('{"detail":"Use a note title, not a folder or file path."}')), /без знаков пути/);
+  assert.match(dictationNoteSaveError(new TypeError("network offline secret-detail")), /Перед повтором проверь «Личные заметки»/);
+  assert.ok(!dictationNoteSaveError(new TypeError("network offline secret-detail")).includes("secret-detail"));
+});

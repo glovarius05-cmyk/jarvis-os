@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
 
 async function main() {
   const [port, directory, images, audio, executablePath, testGroup] = process.argv.slice(2);
-  assert.ok(testGroup === undefined || ["knowledge-media","estimate-voice","estimate-review","estimate-boundaries","estimate-stale","estimate-prices","receipt"].includes(testGroup));
+  assert.ok(testGroup === undefined || ["knowledge-media","estimate-voice","estimate-review","estimate-boundaries","estimate-stale","estimate-prices","receipt","dictation-note"].includes(testGroup));
   assert.ok(/^\d{4,5}$/.test(port) && fs.statSync(directory).isDirectory());
   const base = "http://127.0.0.1:" + port;
   const marker = JSON.parse(fs.readFileSync(path.join(directory, "fixture.json"), "utf8"));
@@ -71,6 +71,14 @@ async function main() {
     if (estimateCase) {
       await open.click();
       await estimateCase({page,panel,button,shot,call,getDownload,posted,base});
+      assert.deepEqual(outside,[]);
+      assert.deepEqual(errors,[]);
+      assert.deepEqual(popups,[]);
+      return;
+    }
+    if (testGroup === "dictation-note") {
+      await open.click();
+      await runDictationNote({page,panel,button,shot,getDownload,posted,base});
       assert.deepEqual(outside,[]);
       assert.deepEqual(errors,[]);
       assert.deepEqual(popups,[]);
@@ -151,6 +159,120 @@ async function main() {
 }
 
 // Modules below each exercise the same visible workbench and local server, not component mocks.
+
+async function runDictationNote({page,panel,button,shot,getDownload,posted,base}) {
+  const field=panel.getByLabel("Описание сметы",{exact:true});
+  const entry=button("Сохранить как заметку",panel);
+  const note=panel.getByRole("region",{name:"Черновик заметки",exact:true});
+  const draftTitle=note.getByLabel("Название заметки",{exact:true});
+  const draftBody=note.getByLabel("Текст заметки",{exact:true});
+  const confirm=button("Сохранить заметку",note);
+  const writes=()=>posted.filter(p=>p.path==="/api/brain/notes");
+  const noteTitle="Объект Север — диктовка";
+  const responseFor=(pathname)=>page.waitForResponse(r=>new URL(r.url()).pathname===pathname && r.request().method()==="POST",{timeout:90000});
+  assert.equal(await entry.isEnabled(),false);
+  await button("Диктовать",panel).click();
+  await button("Остановить запись",panel).waitFor();
+  await page.waitForTimeout(11500);
+  const [stt]=await Promise.all([responseFor("/api/voice/stt-base64"),button("Остановить запись",panel).click()]);
+  assert.ok(stt.ok());
+  const text=(await stt.json()).text;
+  await entry.waitFor();
+  assert.equal(await field.inputValue(),text);
+  assert.match(text,/север/i);
+  assert.match(text,/выезд 3 по 30/i);
+  assert.match(text,/выезд 3 по 20/i);
+  assert.equal(posted.find(p=>p.path==="/api/voice/stt-base64").body.local_only,true);
+
+  await entry.click();
+  await draftTitle.waitFor();
+  assert.match(await draftTitle.inputValue(),/север/i);
+  assert.equal(await draftBody.inputValue(),text);
+  assert.equal(writes().length,0);
+  await draftBody.fill("Не сохранять этот текст");
+  await button("Отменить сохранение",note).click();
+  await note.waitFor({state:"hidden"});
+  assert.equal(await field.inputValue(),text);
+  assert.equal(writes().length,0);
+  await entry.click();
+  await draftTitle.fill(" ");
+  assert.equal(await confirm.isEnabled(),false);
+  await draftTitle.fill(noteTitle);
+  const edited=text+"\nТестовое уточнение владельца: сроки обсуждаем отдельно.";
+  await draftBody.fill(edited);
+  await shot("Диктовка — черновик заметки");
+
+  const routeMask=/\/api\/brain\/notes\?brain=/;
+  let failures=0;
+  const loseServer=async route=>{
+    if(route.request().method()!=="POST") return route.fallback();
+    failures++;
+    return route.fulfill({status:503,contentType:"application/json",body:'{"detail":"Synthetic outage"}'});
+  };
+  await page.route(routeMask,loseServer);
+  const [outage]=await Promise.all([responseFor("/api/brain/notes"),confirm.click()]);
+  assert.equal(outage.status(),503);
+  await note.getByRole("alert").filter({hasText:/Черновик остался в форме/}).waitFor();
+  assert.equal(await draftTitle.inputValue(),noteTitle);
+  assert.equal(await draftBody.inputValue(),edited);
+  assert.equal(await field.inputValue(),text);
+  assert.equal(failures,1);
+  const expectedPath="wiki/notes/"+noteTitle+".md";
+  const noteUrl=base+"/api/brain/file?path="+encodeURIComponent(expectedPath);
+  assert.equal((await page.request.get(noteUrl)).status(),404);
+  assert.equal(writes().length,0);
+  await page.unroute(routeMask,loseServer);
+  await shot("Диктовка — ошибка записи без потери черновика");
+
+  const [saved]=await Promise.all([responseFor("/api/brain/notes"),confirm.dblclick()]);
+  assert.equal(saved.status(),201);
+  assert.equal((await saved.json()).path,expectedPath);
+  await note.waitFor({state:"hidden"});
+  await panel.getByText(/Сохранено в «Личных заметках»/).waitFor();
+  assert.equal(await field.inputValue(),text);
+  assert.deepEqual(writes().map(p=>p.body),[{title:noteTitle,content:edited}]);
+  const file=await(await page.request.get(noteUrl)).json();
+  assert.equal(file.content,edited);
+  assert.match(file.sha256,/^[0-9a-f]{64}$/);
+
+  // Same active brain + title cannot overwrite a note even after re-opening.
+  await entry.click();
+  await draftTitle.fill(noteTitle);
+  await draftBody.fill("Это не должно перезаписать сохранённое.");
+  const [collision]=await Promise.all([responseFor("/api/brain/notes"),confirm.click()]);
+  assert.equal(collision.status(),409);
+  await note.getByRole("alert").filter({hasText:/таким названием уже есть/}).waitFor();
+  assert.equal((await(await page.request.get(noteUrl)).json()).sha256,file.sha256);
+  await button("Отменить сохранение",note).click();
+  assert.equal(await field.inputValue(),text);
+
+  await button("Разобрать смету",panel).click();
+  await panel.getByText("Разные цены: «выезд»",{exact:true}).waitFor();
+  assert.equal(await button("Скачать PDF сметы",panel).count(),0);
+  await button("Оставить только №3: 3 × 20.00 BYN",panel).click();
+  await button("Проверить смету",panel).click();
+  await panel.getByText("Итого: 300.00 BYN",{exact:true}).waitFor();
+  const pdf=await getDownload("Скачать PDF сметы","Смета после заметки — 300 BYN.pdf");
+  assert.equal(pdf.subarray(0,5).toString(),"%PDF-");
+  await button("Закрыть",panel).click();
+  if (await button("Выйти без сохранения",panel).isVisible()) await button("Выйти без сохранения",panel).click();
+  await panel.waitFor({state:"hidden"});
+  await button("Второй мозг").click();
+  await page.getByRole("searchbox",{name:"Поиск по заметкам"}).fill(noteTitle);
+  await page.getByLabel("Результаты поиска",{exact:true}).getByRole("button").filter({hasText:expectedPath}).first().click();
+  await page.getByText("Тестовое уточнение владельца: сроки обсуждаем отдельно.",{exact:false}).last().waitFor();
+  assert.equal((await(await page.request.get(noteUrl)).json()).sha256,file.sha256);
+
+  // The ordinary Library entry still uses the same title/body form.
+  await button("Новая заметка").click();
+  const libraryForm=page.locator("form").filter({has:page.getByLabel("Текст заметки",{exact:true})});
+  assert.equal(await libraryForm.getByLabel("Название заметки",{exact:true}).inputValue(),"");
+  await button("Закрыть",libraryForm).click();
+  await libraryForm.waitFor({state:"hidden"});
+  assert.equal(writes().length,2); // one creation, one deliberate title-collision rejection
+  console.log("PASS real local microphone → explicit editable note → cancel/offline/double click/title collision → one note, found and opened; original transcript → 300 BYN PDF");
+}
+
 async function runEstimatePrices({panel,button,shot,call,getDownload,posted}) {
   const description = panel.getByLabel("Описание сметы",{exact:true});
   const pdf = button("Скачать PDF сметы",panel);

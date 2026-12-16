@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import { api } from "../../api/client";
+import { PersonalNoteForm } from "../PersonalNoteForm";
+import { dictationNoteSaveError, draftNoteFromDictation, type PersonalNoteDraft } from "../personalNoteDraft";
 import { estimateApi, knowledgeApi, PersonalRequestError, type EstimateInput, type EstimatePreview, type Knowledge, type ReceiptFields, type ReceiptPreview } from "../../api/personal";
 import { rowCurrencies } from "../voiceRow";
 import { button, field, Field, imageBase64, LocalDictation, panel, primary, Reference, saveDownload, Status, usePanelJob, type PanelProps } from "./workbenchUi";
@@ -19,6 +22,9 @@ function issues(messages: string[]) {
 export function EstimatePanel({ source, setBusy, setDirty, openSource }: PanelProps) {
   const [text, setText] = useState(() => !source.note && source.text.length <= 4000 ? source.text : "");
   const [appliedDescription, setAppliedDescription] = useState("");
+  const [noteDraft, setNoteDraft] = useState<PersonalNoteDraft | null>(null);
+  const [savedNotePath, setSavedNotePath] = useState("");
+  const noteEntry = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState<EstimateInput>(blankEstimate);
   const [checked, setChecked] = useState<EstimatePreview | null>(null);
   const [mic, setMic] = useState(false);
@@ -29,7 +35,8 @@ export function EstimatePanel({ source, setBusy, setDirty, openSource }: PanelPr
   const positions = useRef<HTMLFieldSetElement>(null);
   const revision = useRef(0);
   const job = usePanelJob(setBusy);
-  const blocked = mic || job.busy;
+  const noteJob = usePanelJob(setBusy);
+  const blocked = mic || job.busy || Boolean(noteDraft);
   const description = text.trim();
   const descriptionPending = description !== appliedDescription;
   const firstInvalid = checked?.items.findIndex((item) => !item.total) ?? -1;
@@ -69,7 +76,34 @@ export function EstimatePanel({ source, setBusy, setDirty, openSource }: PanelPr
   function reviseDescription(next: string) {
     revision.current += 1;
     setText(next);
+    setSavedNotePath("");
     clearFeedback();
+  }
+
+  function openNoteDraft() {
+    if (blocked || !description || !source.brain) return;
+    setSavedNotePath("");
+    noteJob.setError("");
+    setNoteDraft(draftNoteFromDictation(text));
+    setDirty(true);
+  }
+
+  function closeNoteDraft() {
+    setNoteDraft(null);
+    noteJob.setError("");
+    window.requestAnimationFrame(() => noteEntry.current?.focus());
+  }
+
+  function confirmNote() {
+    if (!noteDraft?.title.trim() || !noteDraft.body.trim() || !source.brain || mic || job.busy) return;
+    void noteJob.run(
+      () => api.createBrainNote(noteDraft.title.trim(), noteDraft.body, source.brain),
+      ({ path }) => {
+        setSavedNotePath(path);
+        closeNoteDraft();
+      },
+      (error) => noteJob.setError(dictationNoteSaveError(error)),
+    );
   }
 
   function startManualEstimate() {
@@ -118,17 +152,33 @@ export function EstimatePanel({ source, setBusy, setDirty, openSource }: PanelPr
       <h3 className="font-semibold">Из замера в смету</h3>
       <p className="text-j-secondary">Можно диктовать без знаков препинания: «Клиент Север монтаж 12 метров по 20 белорусских рублей выезд 1 по 30 белорусских рублей».</p>
       <p className="text-xs text-j-secondary">Для фиксированной цены говори «по 30». Слова «от 30» означают нижнюю границу, а не точную цену.</p>
-      <LocalDictation disabled={job.busy} onBusy={(value) => { setMic(value); setBusy(value); }} onText={reviseDescription} />
+      <LocalDictation disabled={job.busy || Boolean(noteDraft)} onBusy={(value) => { setMic(value); setBusy(value); }} onText={reviseDescription} />
       <Field label="Описание сметы">
         <textarea className={field} rows={3} maxLength={4000} autoComplete="off" spellCheck={false} value={text} disabled={blocked}
           onChange={(event) => reviseDescription(event.currentTarget.value)} />
       </Field>
       {source.note && <p className="text-xs text-j-secondary">Заметка связана со сметой, но её текст не переносится в позиции. Продиктуй замеры, вставь нужный фрагмент или заполни позиции вручную.</p>}
       {!source.note && source.text.length > 4000 && <p className="text-xs text-j-secondary">Описание длиннее поля. Вставь только фрагмент с замерами.</p>}
-      <button type="button" className={button} disabled={blocked || !description || !descriptionPending}
-        onClick={() => preview({ text: description }, "parse")}>
-        {job.busy && action === "parse" ? "Разбираю смету…" : "Разобрать смету"}
-      </button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={button} disabled={blocked || !description || !descriptionPending}
+          onClick={() => preview({ text: description }, "parse")}>
+          {job.busy && action === "parse" ? "Разбираю смету…" : "Разобрать смету"}
+        </button>
+        <button ref={noteEntry} type="button" className={button} aria-expanded={Boolean(noteDraft)}
+          disabled={blocked || !description || !source.brain} onClick={openNoteDraft}>
+          Сохранить как заметку
+        </button>
+      </div>
+      {noteDraft && <section className={panel} aria-label="Черновик заметки">
+        <h4 className="font-semibold">Черновик заметки</h4>
+        <p className="text-xs text-j-secondary">Проверь название и текст. Заметка появится в «Личных заметках» только после сохранения.</p>
+        <PersonalNoteForm value={noteDraft} onChange={(value) => { setNoteDraft(value); noteJob.setError(""); }}
+          onSave={confirmNote} onCancel={closeNoteDraft} busy={noteJob.busy} fieldClass={field}
+          actionClass={button} saveClass={primary} saveLabel={noteJob.busy ? "Сохраняю заметку…" : "Сохранить заметку"}
+          cancelLabel="Отменить сохранение" requireText showLabels />
+        <Status error>{noteJob.error}</Status>
+      </section>}
+      {savedNotePath && <Status>Сохранено в «Личных заметках»: {savedNotePath.split("/").at(-1)}. Расшифровка осталась в смете.</Status>}
       {action === "parse" && <Status error>{job.error}</Status>}
     </section>
     <fieldset ref={positions} className={panel} disabled={blocked}>
