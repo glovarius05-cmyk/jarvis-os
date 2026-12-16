@@ -89,6 +89,22 @@ class IntegrationPolicy:
                 f"but context security level is {ctx.security_level.name} (run_mode={ctx.run_mode}).",
             )
 
+        if ctx.source == "voice-row":
+            # This internal context is never derived from request arguments or a session prefix.
+            # Check the exact account and provider parameters even if global auto-approval is on.
+            if not (
+                self._approval_manager and ctx.operation_id.startswith("row_")
+                and ctx.identity == "owner" and ctx.session_id == session_id and ctx.brain == brain
+                and action.provider_id == "google_sheets" and action.id == "sheets_append_values"
+                and effective_risk == RiskLevel.WRITE
+            ):
+                return False, "Missing or incompatible Personal confirmation"
+            binding = self._approval_manager.sheet_row_binding(
+                session_id=session_id, brain=brain, account_id=account_id,
+                account_identifier=account_identifier, args=args,
+            )
+            return self._approval_manager.consume(ctx.operation_id, args=binding)
+
         cfg = approval_config or {}
         auto_approved = set(cfg.get("auto_approve_tools", []))
 

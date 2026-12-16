@@ -2194,6 +2194,16 @@
     "en": "Optional working directory (default: active Second Brain folder)",
     "pl": "Katalog roboczy (domyślnie folder aktywnego Drugiego Mózgu)"
   },
+  "Review only: incoming events go to Tasks. No AI or automatic actions.": {
+    "ru": "События попадают в «Задачи» на ручную проверку. Без ИИ и автоматических действий.",
+    "en": "Review only: incoming events go to Tasks. No AI or automatic actions.",
+    "pl": "Zdarzenia trafiają do Zadań do ręcznego sprawdzenia. Bez AI i automatycznych działań."
+  },
+  "Review only": {
+    "ru": "Ручная проверка",
+    "en": "Review only",
+    "pl": "Tylko do sprawdzenia"
+  },
   "Incoming Webhooks (SHA-256 Token Hash Only)": {
     "ru": "Входящие вебхуки (только SHA-256-хеш токена)",
     "en": "Incoming Webhooks (SHA-256 Token Hash Only)",

@@ -258,9 +258,10 @@ class GoogleSheetsProvider(BaseProvider):
 
             if action_id == "sheets_get_values":
                 range_str = str(args.get("range", "A1:Z50")).strip()
-                resp = await client.get(f"{SHEETS_API_BASE}/{sid}/values/{range_str}", headers=headers)
+                encoded_range = quote(range_str, safe="!:'")
+                resp = await client.get(f"{SHEETS_API_BASE}/{sid}/values/{encoded_range}", headers=headers)
                 if resp.status_code != 200:
-                    raise RuntimeError(f"Не удалось прочитать диапазон {range_str}: {resp.text}")
+                    raise RuntimeError(f"Не удалось прочитать диапазон Google Sheets (HTTP {resp.status_code}).")
                 data = resp.json()
                 return {
                     "spreadsheet_id": sid,
@@ -289,6 +290,9 @@ class GoogleSheetsProvider(BaseProvider):
                     raise RuntimeError(f"Не удалось добавить строки в таблицу (HTTP {resp.status_code}).")
                 data = resp.json()
                 updates = data.get("updates", {})
+                for envelope in (data, updates):
+                    if "spreadsheetId" in envelope and envelope["spreadsheetId"] != sid:
+                        raise ConnectionError("Не удалось подтвердить книгу Google Sheets.")
                 return {
                     "spreadsheet_id": sid,
                     "updated_range": updates.get("updatedRange"),

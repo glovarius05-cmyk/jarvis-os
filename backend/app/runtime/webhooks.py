@@ -59,7 +59,7 @@ class WebhookStore:
         action: str = "kanban",
         prompt_template: str = "Webhook event received:\n{{payload}}",
         owner_chat: str = "",
-        mode: str = "auto",
+        mode: str = "suggest",
     ) -> dict[str, Any]:
         if action not in {"kanban", "chat"}:
             raise ValueError("Webhook action must be 'kanban' or 'chat'")
@@ -72,7 +72,7 @@ class WebhookStore:
             "action": action,
             "prompt_template": prompt_template,
             "owner_chat": owner_chat.strip(),
-            "mode": mode if mode in {"suggest", "auto", "full"} else "auto",
+            "mode": mode if mode in {"suggest", "auto", "full"} else "suggest",
             "token_hash": _hash_token(raw_token),
             "enabled": True,
             "created_at": time.time(),

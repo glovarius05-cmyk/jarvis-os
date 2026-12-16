@@ -323,6 +323,47 @@ class ApprovalManager:
             except Exception:  # noqa: BLE001
                 continue
 
+    @staticmethod
+    def sheet_row_binding(
+        *, session_id: str, brain: str, account_id: str, account_identifier: str, args: dict[str, Any],
+    ) -> dict[str, Any]:
+        """An owner-reviewed Personal append; never persist cell contents or target names."""
+        return {
+            "source": "voice-row", "actor_id": "owner", "provider_id": "google_sheets",
+            "tool_name": "sheets_append_values", "session_id": session_id,
+            "brain": brain, "account_id": account_id, "account_identifier": account_identifier,
+            "parameters": args,
+        }
+
+    def record_confirmed_sheet_row(
+        self, *, session_id: str, brain: str, account_id: str, account_identifier: str,
+        args: dict[str, Any], timeout_s: float,
+    ) -> str:
+        """Record the owner's explicit, claimed preview decision for exactly one RAW row."""
+        values = args.get("values")
+        if not (
+            session_id.startswith("voice-row:") and args.get("value_input_option") == "RAW"
+            and set(args) == {"spreadsheet_id", "range", "values", "value_input_option"}
+            and isinstance(values, list) and len(values) == 1
+            and isinstance(values[0], list) and len(values[0]) == 4 and timeout_s > 0
+        ):
+            raise ValueError("Not a confirmed Personal row")
+        binding = self.sheet_row_binding(
+            session_id=session_id, brain=brain, account_id=account_id,
+            account_identifier=account_identifier, args=args,
+        )
+        aid = f"row_{uuid.uuid4().hex}"
+        now = time.time()
+        self._persist_insert(ApprovalRequest(
+            approval_id=aid, operation_id=aid, account_id=account_id, session_id=session_id, brain=brain,
+            tool_name="sheets_append_values", args={"rows": 1, "mode": "voice-row"},
+            reason="Владелец подтвердил одну строку в форме Personal.",
+            canonical_args_hash=compute_canonical_args_hash(binding),
+            risk_level="write", status="approved", decision="approved",
+            created_at=now, resolved_at=now, expires_at=now + min(timeout_s, 120.0),
+        ))
+        return aid
+
     def consume(self, approval_id: str, *, args: dict[str, Any]) -> tuple[bool, str]:
         """Atomically consume an approved request if unexpired and bound to exact canonical args."""
         args_hash = compute_canonical_args_hash(args)

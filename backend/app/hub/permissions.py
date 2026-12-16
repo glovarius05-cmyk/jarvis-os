@@ -8,6 +8,7 @@ this gate before execution, applying min(connection_perm, run_mode) in Python co
 from __future__ import annotations
 
 import json
+import os
 import threading
 import uuid
 from dataclasses import dataclass, field
@@ -99,6 +100,18 @@ class PermLevel(IntEnum):
             PermLevel.SAFE: "safe",
             PermLevel.FULL: "full",
         }[self]
+
+
+def checked_chat_mode(mode: str) -> str:
+    """Only explicit opt-in can elevate a chat. An optional operator cap also binds CLI MCP."""
+    levels = {"suggest": 0, "auto": 1, "full": 2}
+    if mode in ("consensus", "debate", "orchestrator"):
+        return mode  # text modes have no tool elevation
+    normalized = mode if mode in levels else "suggest"
+    ceiling = os.getenv("JARVIS_CHAT_MODE_CEILING", "full").strip().lower()
+    if levels[normalized] > levels.get(ceiling, 0):
+        raise ValueError("Этот режим отключён на сервере. Выберите Suggest.")
+    return normalized
 
 
 def mode_to_level(run_mode: str | None) -> PermLevel:

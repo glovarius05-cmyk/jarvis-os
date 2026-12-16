@@ -496,7 +496,7 @@ class IntegrationExecutor:
         operation_id: str = "",
     ) -> None:
         try:
-            if action.id == "sheets_append_values" and session_id.startswith("voice-row:"):
+            if action.id in ("sheets_append_values", "sheets_get_values") and session_id.startswith("voice-row:"):
                 # Audit the operation, not the owner's cells, workbook URL or remote error body.
                 safe_args = {"rows": len(args.get("values", [])), "mode": "voice-row"}
                 error_message = "" if status == "success" else status

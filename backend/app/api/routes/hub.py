@@ -22,6 +22,7 @@ from app.api.deps import get_container
 from app.container import AppContainer
 from app.hub.marketplaces import MARKETPLACES
 from app.hub.mcp_client import MCPConnection
+from app.hub.permissions import checked_chat_mode
 
 router = APIRouter(tags=["hub"])
 
@@ -73,7 +74,10 @@ async def hub_mcp_rpc(request: Request, container: AppContainer = Depends(get_co
             raise HTTPException(status_code=400, detail="Invalid MCP brain header") from exc
     else:
         brain = (request.headers.get("x-jarvis-brain") or active_brain).strip()
-    run_mode = (request.headers.get("x-jarvis-mode") or "full").strip().lower()
+    try:
+        run_mode = checked_chat_mode((request.headers.get("x-jarvis-mode") or "suggest").strip().lower())
+    except ValueError as exc:
+        raise HTTPException(403, detail=str(exc)) from exc
     session_id = (request.headers.get("x-jarvis-session") or "").strip()
 
     if "id" not in body and isinstance(body.get("method"), str):

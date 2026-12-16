@@ -47,13 +47,20 @@ def main():
     container.paths = replace(container.paths, dashboard_dist_dir=dist)
     container.settings.update({"onboarding_completed": True})
     if args.mock_google:
+        container.settings.update({"approval": {"require_for_write_tools": True}})
         def capture(request):
+            if request.method == "GET":
+                assert request.url.host == "sheets.googleapis.com"
+                assert request.url.path.endswith("/QA-test-id/values/'Пример'!A1:D1")
+                return httpx.Response(200, json={
+                    "range": "Пример!A1:D1", "values": [["Клиент", "Дата", "Сумма", "Валюта"]],
+                })
             assert request.method == "POST" and request.url.host == "sheets.googleapis.com"
             assert request.url.params["valueInputOption"] == "RAW"
             assert request.url.path.endswith("/QA-test-id/values/'Пример'!A:D:append")
             with (directory / "mock.jsonl").open("a") as log:
                 log.write(json.dumps(json.loads(request.content)) + "\n")
-            return httpx.Response(200, json={"updates": {"updatedRows": 1, "updatedCells": 4}})
+            return httpx.Response(200, json={"updates": {"updatedRows": 1, "updatedCells": 4, "updatedRange": "Пример!A2:D2"}})
 
         service = container.integrations
         service.storage.save_account(ConnectedAccount(
