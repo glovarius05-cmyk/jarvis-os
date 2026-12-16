@@ -9,7 +9,7 @@ const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 });
 const moduleUrl = "data:text/javascript;base64," + Buffer.from(outputText).toString("base64");
-const { browserCalendarDay, extractRow, inspectRow, spokenDateReview, fieldOrder, rangeLikeAmount, rowCurrencies, swapColumn, rowPayload, sheetId } = await import(moduleUrl);
+const { browserCalendarDay, extractRow, inspectRow, spokenDateReview, spokenDeadlineSuggestion, fieldOrder, rangeLikeAmount, rowCurrencies, swapColumn, rowPayload, sheetId } = await import(moduleUrl);
 
 test("labelled dictation: Russian date and currency, decimal comma, no model", () => {
   assert.deepEqual(extractRow("Клиент Север, дата 5 декабря 2026 года, сумма 1 125,50, валюта евро."), {
@@ -377,4 +377,17 @@ test("live feedback: masculine ordinal date and paused thousands are reviewable,
   assert.equal(extractRow("Сумма: пятнадцать тысяч").amount,"15000");
   assert.equal(extractRow("Сумма: пятнадцать тысяч шестьсот восемьдесят пять").amount,"15685");
   assert.equal(extractRow("Сумма: 15,68").amount,"15,68");
+});
+
+test("a deadline in a clearly dictated row is a suggestion, never a filled date", () => {
+  const phrase = "Клиент Север, Иван Иванович, до 15 января 2028 года, сумма 4200 валюта российские рубли.";
+  assert.deepEqual(spokenDeadlineSuggestion(phrase),{date:"15.01.2028",client:"Север Иван Иванович"});
+  assert.equal(inspectRow(phrase).fields.date,"");
+  assert.equal(inspectRow(phrase).fields.amount,"4200");
+  for (const raw of [
+    "До 15 января 2028 года, сумма 4200",
+    "Клиент Север, до 15 января, сумма 4200",
+    "Клиент Север, до 15 января 2028 или 16 января 2028, сумма 4200",
+    "Клиент Север, до 31 февраля 2028 года, сумма 4200",
+  ]) assert.equal(spokenDeadlineSuggestion(raw),null,raw);
 });

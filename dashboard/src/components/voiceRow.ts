@@ -494,6 +494,19 @@ export function inspectRow(source: string, spokenOn?: CalendarDay): {
     ...(currencyPhrase && { currencyPhrase }) };
 }
 
+// For a dictated row only: "до" is a deadline, not the date column.
+export function spokenDeadlineSuggestion(source: string): { date: string; client: string } | null {
+  const match = /^\s*клиент\s*[:,]?\s*([а-яё][а-яё -]*(?:,\s*[а-яё][а-яё -]*)?),\s*(?:дата\s*[:,]?\s*)?до\s+([^,;.!?]+),\s*сумма(?=[:\s,])/iu.exec(
+    source.replace(/\s+/gu, " ")
+  );
+  if (!match) return null;
+  const raw = match[2].trim();
+  if (!/(?:\d{4}|года|год)$/u.test(raw)) return null;
+  const date = fullDate(raw);
+  const client = match[1].replace(/,/gu, " ").replace(/\s+/gu, " ").trim();
+  return date && client.length <= 100 && client.split(" ").length <= 5 ? { date, client } : null;
+}
+
 export function extractRow(source: string): RowDraft["fields"] {
   return inspectRow(source).fields;
 }

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Check, FileSpreadsheet, Mic, Square } from "lucide-react";
 
 import { api, type IntegrationAccount, type RowDraft, type RowField, type RowPreview, type RowResult } from "../api/client";
-import { browserCalendarDay, commaGroupedAmount, fieldOrder, inspectRow, labels, rangeLikeAmount, rowCurrencies, rowPayload, spokenDateReview, swapColumn, type CalendarDay } from "./voiceRow";
+import { browserCalendarDay, commaGroupedAmount, fieldOrder, inspectRow, labels, rangeLikeAmount, rowCurrencies, rowPayload, spokenDateReview, spokenDeadlineSuggestion, swapColumn, type CalendarDay } from "./voiceRow";
 
 const input = "mt-1 w-full min-w-0 rounded-lg border border-j-border bg-j-background p-2 text-j-text disabled:opacity-80";
 const button = "min-h-10 rounded-lg border border-j-border px-3 py-2 text-sm font-medium transition active:scale-[.97] disabled:cursor-not-allowed disabled:opacity-50";
@@ -14,6 +14,10 @@ type Checked = { draft: RowDraft; preview: RowPreview };
 function inspectRecordedRow(text: string, day: CalendarDay) {
   const result = inspectRow(text, day);
   // Recognition can produce a valid but wrong value even when the label was exact.
+  const deadline = spokenDeadlineSuggestion(text);
+  if (deadline && result.fields.client && deadline.client.startsWith(result.fields.client + " ")) {
+    result.fields.client = deadline.client;
+  }
   const sensitive: RowField[] = ["client", "date"];
   return {
     ...result,
@@ -57,6 +61,8 @@ export function VoiceRowReview({ source, onClose }: { source: string; onClose: (
   const transcriptEdited = appliedTranscript !== null && transcript !== appliedTranscript;
   const dateReview = spokenOn && !parsed.relativeDate && reviewedDate !== fields.date ? spokenDateReview(fields.date, spokenOn) : null;
   const needsDateReview = dateReview?.requiresChoice ?? false;
+  const deadlineSuggestion = spokenOn && !fields.date && !transcriptEdited ? spokenDeadlineSuggestion(transcript) : null;
+
   const amountIsRange = rangeLikeAmount(fields.amount);
   // A comma from transcription may group thousands. Require explicit confirmation.
   const groupedAmount = fields.amount.trim();
@@ -321,6 +327,13 @@ export function VoiceRowReview({ source, onClose }: { source: string; onClose: (
       </div>
     </section>}
     {!result && dateSelection && <p role="status" className="my-2 text-sm text-j-secondary">Ты выбрал дату {dateSelection.chosen}{dateSelection.original !== dateSelection.chosen && " вместо " + dateSelection.original}.</p>}
+    {deadlineSuggestion && !result && <section className="my-2 rounded-lg border border-j-warning/60 p-3" aria-label="Дата из срока">
+      <p className="text-sm">В диктовке прозвучало «до {deadlineSuggestion.date}». Использовать эту дату в строке?</p>
+      <button type="button" className={button + " mt-2"} disabled={locked} onClick={() => {
+        updateField("date", deadlineSuggestion.date);
+        setReviewedDate(deadlineSuggestion.date);
+      }}>Поставить {deadlineSuggestion.date}</button>
+    </section>}
     <fieldset disabled={locked || transcriptEdited} className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-4">
       <legend className="mb-2 font-semibold">Колонки и значения · все поля обязательны</legend>
       {columns.map((field, index) => <div key={index} className="min-w-0">
