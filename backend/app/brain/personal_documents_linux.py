@@ -75,7 +75,9 @@ def _recover_total_codes(lines, english_lines):
 
 def _ocr_lines(png, languages, timeout):
     result = subprocess.run(
-        ["/usr/bin/tesseract", "stdin", "stdout", "-l", languages, "--psm", "6", "tsv"],
+        # Select TSV directly: a separate model directory may not include
+        # the named "tsv" config file from the system package.
+        ["/usr/bin/tesseract", "stdin", "stdout", "-l", languages, "--psm", "6", "-c", "tessedit_create_tsv=1"],
         input=png, check=True, timeout=timeout, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL, env={**os.environ, "OMP_THREAD_LIMIT": "1"},
     )
