@@ -85,6 +85,7 @@ class ChatJob:
     started_at: float = field(default_factory=time.time)
     accumulated_text: str = ""
     tool_events: list[dict[str, Any]] = field(default_factory=list)
+    public_web_index: PublicWebContext | None = field(default=None, repr=False)
 
 
 class ChatRuntime:
@@ -299,6 +300,8 @@ class ChatRuntime:
         if job is None or job.task.done():
             return False
         job.cancel_event.set()
+        if job.public_web_index is not None:
+            job.public_web_index.close()
         return True
 
     async def wait_turn(self, session_id: str, timeout: float = 15.0) -> None:
@@ -370,7 +373,13 @@ class ChatRuntime:
                 scope = PublicWebScope(public_web_owner, brain, session_id, str(user_message_id))
                 web_index = PublicWebContext(scope)
                 active_public_web_context.set(web_index)
-                expire_web_index = asyncio.get_running_loop().call_later(TURN_TTL_SECONDS, web_index.close)
+                job = self._jobs.get(session_id)
+                if job is not None and job.cancel_event is cancel_event:
+                    job.public_web_index = web_index
+                if cancel_event.is_set():
+                    web_index.close()
+                else:
+                    expire_web_index = asyncio.get_running_loop().call_later(TURN_TTL_SECONDS, web_index.close)
                 web_execution_context = ExecutionContext.from_params(
                     identity=scope.owner_id,
                     brain=scope.brain,
