@@ -76,7 +76,10 @@ async function check() {
       const rawAmount = comma ? "156,585" : "150-285";
       const confirmedAmount = comma ? "156585" : "150285";
       // Reproduce the structured transcription with a fictional customer name.
-      const observed = "Клиент Тест Моторс, дата 14 декабря 2027 года, в сумма "+rawAmount+", валюта белорусские рубли.";
+      const rawDate = comma ? "15 ноль первое 28" : "14 декабря 2027 года";
+      const shownDate = comma ? "15.01.2028" : "14.12.2027";
+      const isoDate = comma ? "2028-01-15" : "2027-12-14";
+      const observed = "Клиент Тест Моторс, дата "+rawDate+", в сумма "+rawAmount+", валюта белорусские рубли.";
       if (audioFile) {
         await show("");
         await buttons("Диктовать строку").click();
@@ -104,7 +107,7 @@ async function check() {
       }
       const field = name => modal.getByRole("textbox",{name,exact:true});
       assert.equal(await field("Клиент").inputValue(),"Тест Моторс");
-      assert.equal(await field("Дата").inputValue(),"14.12.2027");
+      assert.equal(await field("Дата").inputValue(),shownDate);
       assert.equal(await select.inputValue(),"BYN");
       assert.equal(await field("Сумма").inputValue(),rawAmount);
       const check = buttons("Проверить строку");
@@ -130,12 +133,12 @@ async function check() {
       } else {
         await field("Сумма").fill(confirmedAmount);
       }
-      const keepDate=buttons("Оставить 14.12.2027");
+      const keepDate=buttons("Оставить "+shownDate);
       if (await keepDate.isVisible()) await keepDate.click();
       await check.click();
       const confirm = buttons("Подтвердить запись");
       await confirm.waitFor();
-      assert.deepEqual(await modal.locator("tbody td").allTextContents(),["Тест Моторс","2027-12-14",confirmedAmount,"BYN"]);
+      assert.deepEqual(await modal.locator("tbody td").allTextContents(),["Тест Моторс",isoDate,confirmedAmount,"BYN"]);
       assert.equal(previews[0].fields.amount,confirmedAmount);
       assert.deepEqual(confirms,[]);
       assert.equal(await readWorkbook(),null);

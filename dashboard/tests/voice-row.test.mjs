@@ -341,3 +341,26 @@ test("payload strips source, unexpected keys, non-Google hosts and sharing param
     assert.equal(sheetId(value), "");
   }
 });
+
+test("numeric spoken dates support zero-prefixed month and short year without guessing lost words", () => {
+  const captured = {year: 2026, month: 12, day: 16};
+  for (const [raw, expected] of [
+    ["15 ноль первое 28", "15.01.2028"],
+    ["15 T ноль первое 28", "15.01.2028"],
+    ["пятнадцать, ноль первое, двадцать восемь", "15.01.2028"],
+    ["15.01.28", "15.01.2028"],
+    ["15, 01, 28", "15.01.2028"],
+    ["28, 0,1, 2020", "28.01.2020"],
+    ["29 02 24", "29.02.2024"],
+    ["15 1 две тысячи двадцать восьмого", "15.01.2028"],
+  ]) {
+    const row = inspectRow("Клиент Север, дата "+raw+", сумма 156,585, валюта BYN", captured);
+    assert.equal(row.fields.date, expected, raw);
+    assert.equal(row.fields.amount, "156,585", raw);
+    assert.equal(row.relativeDate, undefined, raw);
+    assert.equal(spokenDateReview(row.fields.date, captured)?.requiresChoice, true, raw);
+  }
+  for (const raw of ["31, 04, 28", "29.02.25", "15 ноль первое", "15, 13, 28", "15 или 16 01 28", "15, 01, 2"]) {
+    assert.equal(inspectRow("Дата: "+raw, captured).fields.date, raw, raw);
+  }
+});
