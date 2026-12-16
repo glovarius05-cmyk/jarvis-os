@@ -6,6 +6,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT_DIR"
 
+if [[ $# -gt 1 || (${1:-} != "" && ${1:-} != "--cache-whisper") ]]; then
+    echo "Usage: scripts/install.sh [--cache-whisper]" >&2
+    exit 2
+fi
+
 echo "[-] Installing Jarvis OS in $ROOT_DIR..."
 
 if [ ! -d ".venv" ]; then
@@ -33,6 +38,16 @@ fi
 if [ ! -f "dashboard/dist/index.html" ]; then
     echo "[!] ERROR: dashboard/dist/index.html was not produced." >&2
     exit 1
+fi
+
+# Client archives cannot silently pass with incomplete offline dictation, OCR or PDF support.
+if [[ -f "$ROOT_DIR/release.json" ]]; then
+    if [[ ${1:-} == "--cache-whisper" ]]; then
+        echo "[-] Populating offline models under the service account (weights only)..."
+        HF_HUB_DISABLE_TELEMETRY=1 "$VENV_PYTHON" -c 'from faster_whisper.utils import download_model; [download_model(size, use_auth_token=False) for size in ("base", "tiny")]'
+    fi
+    echo "[-] Verifying Personal Linux tools and offline model cache..."
+    "$VENV_PYTHON" "$SCRIPT_DIR/check_personal.py"
 fi
 
 touch "$ROOT_DIR/.venv/.installed"

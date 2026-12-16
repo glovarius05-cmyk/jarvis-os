@@ -16,6 +16,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="NEW output directory (refuses existing paths)")
     parser.add_argument("dist", type=Path, help="freshly built dashboard directory")
+    parser.add_argument("--backend", type=Path, default=Path(__file__).resolve().parents[1] / "backend")
     parser.add_argument("--port", type=int, default=17937)
     parser.add_argument("--mock-google", action="store_true", help="synthetic account and intercepted Sheets HTTP only")
     parser.add_argument("--workbench", action="store_true", help="include only fictional workbench notes")
@@ -29,7 +30,10 @@ def main():
     (directory / "home").mkdir()
     cache = os.environ.get("HF_HOME", str(Path.home() / ".cache" / "huggingface"))
     paths = os.environ.get("PATH", "/usr/bin:/bin")
+    tessdata = os.environ.get("JARVIS_TESSDATA_DIR")
     os.environ.clear()
+    if tessdata:
+        os.environ["JARVIS_TESSDATA_DIR"] = tessdata
     os.environ.update(
         PATH=paths, HOME=str(directory / "home"), HF_HOME=cache,
         HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", PYTHON_DOTENV_DISABLED="1",
@@ -37,7 +41,7 @@ def main():
         JARVIS_DISABLE_COMPOSIO="1", JARVIS_PORT=str(args.port),
     )
     sys.addaudithook(offline)
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    sys.path.insert(0, str(args.backend.resolve(strict=True)))
     import httpx
     import uvicorn
     from app.integrations.models import AccountStatus, ConnectedAccount

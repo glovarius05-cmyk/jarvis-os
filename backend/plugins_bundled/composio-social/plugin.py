@@ -920,7 +920,7 @@ def register(ctx) -> None:
             return (
                 f"Gmail аккаунт успешно привязан!\n"
                 f"- Connected Account ID: {new_ca}\n"
-                f"- Email: {new_em or 'berti05@gmail.com'}\n"
+                f"- Email: {new_em or 'не указан'}\n"
                 f"Интеграция активирована. Теперь Jarvis OS может проверять и отправлять почту."
             )
 

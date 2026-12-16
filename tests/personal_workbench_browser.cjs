@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
 
 async function main() {
   const [port, directory, images, audio, executablePath, testGroup] = process.argv.slice(2);
-  assert.ok(testGroup === undefined || ["knowledge-media","estimate-voice","estimate-review","estimate-boundaries","estimate-stale","estimate-prices","receipt","dictation-note"].includes(testGroup));
+  assert.ok(testGroup === undefined || ["knowledge","knowledge-media","estimate-voice","estimate-review","estimate-boundaries","estimate-stale","estimate-prices","receipt","dictation-note"].includes(testGroup));
   assert.ok(/^\d{4,5}$/.test(port) && fs.statSync(directory).isDirectory());
   const base = "http://127.0.0.1:" + port;
   const marker = JSON.parse(fs.readFileSync(path.join(directory, "fixture.json"), "utf8"));
@@ -143,7 +143,7 @@ async function main() {
     await cancel();
     await open.click();
     await runKnowledge({page,panel,mode,button,shot,tasks,call});
-    await runMedia({page,panel,mode,button,shot,getDownload,images,posted,call});
+    if (testGroup !== "knowledge") await runMedia({page,panel,mode,button,shot,getDownload,images,posted,call});
     assert.deepEqual(outside,[]);
     assert.deepEqual(errors,[]);
     assert.deepEqual(popups,[]);

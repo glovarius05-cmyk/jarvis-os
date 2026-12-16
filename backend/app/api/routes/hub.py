@@ -1216,7 +1216,7 @@ async def initiate_agensi_connect(
     elif is_localhost:
         cb_url = f"http://{parsed.netloc}/api/hub/agensi/callback"
     else:
-        # Remote IP access over plain HTTP (e.g. http://202.71.13.37:7777).
+        # Remote IP access over plain HTTP (e.g. http://192.0.2.1:7777).
         # We use http://localhost:7777/api/hub/agensi/callback so Agensi accepts registration.
         # Works out-of-the-box via SSH port forward or manual code/URL exchange.
         cb_url = "http://localhost:7777/api/hub/agensi/callback"
