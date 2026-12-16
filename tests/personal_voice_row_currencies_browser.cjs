@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
 
 async function check() {
   const [port, directory, executablePath, scenario, audioFile] = process.argv.slice(2);
-  assert.ok(!scenario || scenario === "amount-review");
+  assert.ok(!scenario || ["amount-review","comma-review"].includes(scenario));
   if (audioFile) assert.ok(scenario === "amount-review" && fs.existsSync(audioFile));
   assert.ok(/^\d{4,5}$/.test(port));
   const base = "http://127.0.0.1:" + port;
@@ -71,9 +71,12 @@ async function check() {
     };
     assert.equal(await readWorkbook(),null,"Run only with a fresh output workbook");
 
-    if (scenario === "amount-review") {
+    if (scenario === "amount-review" || scenario === "comma-review") {
+      const comma = scenario === "comma-review";
+      const rawAmount = comma ? "156,585" : "150-285";
+      const confirmedAmount = comma ? "156585" : "150285";
       // Reproduce the structured transcription with a fictional customer name.
-      const observed = "Клиент Тест Моторс, дата 14 декабря 2027 года, в сумма 150-285, валюта белорусские рубри.";
+      const observed = "Клиент Тест Моторс, дата 14 декабря 2027 года, в сумма "+rawAmount+", валюта белорусские рубли.";
       if (audioFile) {
         await show("");
         await buttons("Диктовать строку").click();
@@ -103,9 +106,9 @@ async function check() {
       assert.equal(await field("Клиент").inputValue(),"Тест Моторс");
       assert.equal(await field("Дата").inputValue(),"14.12.2027");
       assert.equal(await select.inputValue(),"BYN");
-      assert.equal(await field("Сумма").inputValue(),"150-285");
+      assert.equal(await field("Сумма").inputValue(),rawAmount);
       const check = buttons("Проверить строку");
-      await modal.getByText(/похоже на диапазон|одно число|одну сумму/i).first().waitFor();
+      await modal.getByText(/похоже на диапазон|разделять тысячи/i).first().waitFor();
       assert.equal(await check.isEnabled(),false);
       assert.equal(await buttons("Подтвердить запись").count(),0);
       assert.deepEqual(previews,[]);
@@ -118,14 +121,22 @@ async function check() {
       await buttons("Исправить сумму").click();
       assert.ok(await field("Сумма").evaluate(node=>document.activeElement===node &&
         node.selectionStart===0 && node.selectionEnd===node.value.length));
-      await field("Сумма").fill("150285");
+      if (comma) {
+        await buttons(/Да, 156\s585/u).click();
+        assert.equal(await field("Сумма").inputValue(), confirmedAmount);
+        assert.deepEqual(previews,[]);
+        assert.deepEqual(confirms,[]);
+        assert.equal(await readWorkbook(),null);
+      } else {
+        await field("Сумма").fill(confirmedAmount);
+      }
       const keepDate=buttons("Оставить 14.12.2027");
       if (await keepDate.isVisible()) await keepDate.click();
       await check.click();
       const confirm = buttons("Подтвердить запись");
       await confirm.waitFor();
-      assert.deepEqual(await modal.locator("tbody td").allTextContents(),["Тест Моторс","2027-12-14","150285","BYN"]);
-      assert.equal(previews[0].fields.amount,"150285");
+      assert.deepEqual(await modal.locator("tbody td").allTextContents(),["Тест Моторс","2027-12-14",confirmedAmount,"BYN"]);
+      assert.equal(previews[0].fields.amount,confirmedAmount);
       assert.deepEqual(confirms,[]);
       assert.equal(await readWorkbook(),null);
       await modal.screenshot({path:path.join(directory,"явно-введенная-сумма.png")});
@@ -133,14 +144,14 @@ async function check() {
       await modal.getByText("Записана одна строка.",{exact:true}).waitFor();
       assert.equal(confirms.length,1);
       assert.equal(confirms[0].confirmed,true);
-      assert.equal(confirms[0].fields.amount,"150285");
+      assert.equal(confirms[0].fields.amount,confirmedAmount);
       const [file] = await Promise.all([page.waitForEvent("download"),modal.getByRole("link",{name:"Скачать .ods"}).click()]);
       await file.saveAs(path.join(directory,"amount-reviewed.ods"));
       assert.deepEqual(fs.readFileSync(path.join(directory,"amount-reviewed.ods")),await readWorkbook());
       assert.deepEqual(outbound,[]);
       assert.deepEqual(unexpected,[]);
       assert.deepEqual(errors,[]);
-      console.log("PASS range unchanged and blocked; explicitly entered 150285 previewed then one confirmed ODS write");
+      console.log("PASS ambiguous "+rawAmount+" blocked; "+confirmedAmount+" previewed, then one confirmed ODS write");
       return;
     }
 

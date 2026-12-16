@@ -58,6 +58,10 @@ export function VoiceRowReview({ source, onClose }: { source: string; onClose: (
   const dateReview = spokenOn && !parsed.relativeDate && reviewedDate !== fields.date ? spokenDateReview(fields.date, spokenOn) : null;
   const needsDateReview = dateReview?.requiresChoice ?? false;
   const amountIsRange = rangeLikeAmount(fields.amount);
+  // A comma from transcription may group thousands. Require explicit confirmation.
+  const groupedAmount = fields.amount.trim().match(/^([1-9][0-9]{0,2})((?:,[0-9]{3}){1,3})$/)?.[0];
+  const proposedAmount = groupedAmount?.replaceAll(",", "");
+  const needsAmountReview = amountIsRange || Boolean(proposedAmount);
   const missing = fieldOrder.filter((key) => !fields[key].trim());
   const errors = checked?.preview.errors ?? {};
   const valid = checked && checked.preview.token && !Object.keys(errors).length;
@@ -192,7 +196,7 @@ export function VoiceRowReview({ source, onClose }: { source: string; onClose: (
   }
 
   async function check() {
-    if (locked || writeStarted.current || transcriptEdited || needsDateReview || amountIsRange) return;
+    if (locked || writeStarted.current || transcriptEdited || needsDateReview || needsAmountReview) return;
     invalidate();
     const draft = rowPayload(id, kind === "calc" ? { kind } : {
       kind, account_id: accountId, spreadsheet_id: spreadsheet, sheet,
@@ -214,7 +218,7 @@ export function VoiceRowReview({ source, onClose }: { source: string; onClose: (
   }
 
   async function confirm() {
-    if (!checked || !valid || locked || writeStarted.current || needsDateReview || amountIsRange) return;
+    if (!checked || !valid || locked || writeStarted.current || needsDateReview || needsAmountReview) return;
     writeStarted.current = true;
     setStage("saving");
     try {
@@ -334,14 +338,18 @@ export function VoiceRowReview({ source, onClose }: { source: string; onClose: (
             {rowCurrencies.map(({ code, label }) => <option key={code} value={code}>{code} · {label}</option>)}
           </select>
           {!fields.currency && parsed.currencyPhrase && <p className="mt-1 text-xs text-j-warning">Не выбрана однозначная валюта: «{parsed.currencyPhrase}».</p>}
-        </> : <input ref={field === "amount" ? amountInput : undefined} className={input + (errors[field] || field === "amount" && amountIsRange ? " border-j-danger" : "")} aria-label={labels[field]} required
-          aria-invalid={Boolean(errors[field]) || field === "amount" && amountIsRange} spellCheck={false} autoComplete="off" inputMode={field === "amount" ? "decimal" : "text"}
-          aria-describedby={field === "amount" && amountIsRange ? amountWarning : undefined}
+        </> : <input ref={field === "amount" ? amountInput : undefined} className={input + (errors[field] || field === "amount" && needsAmountReview ? " border-j-danger" : "")} aria-label={labels[field]} required
+          aria-invalid={Boolean(errors[field]) || field === "amount" && needsAmountReview} spellCheck={false} autoComplete="off" inputMode={field === "amount" ? "decimal" : "text"}
+          aria-describedby={field === "amount" && needsAmountReview ? amountWarning : undefined}
           value={fields[field]} placeholder={missingField[field]} onChange={(event) => updateField(field, event.currentTarget.value)} />}
-        {field === "amount" && amountIsRange && <>
+        {field === "amount" && needsAmountReview && <>
           <p id={amountWarning} role="alert" className="mt-1 text-xs text-j-danger">
-            Похоже на диапазон. Укажи одну точную сумму цифрами.
+            {proposedAmount
+              ? `В сумме «${groupedAmount}» запятая может разделять тысячи. Это ${Number(proposedAmount).toLocaleString("ru-RU")}?`
+              : "Похоже на диапазон. Укажи одну точную сумму цифрами."}
           </p>
+          {proposedAmount && <button type="button" className="mt-1 mr-1 min-h-8 rounded-md border border-j-border px-2 text-xs text-j-accent"
+            onClick={() => updateField("amount", proposedAmount)}>Да, {Number(proposedAmount).toLocaleString("ru-RU")}</button>}
           <button type="button" className="mt-1 min-h-8 rounded-md border border-j-border px-2 text-xs text-j-accent"
             onClick={() => { amountInput.current?.focus(); amountInput.current?.select(); }}>Исправить сумму</button>
         </>}
@@ -380,7 +388,7 @@ export function VoiceRowReview({ source, onClose }: { source: string; onClose: (
         <p className="text-xs text-j-secondary">{kind === "calc" ? "Исходная заметка не изменится. В файл попадут только значения строки." :
           "Текст заметки не уйдёт в Google. Только четыре значения после подтверждения. Проверь права на запись и порядок колонок."}</p>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <button type="button" className={valid ? button : primary} disabled={locked || transcriptEdited || needsDateReview || amountIsRange || Boolean(valid) || (kind === "calc" ? !schema : !account)} onClick={() => void check()}>
+          <button type="button" className={valid ? button : primary} disabled={locked || transcriptEdited || needsDateReview || needsAmountReview || Boolean(valid) || (kind === "calc" ? !schema : !account)} onClick={() => void check()}>
             {stage === "checking" ? "Проверяю…" : "Проверить строку"}
           </button>
           {valid && <button type="button" className={primary} disabled={locked}
