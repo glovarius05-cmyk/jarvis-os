@@ -17,9 +17,7 @@ from app.integrations.discovery import IntegrationDiscovery
 from app.integrations.executor import IntegrationExecutor
 from app.integrations.models import (
     AccountStatus,
-    ActionDef,
     ConnectedAccount,
-    ExecutionRecord,
 )
 from app.integrations.oauth import OAuthEngine
 from app.integrations.policy import IntegrationPolicy
@@ -29,8 +27,8 @@ from app.integrations.providers.clickup import ClickUpProvider
 from app.integrations.providers.discord import DiscordProvider
 from app.integrations.providers.enterprise_1c import Enterprise1CProvider
 from app.integrations.providers.facebook import FacebookProvider
-from app.integrations.providers.gmail import GmailProvider
-from app.integrations.providers.google_calendar import GoogleCalendarProvider
+from app.integrations.providers.gmail import GMAIL_PRESETS, GmailProvider
+from app.integrations.providers.google_calendar import CALENDAR_PRESETS, GoogleCalendarProvider
 from app.integrations.providers.google_drive import GoogleDriveProvider
 from app.integrations.providers.google_sheets import GoogleSheetsProvider
 from app.integrations.providers.hubspot import HubSpotProvider
@@ -53,6 +51,18 @@ from app.integrations.registry import IntegrationRegistry
 from app.integrations.storage import IntegrationStorage
 from app.integrations.triggers import TriggerEngine
 from app.security.secrets import SecretStore
+
+_CONSENT_PRESETS = {"gmail": GMAIL_PRESETS, "google_calendar": CALENDAR_PRESETS}
+
+
+def _consent_scopes(provider_id: str, scopes: list[str]) -> list[str]:
+    presets = _CONSENT_PRESETS.get(provider_id)
+    if not presets:
+        return scopes
+    for allowed in presets.values():
+        if len(scopes) == len(allowed) and set(scopes) == set(allowed):
+            return allowed.copy()
+    raise ValueError("Выберите один из доступных уровней доступа Google и повторите вход.")
 
 
 class IntegrationService:
@@ -136,7 +146,11 @@ class IntegrationService:
     def get_catalog(self) -> list[dict[str, Any]]:
         accounts = self.storage.list_accounts()
         connected_pids = {a.provider_id for a in accounts if a.status == AccountStatus.CONNECTED}
-        return self.registry.get_catalog(connected_pids)
+        catalog = self.registry.get_catalog(connected_pids)
+        for entry in catalog:
+            if presets := _CONSENT_PRESETS.get(entry["id"]):
+                entry["oauth_scope_presets"] = {key: value.copy() for key, value in presets.items()}
+        return catalog
 
     def list_accounts(self, provider_id: str | None = None) -> list[dict[str, Any]]:
         accs = self.storage.list_accounts(provider_id=provider_id)
@@ -162,7 +176,7 @@ class IntegrationService:
         current_settings = self._settings.load() if self._settings else {}
         oauth_cfg = provider.get_oauth_config(current_settings)
 
-        scopes = custom_scopes or provider.meta.default_scopes
+        scopes = _consent_scopes(provider_id, custom_scopes or provider.meta.default_scopes)
         auth_url, state = self.oauth.build_authorization_url(
             oauth_cfg,
             redirect_uri=redirect_uri,
@@ -202,6 +216,16 @@ class IntegrationService:
         token_type = str(token_data.get("token_type") or "Bearer")
         expires_in = float(token_data.get("expires_in") or 3600.0)
         granted_scope = str(token_data.get("scope") or " ".join(session.requested_scopes)).split()
+        if provider_id in _CONSENT_PRESETS:
+            requested = _consent_scopes(provider_id, session.requested_scopes)
+            # Google may return OpenID Connect identity aliases. They do not grant data access.
+            granted = set(granted_scope) - {"openid"}
+            if "email" in granted:
+                granted.remove("email")
+                granted.add("https://www.googleapis.com/auth/userinfo.email")
+            if ("scope" in token_data and not token_data["scope"]) or granted != set(requested):
+                raise ValueError("Google вернул другой набор прав. Перепроверьте разрешения и подключитесь снова.")
+            granted_scope = requested
 
         now = time.time()
         expires_at = now + expires_in

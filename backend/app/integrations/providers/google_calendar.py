@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -20,17 +20,57 @@ from app.integrations.providers.google_base import build_google_oauth_config, pa
 
 CALENDAR_API_BASE = "https://www.googleapis.com/calendar/v3"
 
-CALENDAR_SCOPES = [
-    "https://www.googleapis.com/auth/calendar.readonly",
-    "https://www.googleapis.com/auth/calendar.events",
-    "https://www.googleapis.com/auth/userinfo.email",
-]
-
 DEFAULT_CALENDAR_SCOPES = [
-    "https://www.googleapis.com/auth/calendar.events",
     "https://www.googleapis.com/auth/calendar.readonly",
     "https://www.googleapis.com/auth/userinfo.email",
 ]
+_EVENTS = "https://www.googleapis.com/auth/calendar.events"
+CALENDAR_SCOPES = [*DEFAULT_CALENDAR_SCOPES, _EVENTS]
+CALENDAR_PRESETS = {"read": DEFAULT_CALENDAR_SCOPES, "events": CALENDAR_SCOPES}
+_EVENT_SCOPES = {_EVENTS, "https://www.googleapis.com/auth/calendar"}
+_UNKNOWN_AVAILABILITY = "Занятость не подтверждена. Проверьте доступ к календарю и повторите проверку."
+
+
+def _time_range(start: Any, end: Any) -> tuple[datetime, datetime]:
+    if isinstance(start, str) and isinstance(end, str):
+        try:
+            lo, hi = datetime.fromisoformat(start), datetime.fromisoformat(end)
+            if lo.tzinfo is not None and hi.tzinfo is not None and lo < hi:
+                return lo, hi
+        except ValueError:
+            pass
+    raise ValueError("Нужен корректный интервал с часовым поясом. Конец должен быть позже начала.")
+
+
+def _checked_busy(data: Any, calendar_id: str, start: datetime, end: datetime) -> list[dict[str, str]]:
+    # An HTTP 200 can still report per-calendar errors. Only an explicit empty list means free.
+    if not isinstance(data, dict) or "error" in data or data.get("errors", []) != []:
+        raise RuntimeError(_UNKNOWN_AVAILABILITY)
+    groups = data.get("groups", {})
+    if not isinstance(groups, dict) or any(
+        not isinstance(group, dict) or "error" in group or group.get("errors", []) != []
+        for group in groups.values()
+    ):
+        raise RuntimeError(_UNKNOWN_AVAILABILITY)
+    calendars = data.get("calendars")
+    item = calendars.get(calendar_id) if isinstance(calendars, dict) else None
+    if not isinstance(item, dict) or "error" in item or item.get("errors", []) != []:
+        raise RuntimeError(_UNKNOWN_AVAILABILITY)
+    busy = item.get("busy")
+    if not isinstance(busy, list):
+        raise RuntimeError(_UNKNOWN_AVAILABILITY)
+    try:
+        if "timeMin" in data or "timeMax" in data:
+            lower, upper = _time_range(data.get("timeMin"), data.get("timeMax"))
+            if lower > start or upper < end:
+                raise RuntimeError(_UNKNOWN_AVAILABILITY)
+        for period in busy:
+            if not isinstance(period, dict):
+                raise RuntimeError(_UNKNOWN_AVAILABILITY)
+            _time_range(period.get("start"), period.get("end"))
+    except ValueError:
+        raise RuntimeError(_UNKNOWN_AVAILABILITY) from None
+    return [{"start": period["start"], "end": period["end"]} for period in busy]
 
 
 class GoogleCalendarProvider(BaseProvider):
@@ -200,6 +240,9 @@ class GoogleCalendarProvider(BaseProvider):
         headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
         cal_id = str(args.get("calendar_id") or "primary").strip()
 
+        if action_id in {"calendar_create_event", "calendar_update_event"} and _EVENT_SCOPES.isdisjoint(account.scopes):
+            raise ValueError("Для изменения событий переподключите Google Calendar с доступом на запись.")
+
         async with httpx.AsyncClient(timeout=15.0, transport=self._http_transport) as client:
             if action_id == "calendar_list_events":
                 params: dict[str, Any] = {
@@ -207,7 +250,7 @@ class GoogleCalendarProvider(BaseProvider):
                     "singleEvents": "true",
                     "orderBy": "startTime",
                 }
-                t_min = args.get("time_min") or datetime.now(timezone.utc).isoformat()
+                t_min = args.get("time_min") or datetime.now(UTC).isoformat()
                 params["timeMin"] = t_min
                 if args.get("time_max"):
                     params["timeMax"] = args["time_max"]
@@ -244,8 +287,9 @@ class GoogleCalendarProvider(BaseProvider):
             elif action_id == "calendar_check_availability":
                 t_min = str(args.get("time_min") or "").strip()
                 t_max = str(args.get("time_max") or "").strip()
-                if not t_min or not t_max:
-                    raise ValueError("'time_min' и 'time_max' обязательны для проверки занятости.")
+                if not cal_id:
+                    raise ValueError("Укажите календарь для проверки занятости.")
+                start, end = _time_range(t_min, t_max)
 
                 body = {
                     "timeMin": t_min,
@@ -257,9 +301,13 @@ class GoogleCalendarProvider(BaseProvider):
                     headers={"Content-Type": "application/json", **headers},
                     json=body,
                 )
-                self._check_response(res, "calendar_check_availability")
-                fb_data = res.json()
-                busy_periods = fb_data.get("calendars", {}).get(cal_id, {}).get("busy", [])
+                if res.status_code != 200:
+                    raise RuntimeError(f"{_UNKNOWN_AVAILABILITY} HTTP {res.status_code}.")
+                try:
+                    fb_data = res.json()
+                except ValueError:
+                    raise RuntimeError(_UNKNOWN_AVAILABILITY) from None
+                busy_periods = _checked_busy(fb_data, cal_id, start, end)
                 is_free = len(busy_periods) == 0
                 return {
                     "available": is_free,

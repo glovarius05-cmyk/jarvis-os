@@ -1,4 +1,49 @@
 {
+  "Только чтение": {
+    "ru": "Только чтение",
+    "en": "Read only",
+    "pl": "Tylko odczyt"
+  },
+  "Чтение и отправка": {
+    "ru": "Чтение и отправка",
+    "en": "Read and send",
+    "pl": "Odczyt i wysyłanie"
+  },
+  "Чтение, черновики и отправка": {
+    "ru": "Чтение, черновики и отправка",
+    "en": "Read, manage drafts and send",
+    "pl": "Odczyt, zarządzanie wersjami roboczymi i wysyłanie"
+  },
+  "Чтение и изменение событий": {
+    "ru": "Чтение и изменение событий",
+    "en": "Read and edit events",
+    "pl": "Odczyt i edycja wydarzeń"
+  },
+  "Особый набор прав: проверьте доступ в Google": {
+    "ru": "Особый набор прав: проверьте доступ в Google",
+    "en": "Custom permissions: review access in Google",
+    "pl": "Niestandardowe uprawnienia: sprawdź dostęp w Google"
+  },
+  "Права при подключении Google": {
+    "ru": "Права при подключении Google",
+    "en": "Google account permissions",
+    "pl": "Uprawnienia konta Google"
+  },
+  "Обновите сервер Jarvis для выбора прав Google.": {
+    "ru": "Обновите сервер Jarvis для выбора прав Google.",
+    "en": "Update the Jarvis server to choose Google permissions.",
+    "pl": "Zaktualizuj serwer Jarvis, aby wybrać uprawnienia Google."
+  },
+  "При повторном входе выберите права заново. Адрес почты нужен для выбора аккаунта.": {
+    "ru": "При повторном входе выберите права заново. Адрес почты нужен для выбора аккаунта.",
+    "en": "Choose permissions again when reconnecting. Your email identifies the account.",
+    "pl": "Po ponownym zalogowaniu wybierz uprawnienia jeszcze raz. Adres e-mail identyfikuje konto."
+  },
+  "Перед отправкой каждого письма Jarvis запросит подтверждение.": {
+    "ru": "Перед отправкой каждого письма Jarvis запросит подтверждение.",
+    "en": "Jarvis will ask for confirmation before each email is sent.",
+    "pl": "Jarvis poprosi o potwierdzenie przed wysłaniem każdej wiadomości."
+  },
   "Saved note collections": {
     "ru": "Подборки",
     "en": "Saved note collections",

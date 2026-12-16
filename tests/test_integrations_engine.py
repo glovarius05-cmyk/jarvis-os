@@ -155,7 +155,8 @@ async def test_gmail_provider_mock(temp_env):
     transport = httpx.MockTransport(handler)
     provider = GmailProvider(http_transport=transport)
 
-    acc = ConnectedAccount("acc_g1", "gmail", "ceo@firm.ru", status=AccountStatus.CONNECTED)
+    acc = ConnectedAccount("acc_g1", "gmail", "ceo@firm.ru", status=AccountStatus.CONNECTED,
+                           scopes=["https://www.googleapis.com/auth/gmail.compose"])
     creds = {"access_token": "mock_token"}
 
     # Test connection
@@ -194,7 +195,8 @@ async def test_calendar_provider_mock(temp_env):
 
     transport = httpx.MockTransport(handler)
     provider = GoogleCalendarProvider(http_transport=transport)
-    acc = ConnectedAccount("acc_cal", "google_calendar", "ceo@firm.ru", status=AccountStatus.CONNECTED)
+    acc = ConnectedAccount("acc_cal", "google_calendar", "ceo@firm.ru", status=AccountStatus.CONNECTED,
+                           scopes=["https://www.googleapis.com/auth/calendar.events"])
     creds = {"access_token": "mock_token"}
 
     # Check availability

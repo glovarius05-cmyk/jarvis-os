@@ -413,6 +413,7 @@ export interface IntegrationProviderMeta {
   icon?: string;
   is_implemented: boolean;
   supported_scopes: string[];
+  oauth_scope_presets?: Record<string, string[]>;
   risk_levels: string[];
   accounts_count?: number;
   tools_count?: number;
