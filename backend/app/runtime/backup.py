@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 import time
 import uuid
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -21,9 +22,13 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from app import APP_VERSION
+from app.brain import calc_rows
+from app.brain.voice_rows import CALC_NAME
 
 BACKUP_SCHEMA_VERSION = 1
 _ENC_MAGIC = b"JBACKUP1"
+_ROWS_DB = "voice_rows.sqlite3"
+_ROWS_SIDECARS = tuple(_ROWS_DB + suffix for suffix in ("-wal", "-shm", "-journal"))
 _SQLITE_SUFFIXES = (".db", ".sqlite3", ".sqlite")
 _STATE_CONFIG_FILES = (
     "settings.json",
@@ -65,6 +70,61 @@ def _sqlite_online_backup(src_db: Path, dst_db: Path) -> None:
     finally:
         dst_conn.close()
         src_conn.close()
+
+
+def _snapshot_rows(state: Path, destination: Path | None = None) -> None:
+    """Copy the journal and its exact Calc bytes together, or check an unpacked pair."""
+    journal, book = state / _ROWS_DB, state / CALC_NAME
+    if any(p.is_symlink() or (p.exists() and not p.is_file()) for p in (journal, book)):
+        raise ValueError("Calc backup requires regular files")
+    if not journal.exists():
+        if book.exists():
+            raise ValueError("Calc workbook has no journal")
+        return
+
+    # Verification opens only the private, unpacked snapshot, never its WAL.
+    mode = "mode=rw" if destination else "mode=ro&immutable=1"
+    try:
+        with closing(sqlite3.connect(f"{journal.as_uri()}?{mode}", uri=True, timeout=15)) as db:
+            if destination:
+                # Same lock as voice_rows.transaction. The writer replaces the ODS
+                # before committing its SHA. Do not snapshot between those events.
+                db.execute("BEGIN IMMEDIATE")
+                # Use a separate reader: backup() on the reserving writer would block.
+                _sqlite_online_backup(journal, destination / _ROWS_DB)
+            data = calc_rows.read_book(db, state)
+            if destination and data is not None:
+                (destination / CALC_NAME).write_bytes(data)
+                (destination / CALC_NAME).chmod(0o600)
+    except (sqlite3.Error, calc_rows.CalcConflict) as exc:
+        raise ValueError("Cannot verify Calc workbook against its journal; check the pair before retrying") from exc
+
+
+def _restore_rows(source: Path, target: Path) -> None:
+    """Install a verified pair on a clean host without overwriting a live journal."""
+    if not (source / _ROWS_DB).is_file():
+        return
+    if any(os.path.lexists(target / name) for name in (_ROWS_DB, CALC_NAME, *_ROWS_SIDECARS)):
+        raise ValueError("Calc restore requires a clean state directory without a workbook or journal")
+
+    # Copy to the destination filesystem first, then publish complete files only.
+    # link() fails if a concurrent process has created either name. The journal
+    # is published last: until then no writer can validate the new workbook.
+    with tempfile.TemporaryDirectory(dir=target) as tmp:
+        staged = Path(tmp)
+        for name in (CALC_NAME, _ROWS_DB):
+            if (source / name).is_file():
+                shutil.copyfile(source / name, staged / name)
+                (staged / name).chmod(0o600)
+        if (staged / CALC_NAME).is_file():
+            os.link(staged / CALC_NAME, target / CALC_NAME)
+        try:
+            os.link(staged / _ROWS_DB, target / _ROWS_DB)
+        except OSError:
+            book = target / CALC_NAME
+            if (staged / CALC_NAME).is_file() and book.is_file() and book.samefile(staged / CALC_NAME):
+                book.unlink()
+            raise
 
 
 class BackupManager:
@@ -126,7 +186,10 @@ class BackupManager:
 
             # 1. Consistent SQLite Online Backup for all state DBs (handles active WAL safely)
             if self._state_dir.is_dir():
+                _snapshot_rows(self._state_dir, stage_state)
                 for item in sorted(self._state_dir.iterdir()):
+                    if item.name == _ROWS_DB:
+                        continue
                     if item.is_file() and item.suffix.lower() in _SQLITE_SUFFIXES:
                         _sqlite_online_backup(item, stage_state / item.name)
                 # 2. Settings, config, migration history, and encryption keys
@@ -233,7 +296,9 @@ class BackupManager:
                     raise ValueError(f"Unsafe path in backup archive: {member.name}")
                 if member.issym() or member.islnk():
                     raise ValueError(f"Symlinks are not allowed in backup archive: {member.name}")
-            tf.extractall(dest_dir)
+                if not (member.isfile() or member.isdir()):
+                    raise ValueError(f"Unsupported file type in backup archive: {member.name}")
+            tf.extractall(dest_dir, filter="data")
 
         manifest_path = dest_dir / "manifest.json"
         if not manifest_path.is_file():
@@ -250,6 +315,14 @@ class BackupManager:
             actual_hash = _sha256_file(target)
             if actual_hash != expected_hash:
                 raise ValueError(f"Checksum mismatch for {rel}")
+        state = dest_dir / "state"
+        listed = {entry["path"] for entry in manifest.get("files", [])}
+        for name in (_ROWS_DB, CALC_NAME):
+            if (state / name).exists() and f"state/{name}" not in listed:
+                raise ValueError("Unlisted Calc file in backup")
+        if any((state / name).exists() for name in _ROWS_SIDECARS):
+            raise ValueError("Unexpected Calc journal sidecar in backup")
+        _snapshot_rows(state)
         return manifest
 
     def validate_backup(self, archive_path: Path | str, *, passphrase: str = "") -> dict[str, Any]:
@@ -288,10 +361,13 @@ class BackupManager:
             src_state = stage / "state"
             src_brains = stage / "brains"
             dst_state.mkdir(parents=True, exist_ok=True)
+            _restore_rows(src_state, dst_state)
             dst_brains.mkdir(parents=True, exist_ok=True)
 
             if src_state.is_dir():
                 for item in src_state.iterdir():
+                    if item.name in (_ROWS_DB, CALC_NAME):
+                        continue
                     target = dst_state / item.name
                     if item.is_file():
                         if item.suffix.lower() in _SQLITE_SUFFIXES:
