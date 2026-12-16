@@ -21,6 +21,7 @@ import httpx
 from app.brain.vault import VaultManager, VaultPathError, safe_resolve
 from app.hub.marketplaces import MARKETPLACES, Marketplace, search_marketplace
 from app.hub.permissions import ExecutionContext, PermLevel
+from app.hub.public_web_context import active_public_web_context, public_web_context_enabled
 from app.hub.shaper import ToolResultStore, query_stored_result
 
 ToolHandler = Callable[[dict[str, Any], str], Awaitable[str]]  # (args, brain) -> str
@@ -53,6 +54,24 @@ class ToolDefinition:
             "description": self.description,
             "inputSchema": self.parameters,
         }
+
+
+class PublicWebText(str):
+    """Provenance marker emitted only by web_fetch after checking the whole HTTP chain."""
+
+
+def _anonymous_web_hop(response: httpx.Response) -> bool:
+    """This only restricts indexing; SSRF/redirect checks still decide what can be fetched."""
+    request = response.request
+    if request.url.userinfo or request.url.query or request.url.fragment:
+        return False
+    if any(key in request.headers for key in ("authorization", "proxy-authorization", "cookie")):
+        return False
+    if any(key in response.headers for key in ("set-cookie", "www-authenticate", "proxy-authenticate")):
+        return False
+    cache = response.headers.get("cache-control", "").lower()
+    vary = response.headers.get("vary", "").lower()
+    return not ("private" in cache or "no-store" in cache or "authorization" in vary or "cookie" in vary)
 
 
 def is_safe_public_url(url: str) -> tuple[bool, str]:
@@ -257,6 +276,7 @@ def build_builtin_tools(
             return f"ERROR: {err}"
         try:
             current_url = url
+            public = public_web_context_enabled() and active_public_web_context.get() is not None
             async with httpx.AsyncClient(
                 timeout=15.0,
                 follow_redirects=False,
@@ -265,7 +285,12 @@ def build_builtin_tools(
             ) as client:
                 resp: httpx.Response | None = None
                 for _ in range(5):
+                    if public and ("?" in current_url or "#" in current_url or httpx.URL(current_url).userinfo):
+                        return "ERROR: Only anonymous public URLs are supported."
                     resp = await client.get(current_url)
+                    if public and not _anonymous_web_hop(resp):
+                        # Stop before carrying a Set-Cookie or authentication challenge to another hop.
+                        return "ERROR: Response does not qualify as anonymous public content."
                     if resp.status_code in {301, 302, 303, 307, 308}:
                         loc = resp.headers.get("location")
                         if not loc:
@@ -287,7 +312,12 @@ def build_builtin_tools(
                 text = resp.text
                 if "html" in ctype:
                     text = html_to_plain_text(text)
-                return f"URL: {resp.url}\n\n{text}"
+                result = f"URL: {resp.url}\n\n{text}"
+                if public and resp.is_success:
+                    mime = ctype.partition(";")[0].strip()
+                    if (mime.startswith("text/") or mime == "application/xhtml+xml") and "\x00" not in text:
+                        return PublicWebText(result)
+                return result
         except Exception as exc:  # noqa: BLE001
             return f"ERROR: web_fetch failed: {exc}"
 
