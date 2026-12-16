@@ -295,29 +295,26 @@ export function EstimatePanel({ source, setBusy, setDirty, openSource }: PanelPr
 }
 
 function receiptRecognitionProblem(error: unknown, readingPhoto: boolean): string {
-  if (readingPhoto) return "Браузер не смог прочитать фото. Если оно в iCloud, сначала скачай его на Mac, затем выбери файл заново.";
+  if (readingPhoto) return "Браузер не смог прочитать фото. Если оно в облачном хранилище, сначала скачай его на устройство, затем выбери файл заново.";
   if (error instanceof PersonalRequestError) {
     switch (error.status) {
       case 401:
       case 403: return "Доступ к Jarvis не подтверждён. Проверь вход в соседней вкладке, затем повтори распознавание.";
       case 404:
-      case 405: return "В открытой версии нет локального распознавания чеков. Открой актуальный Jarvis на Mac.";
+      case 405: return "На подключённом сервере Jarvis нет распознавания чеков. Открой актуальную версию Jarvis.";
       case 413: return "Фото не прошло по размеру. Выбери JPG или PNG до 8 МБ.";
       case 422: return "Распознаватель не принял фото. Попробуй экспортировать чек заново в JPG или PNG, до 8 МБ и 24 мегапикселей.";
       case 429: return "Локальный распознаватель занят. Дождись завершения других операций и попробуй ещё раз.";
-      case 503:
-        return error.message === "Локальная обработка недоступна. Нужен Mac с инструментами Swift. Данные не отправлены."
-          ? "Локальный распознаватель недоступен. Проверь, что Jarvis запущен на Mac и доступны инструменты Swift."
-          : "Локальное распознавание недоступно. Проверь, что Jarvis работает на Mac, и попробуй ещё раз.";
+      case 503: return "Распознавание недоступно на сервере Jarvis. Проверь, установлены ли компоненты распознавания для его системы, или обратись к администратору.";
       case 504: return "Локальное распознавание не успело закончиться. Повтори попытку или выбери фото меньшего размера.";
     }
   }
   if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
     return "Локальное распознавание не успело закончиться. Повтори попытку или выбери фото меньшего размера.";
   }
-  if (error instanceof TypeError) return "Нет связи с локальным Jarvis. Проверь, что он запущен на Mac, затем нажми «Распознать чек» снова.";
-  if (error instanceof SyntaxError) return "Локальный Jarvis вернул неожиданный ответ. Проверь, что открыта актуальная версия на Mac.";
-  return "Не удалось распознать чек. Проверь, что открыт локальный Jarvis на Mac, и попробуй ещё раз.";
+  if (error instanceof TypeError) return "Нет связи с сервером Jarvis. Проверь подключение, затем нажми «Распознать чек» снова.";
+  if (error instanceof SyntaxError) return "Сервер Jarvis вернул неожиданный ответ. Проверь, что открыта актуальная версия.";
+  return "Не удалось распознать чек на сервере Jarvis. Попробуй ещё раз.";
 }
 
 export function ReceiptPanel({ setBusy, setDirty }: PanelProps) {
@@ -390,7 +387,7 @@ export function ReceiptPanel({ setBusy, setDirty }: PanelProps) {
   return <div className="space-y-4">
     <section className={panel}>
       <h3 className="font-semibold">Фото чека → расход</h3>
-      <p className="text-j-secondary">Распознавание локальное. Перед записью сверяй продавца, сумму, дату и валюту с фото.</p>
+      <p className="text-j-secondary">При распознавании фото передаётся на подключённый сервер Jarvis и обрабатывается там, без облачного распознавателя. Перед записью сверяй продавца, сумму, дату и валюту с фото.</p>
       <Field label="Фото чека" description={filename || "JPG или PNG, до 8 МБ"}>
         <input type="file" accept="image/jpeg,image/png" className={field} disabled={job.busy || locked} onChange={(event) => choose(event.currentTarget.files?.[0])} />
       </Field>
@@ -398,7 +395,7 @@ export function ReceiptPanel({ setBusy, setDirty }: PanelProps) {
       <button type="button" className={button} disabled={!photo || job.busy || locked} onClick={recognize}>
         {receiptAction === "ocr" && job.busy ? "Распознаю чек…" : "Распознать чек"}
       </button>
-      {receiptAction === "ocr" && job.busy && <Status>Обрабатываю фото на этом Mac. Первый запуск может занять пару минут.</Status>}
+      {receiptAction === "ocr" && job.busy && <Status>Обрабатываю фото на сервере Jarvis. Первый запуск может занять пару минут.</Status>}
       {recognitionError && <Status error>{recognitionError}{photo && " Фото осталось в форме. Расход не записан."}</Status>}
     </section>
     {draft && <fieldset className={panel} disabled={job.busy || locked || draft.duplicate}>

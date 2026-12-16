@@ -566,6 +566,7 @@ async function runFinance({page, panel, mode, button, shot, getDownload, images,
 
 async function runReceipt({page,panel,mode,button,shot,images,posted,loseConnection=false}) {
   await mode("Чек");
+  await panel.getByText(/фото передаётся на подключённый сервер Jarvis.*без облачного распознавателя/iu).waitFor();
   const input = panel.getByLabel("Фото чека",{exact:true});
   const recognize = button("Распознать чек",panel);
   async function scan(name) {
@@ -585,7 +586,7 @@ async function runReceipt({page,panel,mode,button,shot,images,posted,loseConnect
     await page.route("**/api/personal/receipt/draft",r=>r.abort("connectionrefused"),{times:1});
     await recognize.click();
     await lostRequest;
-    await panel.getByRole("alert").filter({hasText:/Нет связи с локальным Jarvis/iu}).waitFor();
+    await panel.getByRole("alert").filter({hasText:/Нет связи с сервером Jarvis/iu}).waitFor();
     assert.equal(await preview.isVisible(),true);
     assert.equal(await recognize.isEnabled(),true);
     assert.equal(posted.filter(v=>v.path===expensePath).length,0);
