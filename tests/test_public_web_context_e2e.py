@@ -52,6 +52,9 @@ class ScriptedModel:
             result_id = first["result_id"]
             self.search_ids.append(result_id)
             answer = await request.tool_executor(SEARCH, {"result_id": result_id, "query": "смета объекта Север"})
+            assert (await request.tool_executor("vault_read", {"path": "unrelated.md"})).startswith("ERROR:")
+            assert (await request.tool_executor("web_fetch", {"url": URL + "/different"})).startswith("ERROR:")
+            assert (await request.tool_executor("web_fetch", {"url": URL})).startswith("ERROR:")
             assert len(answer.encode()) <= 4096
             assert URL in answer
         else:
@@ -157,3 +160,70 @@ def test_token_only_socket_keeps_existing_path(tmp_path, project_root, monkeypat
 def test_regular_browser_turn_unchanged_with_flag(tmp_path, project_root, monkeypatch):
     model, raw_count = run_browser_case(tmp_path, project_root, monkeypatch, enabled=True, use_command=False)
     assert raw_count == 1 and model.indexes == [None] and model.search_ids == []
+
+
+def test_pilot_rejects_mixed_native_auth_before_running_model(tmp_path, project_root, monkeypatch):
+    monkeypatch.setenv("JARVIS_PUBLIC_WEB_CONTEXT", "1")
+    monkeypatch.setenv("JARVIS_ALLOWED_HOSTS", "testserver,localhost")
+    model = ScriptedModel()
+    ctr = AppContainer.build(
+        code_dir=project_root, state_dir=tmp_path / "state", brains_dir=tmp_path / "brains",
+        engine_override=model, force_login=True,
+    )
+    token = ctr.auth.setup_admin("qa-owner", "synthetic-password-for-local-test")
+    session = ctr.sessions.create_session(brain="Brain Default", title="QA", channel="web")
+    for headers in [
+        {"authorization": f"Bearer {token}"},
+        {"authorization": f"Bearer {token}", "cookie": f"{SESSION_COOKIE_NAME}={token}", "origin": "http://testserver"},
+        {"cookie": f"{SESSION_COOKIE_NAME}={token}"},
+        {"cookie": f"{SESSION_COOKIE_NAME}={token}", "origin": "http://testserver"},
+    ]:
+        valid_cookie_origin = "cookie" in headers and "origin" in headers and "authorization" not in headers
+        with (
+            TestClient(create_app(ctr, enable_scheduler=False)) as client,
+            client.websocket_connect("/ws/chat", headers=headers) as ws,
+        ):
+            assert ws.receive_json()["type"] == "hello"
+            ws.send_json({
+                "type": "send", "session_id": session.id, "content": f"/веб-контекст {URL} Факт?",
+                "mode": "full" if valid_cookie_origin else "suggest", "provider": "local-llama",
+            })
+            assert ws.receive_json()["type"] == "error"
+    assert not model.indexes and not ctr.sessions.list_messages(session.id)
+
+
+@pytest.mark.asyncio
+async def test_stop_immediately_closes_active_context(tmp_path, project_root, monkeypatch):
+    import asyncio
+
+    monkeypatch.setenv("JARVIS_PUBLIC_WEB_CONTEXT", "1")
+    started = asyncio.Event()
+    release = asyncio.Event()
+    indexes = []
+
+    class BlockedModel:
+        async def stream(self, request):
+            current = active_public_web_context.get()
+            assert current is not None
+            indexes.append(current)
+            started.set()
+            await release.wait()
+            yield EngineEvent(type="final", content="ok")
+
+    ctr = AppContainer.build(
+        code_dir=project_root, state_dir=tmp_path / "state", brains_dir=tmp_path / "brains",
+        engine_override=BlockedModel(),
+    )
+    session = ctr.sessions.create_session(brain="Brain Default", title="QA", channel="web")
+    ctr.chat_runtime.start_turn(
+        session_id=session.id, user_text=f"/веб-контекст {URL} Факт?",
+        provider="local-llama", public_web_owner="test-authorized-owner",
+    )
+    try:
+        await asyncio.wait_for(started.wait(), 3)
+        assert indexes[0].is_active()
+        assert ctr.chat_runtime.stop_turn(session.id)
+        assert not indexes[0].is_active()
+    finally:
+        release.set()
+        await ctr.chat_runtime.shutdown()
