@@ -220,6 +220,13 @@ function dictatedAmount(value: string): string | null {
   return spokenAmount(value) ?? scaledAmount(value);
 }
 
+// Three-digit comma groups are a suggestion only, including a pause transcribed as a space.
+export function commaGroupedAmount(value: string): string | null {
+  const raw = value.trim();
+  if (!/^[1-9][0-9]{0,2}(?:,[ \t\u00a0\u202f]*[0-9]{3}){1,3}$/u.test(raw)) return null;
+  return raw.replace(/[, \t\u00a0\u202f]/gu, "");
+}
+
 // A separator between two numbers is not grouping or a decimal separator.
 // Preserve it for the owner instead of guessing a total or an endpoint.
 export function rangeLikeAmount(value: string): boolean {
@@ -280,6 +287,51 @@ function previousDay({ day, month, year }: CalendarDay): CalendarDay {
   return { year, month: month - 1, day: daysInMonth(month - 1, year) };
 }
 
+// Numeric dictation is day, month, year. A short year means 20xx, not the current year.
+function numericSpokenDate(value: string): string | null {
+  const cleaned = value.toLowerCase().replace(/ё/gu, "е").trim()
+    .replace(/\s+(?:года|год|г\.?)$/u, "")
+    .replace(/(^|[\s,])0,([1-9])(?=$|[\s,])/gu, (_match, boundary: string, digit: string) => boundary + "0" + digit)
+    // Speech may emit "29, 0, 2, 24"; only merge a single zero-prefixed month with four exact groups.
+    .replace(/^(\d{1,2})\s*,\s*0\s*,\s*([1-9])\s*,\s*(\d{2}|\d{4})$/u, "$1.0$2.$3")
+    .replace(/\s+[tт]\s+(?=(?:ноль|нуль)\s|0[1-9]\b)/gu, " ");
+  const compact = /^(\d{1,2})[./](\d{1,2})[./](\d{2}|\d{4})$/u.exec(cleaned);
+  if (compact) {
+    const day = Number(compact[1]), month = Number(compact[2]);
+    const year = Number(compact[3]) + (compact[3].length === 2 ? 2000 : 0);
+    return calendarDate(day, month, year) ? dottedDate({ day, month, year }) : null;
+  }
+  const words = cleaned.replace(/,/gu, " | ").split(/\s+/u);
+  if (words.length < 3 || words.length > 16) return null;
+  function part(tokens: string[], year = false): number | null {
+    if (tokens.includes("|")) return null;
+    const zero = /^(?:0|ноль|нуль)$/u.test(tokens[0] ?? "");
+    if (zero && tokens.length === 2) {
+      const digit = datePart(tokens.slice(1), /^\d$/u);
+      return digit !== null && digit >= 1 && digit <= 9 ? digit : null;
+    }
+    if (year && tokens.length === 1 && /^\d{4}$/u.test(tokens[0])) {
+      return Number(tokens[0]);
+    }
+    if (year && tokens.length === 1 && /^\d$/u.test(tokens[0])) return null;
+    return datePart(tokens, /^\d{1,2}$/u) ?? (year ? datePart(tokens, /^\d{4}$/u, true) : null);
+  }
+  const candidates = new Set<string>();
+  for (let a = 1; a < words.length - 1; a++) {
+    const day = part(words.slice(0, a));
+    if (day === null || day < 1 || day > 31) continue;
+    const start = a + Number(words[a] === "|");
+    for (let b = start + 1; b < words.length; b++) {
+      const month = part(words.slice(start, b));
+      const yearPart = part(words.slice(b + Number(words[b] === "|")), true);
+      if (month === null || yearPart === null || (yearPart >= 100 && yearPart < 1000)) continue;
+      const year = yearPart < 100 ? 2000 + yearPart : yearPart;
+      if (calendarDate(day, month, year)) candidates.add(dottedDate({ day, month, year }));
+    }
+  }
+  return candidates.size === 1 ? [...candidates][0] : null;
+}
+
 function fullDate(value: string, spokenOn?: CalendarDay): string | null {
   const normalized = value.toLowerCase().replace(/ё/gu, "е").replace(/,\s+/gu, " ").replace(/\s+/gu, " ").trim();
   if (spokenOn && (normalized === "сегодня" || normalized === "вчера")) {
@@ -297,7 +349,8 @@ function fullDate(value: string, spokenOn?: CalendarDay): string | null {
   else {
     const words = (thisYear ? thisYear[1] : normalized.replace(/ (?:года|год|г\.?)$/u, "")).split(" ");
     const separator = words.findIndex((word) => months.includes(word));
-    if (separator <= 0 || thisYear && separator !== words.length - 1) return null;
+    if (separator <= 0) return thisYear ? null : numericSpokenDate(value);
+    if (thisYear && separator !== words.length - 1) return null;
     month = months.indexOf(words[separator]) + 1;
     day = datePart(words.slice(0, separator), /^\d{1,2}$/u);
     year = thisYear && spokenOn ? spokenOn.year : datePart(words.slice(separator + 1), /^\d{4}$/u, true);
@@ -416,7 +469,7 @@ export function inspectRow(source: string, spokenOn?: CalendarDay): {
       if (!code) currencyPhrase = afterLabel(raw).trim().split(/[\n;!?]/u)[0].trim().slice(0, 120);
       continue;
     }
-    if (key === "amount" && /\d(?:[.,]\s+|\s+[.,]\s*)\d/u.test(raw)) continue;
+
     // For money never clip a questionable decimal part (125,,50 must not become 125).
     const [part, ...extras] = afterLabel(raw).split(/[\n;!?]/u).map((value) => value.trim());
     // An additional unlabeled number may be a remainder or a conflicting total.
@@ -425,6 +478,7 @@ export function inspectRow(source: string, spokenOn?: CalendarDay): {
       /^(?:[+−–—-]?\d|(?:сумма|в[ \t]+сумм[ае])(?:[: \t]|$))/iu.test(part) || (part.length <= 240 && dictatedAmount(part.replace(/[.,]$/u, "")) !== null))) continue;
     let value = key === "amount" || key === "date" ? part.replace(/[.,]$/u, "").trim()
       : part.split(/(?<!\d)[.,]|[.,](?!\d)/u)[0].trim().replace(/[ \t]+/g, " ");
+    if (key === "amount" && /\d(?:[.,]\s+|\s+[.,]\s*)\d/u.test(value) && !commaGroupedAmount(value)) continue;
     // Let the owner see an invalid number/date rather than silently truncating it.
     if (/[<>[\]{}|]/u.test(value) || value.length > 240 || (key === "client" && value.split(" ").length > 5)) continue;
     const normalized = key === "date" ? fullDate(value, spokenOn) : key === "amount" ? dictatedAmount(value) : null;
@@ -438,6 +492,19 @@ export function inspectRow(source: string, spokenOn?: CalendarDay): {
   }
   return { fields, approximate: [...approximate], ...(relativeDate && { relativeDate: true as const }),
     ...(currencyPhrase && { currencyPhrase }) };
+}
+
+// For a dictated row only: "до" is a deadline, not the date column.
+export function spokenDeadlineSuggestion(source: string): { date: string; client: string } | null {
+  const match = /^\s*клиент\s*[:,]?\s*([а-яё][а-яё -]*(?:,\s*[а-яё][а-яё -]*)?),\s*(?:дата\s*[:,]?\s*)?до\s+([^,;.!?]+),\s*сумма(?=[:\s,])/iu.exec(
+    source.replace(/\s+/gu, " ")
+  );
+  if (!match) return null;
+  const raw = match[2].trim();
+  if (!/(?:\d{4}|года|год)$/u.test(raw)) return null;
+  const date = fullDate(raw);
+  const client = match[1].replace(/,/gu, " ").replace(/\s+/gu, " ").trim();
+  return date && client.length <= 100 && client.split(" ").length <= 5 ? { date, client } : null;
 }
 
 export function extractRow(source: string): RowDraft["fields"] {

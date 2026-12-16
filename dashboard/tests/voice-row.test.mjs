@@ -9,7 +9,7 @@ const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 });
 const moduleUrl = "data:text/javascript;base64," + Buffer.from(outputText).toString("base64");
-const { browserCalendarDay, extractRow, inspectRow, spokenDateReview, fieldOrder, rangeLikeAmount, rowCurrencies, swapColumn, rowPayload, sheetId } = await import(moduleUrl);
+const { browserCalendarDay, extractRow, inspectRow, spokenDateReview, spokenDeadlineSuggestion, fieldOrder, rangeLikeAmount, rowCurrencies, swapColumn, rowPayload, sheetId } = await import(moduleUrl);
 
 test("labelled dictation: Russian date and currency, decimal comma, no model", () => {
   assert.deepEqual(extractRow("Клиент Север, дата 5 декабря 2026 года, сумма 1 125,50, валюта евро."), {
@@ -340,4 +340,54 @@ test("payload strips source, unexpected keys, non-Google hosts and sharing param
   for (const value of ["https://docs.google.com.invalid/spreadsheets/d/abc", "not a link", "https://example.org/"]) {
     assert.equal(sheetId(value), "");
   }
+});
+
+test("numeric spoken dates support zero-prefixed month and short year without guessing lost words", () => {
+  const captured = {year: 2026, month: 12, day: 16};
+  for (const [raw, expected] of [
+    ["15 ноль первое 28", "15.01.2028"],
+    ["15 T ноль первое 28", "15.01.2028"],
+    ["пятнадцать, ноль первое, двадцать восемь", "15.01.2028"],
+    ["15.01.28", "15.01.2028"],
+    ["15, 01, 28", "15.01.2028"],
+    ["28, 0,1, 2020", "28.01.2020"],
+    ["29 02 24", "29.02.2024"],
+    ["29, 0, 2, 24", "29.02.2024"],
+    ["15 1 две тысячи двадцать восьмого", "15.01.2028"],
+  ]) {
+    const row = inspectRow("Клиент Север, дата "+raw+", сумма 156,585, валюта BYN", captured);
+    assert.equal(row.fields.date, expected, raw);
+    assert.equal(row.fields.amount, "156,585", raw);
+    assert.equal(row.relativeDate, undefined, raw);
+    assert.equal(spokenDateReview(row.fields.date, captured)?.requiresChoice, true, raw);
+  }
+  for (const raw of ["15, 0, 28", "15, 0, 4, 20, 9", "31, 04, 28", "29.02.25", "15 ноль первое", "15, 13, 28", "15 или 16 01 28", "15, 01, 2"]) {
+    assert.equal(inspectRow("Дата: "+raw, captured).fields.date, raw, raw);
+  }
+});
+
+test("live feedback: masculine ordinal date and paused thousands are reviewable, not guessed", () => {
+  const day = {year:2026, month:12, day:16};
+  for (const phrase of ["пятнадцатый ноль восьмое двадцать восьмое", "пятнадцатого, ноль восьмого, двадцать восьмого"]) {
+    assert.equal(inspectRow("Дата, "+phrase+", сумма, пятнадцать тысяч, валюта USD",day).fields.date,"15.08.2028");
+  }
+  const fields = inspectRow("Клиент Тест, дата, 15, 0, 4, 20, 8, сумма, 15, 685, валюта, доллара США.",day).fields;
+  assert.equal(fields.date, "15, 0, 4, 20, 8");
+  assert.equal(fields.amount, "15, 685");
+  assert.equal(extractRow("Сумма: пятнадцать тысяч").amount,"15000");
+  assert.equal(extractRow("Сумма: пятнадцать тысяч шестьсот восемьдесят пять").amount,"15685");
+  assert.equal(extractRow("Сумма: 15,68").amount,"15,68");
+});
+
+test("a deadline in a clearly dictated row is a suggestion, never a filled date", () => {
+  const phrase = "Клиент Север, Иван Иванович, до 15 января 2028 года, сумма 4200 валюта российские рубли.";
+  assert.deepEqual(spokenDeadlineSuggestion(phrase),{date:"15.01.2028",client:"Север Иван Иванович"});
+  assert.equal(inspectRow(phrase).fields.date,"");
+  assert.equal(inspectRow(phrase).fields.amount,"4200");
+  for (const raw of [
+    "До 15 января 2028 года, сумма 4200",
+    "Клиент Север, до 15 января, сумма 4200",
+    "Клиент Север, до 15 января 2028 или 16 января 2028, сумма 4200",
+    "Клиент Север, до 31 февраля 2028 года, сумма 4200",
+  ]) assert.equal(spokenDeadlineSuggestion(raw),null,raw);
 });
