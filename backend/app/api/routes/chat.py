@@ -20,8 +20,9 @@ from app.ingest_office import office_available, office_kind, read_upload
 from app.api.deps import get_container
 from app.engines.base import sanitize_text
 from app.container import AppContainer
+from app.hub.public_web_context import public_web_context_enabled
 from app.integrations import full_mcp_sheets_qa
-from app.security.auth import extract_request_session_token
+from app.security.auth import SESSION_COOKIE_NAME, extract_request_session_token
 from app.security.middleware import is_websocket_origin_allowed
 
 router = APIRouter(tags=["chat"])
@@ -319,6 +320,7 @@ async def ws_chat(websocket: WebSocket) -> None:
         await websocket.close(code=4403, reason="WebSocket origin rejected")
         return
 
+    token = None
     if container.auth.login_required():
         token = extract_request_session_token(
             websocket.headers,
@@ -376,6 +378,15 @@ async def ws_chat(websocket: WebSocket) -> None:
                 try:
                     raw_peer = msg.get("consensus_peer")
                     peer = ConsensusPeerPayload.model_validate(raw_peer) if raw_peer is not None else None
+                    # Identity comes from a validated owner cookie/token, never from send payloads.
+                    public_web_owner = (
+                        container.auth.validate_session(token)
+                        if token
+                        and websocket.cookies.get(SESSION_COOKIE_NAME) == token
+                        and (websocket.headers.get("origin") or "").startswith(("https://", "http://"))
+                        and public_web_context_enabled()
+                        else None
+                    )
                     container.chat_runtime.start_turn(
                         session_id=sid,
                         user_text=content,
@@ -385,6 +396,7 @@ async def ws_chat(websocket: WebSocket) -> None:
                         **({"public_text_only": True} if msg.get("public_text_only") is True else {}),
                         **({"consensus_peer": (peer.provider, peer.model)} if peer else {}),
                         **({"language": language} if language else {}),
+                        **({"public_web_owner": public_web_owner} if public_web_owner else {}),
                     )
                 except Exception as exc:  # noqa: BLE001
                     await websocket.send_json(

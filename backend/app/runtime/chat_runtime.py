@@ -28,7 +28,14 @@ from app.engines.data_boundary import (
 )
 from app.engines.router import EngineRouter
 from app.hub.gateway import MCPHubGateway
-from app.hub.permissions import checked_chat_mode
+from app.hub.permissions import ExecutionContext, checked_chat_mode
+from app.hub.public_web_context import (
+    TURN_TTL_SECONDS,
+    PublicWebContext,
+    PublicWebScope,
+    active_public_web_context,
+    public_web_context_enabled,
+)
 from app.runtime.honesty_guard import apply_honesty_guard
 from app.runtime.sessions import SessionStore
 from app.runtime.telemetry import TraceStore
@@ -187,6 +194,7 @@ class ChatRuntime:
         language: str = "",
         consensus_peer: tuple[str, str] | None = None,
         public_text_only: bool = False,
+        public_web_owner: str | None = None,
     ) -> ChatJob:
         text = (user_text or "").strip()
         if not text:
@@ -248,6 +256,16 @@ class ChatRuntime:
             model=resolved_model,
         )
 
+        compact_owner = (
+            public_web_owner
+            if public_web_context_enabled()
+            and session.channel == "web"
+            and session_id != "default"
+            and normalized_mode == "suggest"
+            and not restricted
+            and not public_text_only
+            else None
+        )
         cancel_event = asyncio.Event()
         job = ChatJob(
             session_id=session_id,
@@ -268,6 +286,7 @@ class ChatRuntime:
                     language=language,
                     consensus_peer=consensus_peer,
                     public_text_only=orchestrating or (restricted and public_text_only),
+                    public_web_owner=compact_owner,
                 )
             ),
             cancel_event=cancel_event,
@@ -313,6 +332,7 @@ class ChatRuntime:
         language: str = "",
         consensus_peer: tuple[str, str] | None = None,
         public_text_only: bool = False,
+        public_web_owner: str | None = None,
     ) -> None:
         trace_handle = (
             self._telemetry.start_trace(
@@ -339,7 +359,28 @@ class ChatRuntime:
             }
         )
 
+        # Context is private to this in-process turn; other entry points never receive it.
+        web_index = None
+        expire_web_index = None
+        web_context_token = active_public_web_context.set(None)
+        discover_kwargs: dict[str, Any] = {}
+        executor_kwargs: dict[str, Any] = {}
         try:
+            if public_web_owner is not None:
+                scope = PublicWebScope(public_web_owner, brain, session_id, str(user_message_id))
+                web_index = PublicWebContext(scope)
+                active_public_web_context.set(web_index)
+                expire_web_index = asyncio.get_running_loop().call_later(TURN_TTL_SECONDS, web_index.close)
+                web_execution_context = ExecutionContext.from_params(
+                    identity=scope.owner_id,
+                    brain=scope.brain,
+                    session_id=scope.session_id,
+                    operation_id=scope.turn_id,
+                    source="web",
+                    run_mode="suggest",
+                )
+                discover_kwargs["context"] = web_execution_context
+                executor_kwargs.update(context=web_execution_context, source="web")
             radio_command = parse_radio_command(user_text)
             spotify_link = explicit_spotify_search_link(user_text, language)
             if run_mode != "orchestrator" and not (consensus_peer and public_text_only) and (spotify_link or radio_command is not None):
@@ -392,7 +433,7 @@ class ChatRuntime:
                 )
 
                 tools = (
-                    await self._hub.discover_schemas(brain=brain, run_mode=run_mode)
+                    await self._hub.discover_schemas(brain=brain, run_mode=run_mode, **discover_kwargs)
                     if self._hub is not None and provider != "ollama-mac"
                     else []
                 )
@@ -402,7 +443,9 @@ class ChatRuntime:
                     # while preserving all native built-in tools (vault, web, run_command, jarvis_task) and bundled plugins.
                     tools = [t for t in tools if not t.get("name", "").startswith("mcp__")]
                 tool_executor = (
-                    self._hub.make_executor(brain=brain, run_mode=run_mode, session_id=session_id)
+                    self._hub.make_executor(
+                        brain=brain, run_mode=run_mode, session_id=session_id, **executor_kwargs,
+                    )
                     if self._hub is not None and provider != "ollama-mac"
                     else None
                 )
@@ -619,6 +662,13 @@ class ChatRuntime:
                 }
             )
         finally:
-            current = self._jobs.get(session_id)
-            if current is not None and current.cancel_event is cancel_event:
-                self._jobs.pop(session_id, None)
+            active_public_web_context.reset(web_context_token)
+            if expire_web_index is not None:
+                expire_web_index.cancel()
+            try:
+                if web_index is not None:
+                    web_index.close()
+            finally:
+                current = self._jobs.get(session_id)
+                if current is not None and current.cancel_event is cancel_event:
+                    self._jobs.pop(session_id, None)
