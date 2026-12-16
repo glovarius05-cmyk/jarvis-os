@@ -171,7 +171,11 @@ def _transcribe_sync(
         if polish or ru_base:
             model = _get_base_whisper_model()
         elif local_only:
-            model = _get_whisper_model(local_only=True)
+            try:
+                model = _get_whisper_model(local_only=True)
+            except Exception:
+                # Estimates and other private dictation also work on Base-only hosts.
+                model = _get_base_whisper_model()
         else:
             model = _get_whisper_model()
         segments, _info = model.transcribe(

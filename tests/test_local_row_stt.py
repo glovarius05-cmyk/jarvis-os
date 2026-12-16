@@ -56,6 +56,62 @@ def test_regular_local_russian_dictation_still_uses_old_non_row_behavior(monkeyp
     assert seen == [dict(beam_size=5, language="ru", vad_filter=True)]
 
 
+@pytest.mark.parametrize("available", ["tiny", "base", None])
+def test_generic_local_dictation_endpoint_checks_only_cached_models(monkeypatch, available):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.api.routes import channels
+
+    attempts, options = [], []
+
+    def transcribe(_samples, **opts):
+        options.append(opts)
+        return [SimpleNamespace(text=" Монтаж два по сто двадцать ")], None
+
+    def cached(size):
+        attempts.append(size)
+        if size != available:
+            raise FileNotFoundError("not cached")
+        return SimpleNamespace(transcribe=transcribe)
+
+    async def cloud(*args, **kwargs):
+        pytest.fail("Unexpected cloud request for private dictation")
+
+    monkeypatch.setattr(stt, "_WHISPER_MODEL", None)
+    monkeypatch.setattr(stt, "_BASE_WHISPER_MODEL", None)
+    monkeypatch.setattr(stt, "_cached_whisper", cached)
+    monkeypatch.setattr(stt, "_is_ffmpeg_available", lambda: True)
+    monkeypatch.setattr(stt, "_load_audio_as_float32", lambda _: np.zeros(8))
+    monkeypatch.setattr(stt, "_transcribe_cloud", cloud)
+    app = FastAPI()
+    app.state.container = SimpleNamespace()  # no provider settings or credentials
+    app.include_router(channels.router)
+    body = {"audio_base64": base64.b64encode(b"synthetic").decode(), "local_only": True, "language": "ru"}
+    with TestClient(app) as client:
+        result = client.post("/api/voice/stt-base64", json=body)
+    assert result.status_code == 200
+    assert result.json()["text"] == ("Монтаж два по сто двадцать" if available else "")
+    assert attempts == (["tiny"] if available == "tiny" else ["tiny", "base"])
+    assert options == ([dict(beam_size=5, language="ru", vad_filter=True)] if available else [])
+
+
+async def test_missing_local_dictation_models_never_use_configured_cloud(monkeypatch):
+    def missing(size):
+        raise FileNotFoundError(size)
+
+    async def cloud(*args, **kwargs):
+        pytest.fail("Private audio must not be sent to a cloud provider")
+
+    monkeypatch.setattr(stt, "_WHISPER_MODEL", None)
+    monkeypatch.setattr(stt, "_BASE_WHISPER_MODEL", None)
+    monkeypatch.setattr(stt, "_cached_whisper", missing)
+    monkeypatch.setattr(stt, "_is_ffmpeg_available", lambda: True)
+    monkeypatch.setattr(stt, "_load_audio_as_float32", lambda _: np.zeros(8))
+    monkeypatch.setattr(stt, "_transcribe_cloud", cloud)
+    assert await stt.transcribe_audio_bytes(b"synthetic", local_only=True, openai_key="test") == ""
+
+
 def test_incomplete_cached_model_cannot_reach_pretrained_tokenizer(monkeypatch, tmp_path):
     fake = ModuleType("faster_whisper")
     utilities = ModuleType("faster_whisper.utils")
