@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
 
 async function main() {
   const [port, directory, images, audio, executablePath, testGroup] = process.argv.slice(2);
-  assert.ok(testGroup === undefined || ["knowledge-media","estimate-voice","estimate-review","estimate-boundaries","estimate-stale","receipt"].includes(testGroup));
+  assert.ok(testGroup === undefined || ["knowledge-media","estimate-voice","estimate-review","estimate-boundaries","estimate-stale","estimate-prices","receipt"].includes(testGroup));
   assert.ok(/^\d{4,5}$/.test(port) && fs.statSync(directory).isDirectory());
   const base = "http://127.0.0.1:" + port;
   const marker = JSON.parse(fs.readFileSync(path.join(directory, "fixture.json"), "utf8"));
@@ -66,7 +66,7 @@ async function main() {
     await page.goto(base,{waitUntil:"domcontentloaded"});
     await button("Локальная диктовка").click();
     const estimateCase = {
-      "estimate-review":runEstimateReview, "estimate-boundaries":runEstimateBoundaries, "estimate-stale":runEstimateStale,
+      "estimate-prices":runEstimatePrices, "estimate-review":runEstimateReview, "estimate-boundaries":runEstimateBoundaries, "estimate-stale":runEstimateStale,
     }[testGroup];
     if (estimateCase) {
       await open.click();
@@ -151,6 +151,54 @@ async function main() {
 }
 
 // Modules below each exercise the same visible workbench and local server, not component mocks.
+async function runEstimatePrices({panel,button,shot,call,getDownload,posted}) {
+  const description = panel.getByLabel("Описание сметы",{exact:true});
+  const pdf = button("Скачать PDF сметы",panel);
+  const check = button("Проверить смету",panel);
+  const sample = "Клиент Север, монтаж 12 метров по 20 BYN, выезд 3 по 30 BYN, выезд 3 по 20 BYN";
+  const validate = async () => {
+    const [response] = await call("/api/personal/estimate/draft",()=>check.click());
+    assert.ok(response.ok());
+    return response.json();
+  };
+  await description.fill(sample);
+  await button("Разобрать смету",panel).click();
+  await panel.getByText("Разные цены: «выезд»",{exact:true}).waitFor();
+  assert.equal(await pdf.count(),0);
+  assert.equal(await panel.getByLabel("Цена 2",{exact:true}).inputValue(),"30.00");
+  assert.equal(await panel.getByLabel("Цена 3",{exact:true}).inputValue(),"20.00");
+  assert.deepEqual((await validate()).price_conflicts,[[1,2]]);
+  const choice = button("Оставить только №3: 3 × 20.00 BYN",panel);
+  await choice.waitFor();
+  await shot("Смета — разные цены");
+  await choice.click();
+  assert.equal(await description.inputValue(), sample);
+  assert.equal(await panel.getByLabel("Работа 3",{exact:true}).count(),0);
+  assert.equal(await pdf.count(),0);
+  assert.equal((await validate()).total,"300.00");
+  await panel.getByText("Итого: 300.00 BYN",{exact:true}).waitFor();
+  const bytes = await getDownload("Скачать PDF сметы","Смета-300-BYN.pdf");
+  assert.equal(bytes.subarray(0,5).toString(),"%PDF-");
+  const sends = posted.filter(i=>i.path==="/api/personal/estimate/pdf");
+  assert.equal(sends.length,1);
+  assert.deepEqual(sends[0].body,{
+    client:"Север",currency:"BYN",items:[
+      {name:"монтаж (метров)",quantity:"12",price:"20.00"},
+      {name:"выезд",quantity:"3",price:"20.00"},
+    ],
+  });
+
+  await description.fill(sample + ".");
+  assert.equal(await pdf.count(),0);
+  assert.deepEqual((await validate()).price_conflicts,[[1,2]]);
+  await panel.getByLabel("Работа 2",{exact:true}).fill("Выезд за город");
+  assert.equal((await validate()).total,"390.00");
+  await panel.getByText("Итого: 390.00 BYN",{exact:true}).waitFor();
+  assert.equal(await pdf.count(),1);
+  assert.equal(posted.filter(i=>i.path==="/api/personal/estimate/pdf").length,1);
+  console.log("PASS conflicting prices block PDF after recheck; choose 20 → actual PDF 300 BYN, rename → 390 BYN");
+}
+
 async function runEstimateReview({page,panel,button,shot,call,getDownload,posted,base}) {
   const exact = "Кленд Север, монтаж 12 метров по 18 белорусских рублей, выезд 1 по 30 белорусских рублей.";
   const endpoint = "/api/personal/estimate/draft";

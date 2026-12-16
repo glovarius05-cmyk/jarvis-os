@@ -34,7 +34,8 @@ export function EstimatePanel({ source, setBusy, setDirty, openSource }: PanelPr
   const descriptionPending = description !== appliedDescription;
   const firstInvalid = checked?.items.findIndex((item) => !item.total) ?? -1;
   const hasCurrency = rowCurrencies.some(({ code }) => code === draft.currency);
-  const ready = !descriptionPending && Boolean(checked?.items.length && checked.total && !checked.issues.length && hasCurrency);
+  const priceConflicts = checked?.price_conflicts ?? [];
+  const ready = !descriptionPending && !priceConflicts.length && Boolean(checked?.items.length && checked.total && !checked.issues.length && hasCurrency);
   useEffect(() => () => { revision.current += 1; }, []);
 
   function focusPosition(index: number) {
@@ -57,6 +58,12 @@ export function EstimatePanel({ source, setBusy, setDirty, openSource }: PanelPr
     revision.current += 1;
     setDraft(next);
     clearFeedback();
+  }
+
+  function choosePosition(group: number[], selected: number) {
+    if (blocked || descriptionPending) return;
+    revise({ ...draft, items: draft.items.filter((_, i) => i === selected || !group.includes(i)) });
+    setNotice("Выбранная позиция осталась в смете. Проверь остальные строки и нажми «Проверить смету».");
   }
 
   function reviseDescription(next: string) {
@@ -141,13 +148,26 @@ export function EstimatePanel({ source, setBusy, setDirty, openSource }: PanelPr
           </select>
         </Field>
       </div>
+      {checked && priceConflicts.map((group) => <div key={group.join(",")} role="alert" className="space-y-2 rounded-lg border border-j-warning p-3">
+        <p className="font-semibold">Разные цены: «{draft.items[group[0]].name}»</p>
+        <p>Выбери одну позицию. Остальные из этого списка будут убраны. Чтобы сохранить разные работы, уточни их названия ниже.</p>
+        <div className="flex flex-wrap gap-2">
+          {group.map((i) => {
+            const row = checked.items[i];
+            return <button key={i} type="button" className={button} onClick={() => choosePosition(group, i)}>
+              Оставить только №{i + 1}: {row.quantity} × {row.price} {checked.currency}
+            </button>;
+          })}
+        </div>
+      </div>)}
       {draft.items.map((item, index) => {
         const itemField = (key: keyof typeof emptyItem, value: string) => revise({
           ...draft, items: draft.items.map((row, rowIndex) => (rowIndex === index ? { ...row, [key]: value } : row)),
         });
+        const priceConflict = priceConflicts.some((group) => group.includes(index));
         const invalid = checked?.items[index]?.total === "";
         return <div key={index} className={"grid grid-cols-2 items-end gap-2 border-t pt-2 sm:grid-cols-[1fr_6rem_7rem_auto]" +
-          (invalid ? " rounded-lg border border-j-warning p-2" : " border-j-border")}>
+          (invalid || priceConflict ? " rounded-lg border border-j-warning p-2" : " border-j-border")}>
           <div className="col-span-2 sm:col-span-1">
             <Field label={"Работа " + (index + 1)} invalid={invalid && !item.name.trim()}>
               <input className={field} maxLength={120} data-estimate-input={index + ":name"} aria-invalid={invalid && !item.name.trim()}
@@ -158,8 +178,8 @@ export function EstimatePanel({ source, setBusy, setDirty, openSource }: PanelPr
             <input className={field} inputMode="decimal" maxLength={16} data-estimate-input={index + ":quantity"} aria-invalid={invalid && !item.quantity.trim()}
               value={item.quantity} onChange={(event) => itemField("quantity", event.currentTarget.value)} />
           </Field>
-          <Field label={"Цена " + (index + 1)} invalid={invalid && !item.price.trim()}>
-            <input className={field} inputMode="decimal" maxLength={16} data-estimate-input={index + ":price"} aria-invalid={invalid && !item.price.trim()}
+          <Field label={"Цена " + (index + 1)} invalid={priceConflict || (invalid && !item.price.trim())}>
+            <input className={field} inputMode="decimal" maxLength={16} data-estimate-input={index + ":price"} aria-invalid={priceConflict || (invalid && !item.price.trim())}
               value={item.price} onChange={(event) => itemField("price", event.currentTarget.value)} />
           </Field>
           <button type="button" className={button} aria-label={"Убрать позицию " + (index + 1)} disabled={draft.items.length < 2}

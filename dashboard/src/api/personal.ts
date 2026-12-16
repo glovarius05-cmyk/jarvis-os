@@ -2,6 +2,7 @@ export type EstimateLine = { name: string; quantity: string; price: string };
 export type EstimateInput = { client: string; currency: string; items: EstimateLine[] };
 export type EstimatePreview = Omit<EstimateInput, "items"> & {
   items: (EstimateLine & { total: string })[]; total: string; issues: string[];
+  price_conflicts?: number[][]; // zero-based groups in the editable line order
 };
 export type ReceiptFields = { merchant: string; date: string; amount: string; currency: string };
 export type ReceiptPreview = ReceiptFields & {

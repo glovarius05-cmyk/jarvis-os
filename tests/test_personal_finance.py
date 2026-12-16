@@ -178,6 +178,60 @@ def test_invalid_rate_rejected(client, price):
     assert client.post(PDF, json=body).status_code == 422
 
 
+@pytest.mark.parametrize(("keep", "total"), [(1, "330.00"), (2, "300.00")])
+def test_conflicting_prices_require_a_choice_before_pdf(client, monkeypatch, keep, total):
+    captured = []
+    monkeypatch.setattr(documents, "render", lambda quote: captured.append(quote) or b"%PDF-test")
+    text = "Клиент Север, монтаж 12 метров по 20 белорусских рублей, выезд 3 по 30 BYN, ВЫЕЗД 3 по 20 BYN"
+    quote = _post(client, QUOTE, {"text": text})
+    assert quote["price_conflicts"] == [[1, 2]]
+    assert not quote["total"] and "разные цены" in quote["issues"][0]
+    assert [row["price"] for row in quote["items"]] == ["20.00", "30.00", "20.00"]
+    body = _editable(quote)
+    assert _post(client, QUOTE, body) == quote
+    refused = client.post(PDF, json=body)
+    assert refused.status_code == 422 and "разные цены" in refused.json()["detail"]
+    assert "no-store" in refused.headers["cache-control"] and not captured
+    body["items"] = [body["items"][0], body["items"][keep]]
+    assert _post(client, QUOTE, body)["total"] == total
+    assert client.post(PDF, json=body).status_code == 200
+    assert len(captured) == 1 and captured[0]["total"] == total
+
+
+def test_independent_price_conflicts_keep_all_rows_and_decimal_precision(client):
+    text = ("Монтаж кабеля 2 м по 10,001 EUR; подъем 3 по 20 EUR; "
+            "монтаж   КАБЕЛЯ 2 метров по 10.002 EUR; подъём 2 по 30 EUR; подъём 2 по 30 EUR")
+    quote = _post(client, QUOTE, {"text": text})
+    assert quote["price_conflicts"] == [[0, 2], [1, 3, 4]]
+    assert len(quote["items"]) == 5 and not quote["total"]
+    body = _editable(quote)
+    body["items"][2]["name"] = "Монтаж кабеля на крыше (м)"
+    assert _post(client, QUOTE, body)["price_conflicts"] == [[1, 3, 4]]
+    assert client.post(PDF, json=body).status_code == 422
+    body["items"][1]["name"] = "Подъём вручную"
+    updated = _post(client, QUOTE, body)
+    assert not updated["issues"] and len(updated["items"]) == 5 and updated["total"] == "220.00"
+
+
+def test_same_rate_repeats_and_distinct_labels_and_units_remain_separate(client):
+    text = ("Выезд 3 по 20 BYN; выезд 3 по 20,000 BYN; Выезд за город 3 по 30 BYN; "
+            "Укладка 1 м по 5 BYN; укладка 1 м² по 10 BYN")
+    quote = _post(client, QUOTE, {"text": text})
+    assert not quote["issues"] and "price_conflicts" not in quote
+    assert len(quote["items"]) == 5 and quote["total"] == "225.00"
+
+
+def test_incomplete_dictation_is_not_silently_removed_with_a_price_conflict(client):
+    text = "Выезд 3 по 30 белорусских рублей, выезд 3 по 20 белорусских рублей, выезд 3 по 20 белорусских"
+    quote = _post(client, QUOTE, {"text": text})
+    assert quote["price_conflicts"] == [[0, 1]] and not quote["total"]
+    assert quote["items"][2]["name"] == "выезд 3 по 20 белорусских"
+    body = _editable(quote)
+    body["items"].pop(0)
+    assert _post(client, QUOTE, body)["issues"]
+    assert client.post(PDF, json=body).status_code == 422
+
+
 def test_edit_then_pdf_trusts_no_totals_and_never_gets_note(client, monkeypatch):
     captured = []
     monkeypatch.setattr(documents, "render", lambda quote: captured.append(quote) or b"%PDF-test")
