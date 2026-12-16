@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from pydantic import Field
@@ -210,6 +211,28 @@ def _decimal(value: Decimal, *, money: bool = False) -> str:
     return f"{value:.2f}" if money and value == value.quantize(_CENT) else format(value.normalize(), "f")
 
 
+def _work_key(name: str) -> str:
+    """Compare labels only. Never change the wording used in the draft or PDF."""
+    key = " ".join(unicodedata.normalize("NFC", name).casefold().split()).replace("ё", "е")
+    # The parser keeps dictated units in parentheses. Treat only equivalent
+    # spellings as the same unit; a square metre is not a linear metre.
+    key = re.sub(r"\((?:метр(?:ов|а|ы)?|м\.?)\)$", "(м)", key)
+    key = re.sub(r"\((?:кв\.?\s*м|м2)\)$", "(м²)", key)
+    key = re.sub(r"\(м3\)$", "(м³)", key)
+    key = re.sub(r"\(час(?:а|ов)?\)$", "(час)", key)
+    return re.sub(r"\((?:шт\.?|штук(?:а|и)?)\)$", "(шт)", key)
+
+
+def _price_conflicts(lines: list[dict]) -> list[list[int]]:
+    """Return zero-based groups without dropping repeats or suggesting a winner."""
+    groups: dict[str, list[int]] = {}
+    for index, line in enumerate(lines):
+        if line["total"] and line["name"]:
+            groups.setdefault(_work_key(line["name"]), []).append(index)
+    # Prices have already been normalized as decimal strings including mills.
+    return [group for group in groups.values() if len({lines[i]["price"] for i in group}) > 1]
+
+
 def calculate(body: Measurement | Estimate) -> dict:
     issues: list[str] = []
     draft, price_notes = _dictated(body.text, issues) if isinstance(body, Measurement) else (body, {})
@@ -254,4 +277,11 @@ def calculate(body: Measurement | Estimate) -> dict:
             total += amount
     if total > _LIMIT:
         issues.append("Сумма сметы слишком велика.")
-    return {"client": client, "currency": currency, "items": result, "total": "" if issues else str(total), "issues": issues}
+    conflicts = _price_conflicts(result)
+    for group in conflicts:
+        numbers = ", ".join(str(i + 1) for i in group)
+        issues.append(f"Позиции {numbers}: разные цены за одну работу. Выберите одну позицию или уточните названия.")
+    quote = {"client": client, "currency": currency, "items": result, "total": "" if issues else str(total), "issues": issues}
+    if conflicts:
+        quote["price_conflicts"] = conflicts
+    return quote
