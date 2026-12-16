@@ -6,18 +6,20 @@ const { chromium } = require("playwright");
 
 async function check() {
   const [port, audio, destination, executablePath, scenario] = process.argv.slice(2);
-  assert.ok(!scenario || ["spoken-100","year-review","financial-scale"].includes(scenario));
+  assert.ok(!scenario || ["spoken-100","year-review","financial-scale","sheets-only"].includes(scenario));
+  const sheetsOnly = scenario === "sheets-only";
   const words = scenario === "spoken-100";
   const yearReview = scenario === "year-review";
   const scale = scenario === "financial-scale";
   const currentYear = new Date().getFullYear();
-  assert.ok(/^\d{4,5}$/.test(port) && fs.existsSync(audio) && fs.statSync(destination).isDirectory());
+  assert.ok(/^\d{4,5}$/.test(port) && (sheetsOnly || fs.existsSync(audio)) && fs.statSync(destination).isDirectory());
   const base = "http://127.0.0.1:" + port;
   const fixture = JSON.parse(fs.readFileSync(path.join(destination, "fixture.json"), "utf8"));
   assert.equal(fixture.port, Number(port));
+  if (sheetsOnly) assert.equal(fixture.mock, true, "Sheets-only QA requires --mock-google");
   const checkMarker = await fetch(base + "/api/health", { redirect: "error" });
   assert.equal(checkMarker.headers.get("X-Personal-Row-QA"), fixture.marker, "Use tests/personal_voice_row_qa.py");
-  const browser = await chromium.launch({ executablePath, args: [
+  const browser = await chromium.launch({ executablePath, args: sheetsOnly ? [] : [
     "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
     "--use-file-for-fake-audio-capture=" + path.resolve(audio) + "%noloop",
   ] });
@@ -41,7 +43,6 @@ async function check() {
     await page.goto(base, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Локальная диктовка", exact: true }).click();
     const open = page.getByRole("button", { name: "В таблицу", exact: true });
-    await open.click();
     const dialog = page.getByRole("dialog", { name: "Строка из заметки" });
     const btn = name => dialog.getByRole("button", { name, exact: true });
     const input = name => dialog.getByRole(name === "Валюта" ? "combobox" : "textbox", { name, exact: true });
@@ -49,6 +50,14 @@ async function check() {
     const confirm = btn("Подтвердить запись");
     const download = () => page.request.get(base + "/api/brain/rows/calc.ods");
     assert.equal((await download()).status(), 404, "Only run this test in a fresh isolated instance");
+    const names = ["Клиент", "Дата", "Сумма", "Валюта"];
+    if (sheetsOnly) {
+      await checkGoogle();
+      assert.deepEqual(outbound, []);
+      assert.deepEqual(pageErrors, []);
+      return;
+    }
+    await open.click();
     await input("Клиент").fill("Отмена");
     await input("Сумма").fill("текст");
     await input("Валюта").selectOption("EUR");
@@ -80,7 +89,6 @@ async function check() {
     await transcript.waitFor();
     assert.equal(await transcript.inputValue(),text.trim());
     await dialog.getByText(/Распознавание может ошибиться в имени или годе/).waitFor();
-    const names = ["Клиент", "Дата", "Сумма", "Валюта"];
     const actual = await Promise.all(names.map(name => input(name).inputValue()));
     console.log("Draft from recording:", JSON.stringify(actual));
     assert.ok(actual.filter(Boolean).length >= 2);
@@ -160,9 +168,12 @@ async function check() {
     await dialog.screenshot({ path: path.join(destination, "saved.png") });
     console.log("PASS visible preview, re-mapping, no file beforehand, double click → 1 POST, saved, ODS downloaded");
     if (fixture.mock) {
+      await btn("Закрыть").click();
+      await checkGoogle();
+    }
+    async function checkGoogle() {
       // Use the actual note creator/reader and the real integration executor.
       // Only the last hop to sheets.googleapis.com is replaced in the Python fixture.
-      await btn("Закрыть").click();
       await page.getByRole("button", {name:"Второй мозг", exact:true}).click();
       await page.getByRole("button", {name:"Новая заметка", exact:true}).click();
       const note = "Клиент Тестовый маяк. Дата 15.12.2026. Сумма 125,50. Валюта EUR.\nВнутреннее: НЕ_ЭКСПОРТИРОВАТЬ";
@@ -187,8 +198,8 @@ async function check() {
       assert.equal(fs.existsSync(journal), false);
       assert.ok(!(await dialog.innerText()).includes("НЕ_ЭКСПОРТИРОВАТЬ"));
       await confirm.dblclick();
-      await dialog.getByText("Записана одна строка.", {exact:true}).waitFor();
-      assert.equal(writeRequests.length, 2);
+      await dialog.getByText("Записана одна строка. Диапазон: Пример!A2:D2.", {exact:true}).waitFor();
+      assert.equal(writeRequests.length, sheetsOnly ? 1 : 2);
       const calls = fs.readFileSync(journal, "utf8").trim().split("\n").map(v=>JSON.parse(v));
       assert.deepEqual(calls, [{ values: [["Тестовый маяк","2026-12-15",125.5,"EUR"]] }]);
       assert.equal((await (await page.request.get(noteUrl)).json()).sha256, original.sha256);

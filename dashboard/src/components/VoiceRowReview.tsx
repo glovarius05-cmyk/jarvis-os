@@ -102,6 +102,13 @@ export function VoiceRowReview({ source, onClose }: { source: string; onClose: (
     return () => { current = false; };
   }, [kind]);
 
+  useEffect(() => {
+    if (stage !== "idle" || !checked) return;
+    // Keep feedback visible in the scrolling dialog, including on small screens.
+    const section = dialog.current?.querySelector(result ? "footer" : valid ? "[data-row-preview]" : '[role="alert"]');
+    section?.scrollIntoView({ block: "nearest" });
+  }, [checked, result, stage, valid]);
+
   function invalidate() {
     setChecked(null);
     setError("");
@@ -372,7 +379,7 @@ export function VoiceRowReview({ source, onClose }: { source: string; onClose: (
     {errors.columns && <p className="mt-2 text-j-danger" role="alert">{errors.columns}</p>}
     {!result && <p className="mt-2 text-xs text-j-secondary">Дата: ДД.ММ.ГГГГ или ГГГГ-ММ-ДД. Сумма больше нуля, до двух знаков после запятой. Валюта: BYN, RUB, USD, EUR или PLN.</p>}
 
-    {valid && <section className="mt-4 space-y-2 rounded-xl border border-j-brand/60 p-3" aria-live="polite">
+    {valid && <section data-row-preview className="mt-4 space-y-2 rounded-xl border border-j-brand/60 p-3" aria-live="polite">
       <h3 className="font-semibold text-j-accent">{saved ? "Запись подтверждена" : "Что попадёт в таблицу"}</h3>
       {!result && <p className="text-xs text-j-secondary">Сверь эти значения. Запись начнётся только после подтверждения.</p>}
       <div className="break-all">{checked.preview.destination}</div>
@@ -399,7 +406,7 @@ export function VoiceRowReview({ source, onClose }: { source: string; onClose: (
         </div>}
       </> : <>
         <p className="text-xs text-j-secondary">{kind === "calc" ? "Исходная заметка не изменится. В файл попадут только значения строки." :
-          "Текст заметки не уйдёт в Google. Только четыре значения после подтверждения. Проверь права на запись и порядок колонок."}</p>
+          "После подтверждения Jarvis сначала сверит A1:D1 с названиями и порядком колонок выше. Только при совпадении добавит четыре значения без текста заметки."}</p>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button type="button" className={valid ? button : primary} disabled={locked || transcriptEdited || needsDateReview || needsAmountReview || Boolean(valid) || (kind === "calc" ? !schema : !account)} onClick={() => void check()}>
             {stage === "checking" ? "Проверяю…" : "Проверить строку"}

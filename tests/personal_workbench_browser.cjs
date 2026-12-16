@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
 
 async function main() {
   const [port, directory, images, audio, executablePath, testGroup] = process.argv.slice(2);
-  assert.ok(testGroup === undefined || ["knowledge-media","estimate-voice","estimate-review","estimate-boundaries","estimate-stale","estimate-prices","receipt","dictation-note"].includes(testGroup));
+  assert.ok(testGroup === undefined || ["knowledge","knowledge-media","estimate-voice","estimate-review","estimate-boundaries","estimate-stale","estimate-prices","receipt","dictation-note"].includes(testGroup));
   assert.ok(/^\d{4,5}$/.test(port) && fs.statSync(directory).isDirectory());
   const base = "http://127.0.0.1:" + port;
   const marker = JSON.parse(fs.readFileSync(path.join(directory, "fixture.json"), "utf8"));
@@ -143,7 +143,7 @@ async function main() {
     await cancel();
     await open.click();
     await runKnowledge({page,panel,mode,button,shot,tasks,call});
-    await runMedia({page,panel,mode,button,shot,getDownload,images,posted,call});
+    if (testGroup !== "knowledge") await runMedia({page,panel,mode,button,shot,getDownload,images,posted,call});
     assert.deepEqual(outside,[]);
     assert.deepEqual(errors,[]);
     assert.deepEqual(popups,[]);
@@ -566,6 +566,7 @@ async function runFinance({page, panel, mode, button, shot, getDownload, images,
 
 async function runReceipt({page,panel,mode,button,shot,images,posted,loseConnection=false}) {
   await mode("Чек");
+  await panel.getByText(/фото передаётся на подключённый сервер Jarvis.*без облачного распознавателя/iu).waitFor();
   const input = panel.getByLabel("Фото чека",{exact:true});
   const recognize = button("Распознать чек",panel);
   async function scan(name) {
@@ -585,7 +586,7 @@ async function runReceipt({page,panel,mode,button,shot,images,posted,loseConnect
     await page.route("**/api/personal/receipt/draft",r=>r.abort("connectionrefused"),{times:1});
     await recognize.click();
     await lostRequest;
-    await panel.getByRole("alert").filter({hasText:/Нет связи с локальным Jarvis/iu}).waitFor();
+    await panel.getByRole("alert").filter({hasText:/Нет связи с сервером Jarvis/iu}).waitFor();
     assert.equal(await preview.isVisible(),true);
     assert.equal(await recognize.isEnabled(),true);
     assert.equal(posted.filter(v=>v.path===expensePath).length,0);

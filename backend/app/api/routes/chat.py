@@ -46,7 +46,7 @@ class SendChatPayload(BaseModel):
     content: str = Field(..., min_length=1)
     provider: str = ""
     model: str = ""
-    mode: str = Field(default="full", pattern="^(suggest|auto|full|consensus|debate|orchestrator)$")
+    mode: str = Field(default="suggest", pattern="^(suggest|auto|full|consensus|debate|orchestrator)$")
     consensus_peer: ConsensusPeerPayload | None = None
     public_text_only: bool = Field(default=False, strict=True)
 
@@ -367,7 +367,7 @@ async def ws_chat(websocket: WebSocket) -> None:
                 content = str(msg.get("content") or "")
                 provider = str(msg.get("provider") or "")
                 model = str(msg.get("model") or "")
-                mode = str(msg.get("mode") or "full")
+                mode = str(msg.get("mode") or "suggest")
                 language = msg.get("language")
                 language = language if language in ("ru", "en", "pl") else ""
                 if not sid:

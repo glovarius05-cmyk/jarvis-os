@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_container
 from app.container import AppContainer
+from app.hub.permissions import checked_chat_mode
 from app.integrations.providers.bepaid import BePaidProvider
 from app.runtime.terminal import run_fenced_command
 from app.security.middleware import is_production_profile
@@ -29,13 +32,13 @@ class CreateWebhookPayload(BaseModel):
     action: str = Field(default="kanban", pattern="^(kanban|chat)$")
     prompt_template: str = "Webhook event received:\n{{payload}}"
     owner_chat: str = ""
-    mode: str = Field(default="auto", pattern="^(suggest|auto|full)$")
+    mode: str = Field(default="suggest", pattern="^(suggest|auto|full)$")
 
 
 class CliChatPayload(BaseModel):
     prompt: str = Field(..., min_length=1)
     peer_id: str = Field(default="local", max_length=64)
-    mode: str = Field(default="full", pattern="^(suggest|auto|full)$")
+    mode: str = Field(default="suggest", pattern="^(suggest|auto|full)$")
 
 
 # ---- Owner Terminal ----
@@ -78,11 +81,15 @@ async def cli_chat(
     payload: CliChatPayload,
     container: AppContainer = Depends(get_container),
 ) -> dict[str, Any]:
+    try:
+        mode = checked_chat_mode(payload.mode)
+    except ValueError as exc:
+        raise HTTPException(403, detail=str(exc)) from exc
     return await container.turn_shell.handle_message(
         channel="cli",
         peer_id=payload.peer_id,
         text=payload.prompt,
-        run_mode=payload.mode,
+        run_mode=mode,
     )
 
 
@@ -141,42 +148,40 @@ async def trigger_webhook(
             raise HTTPException(status_code=413, detail="Webhook payload too large (max 256 KiB)")
         body.extend(chunk)
     try:
-        body_text = bytes(body).decode("utf-8", errors="replace")
-        try:
-            parsed = json.loads(body_text)
-            payload_str = json.dumps(parsed, ensure_ascii=False, indent=2)
-        except json.JSONDecodeError:
-            payload_str = body_text
-    except Exception:  # noqa: BLE001
-        payload_str = ""
+        event = json.loads(body.decode("utf-8"))
+    except (ValueError, RecursionError):
+        raise HTTPException(400, detail="Expected a JSON event object") from None
+    if not isinstance(event, dict):
+        raise HTTPException(400, detail="Expected a JSON event object")
 
-    prompt = str(hook["prompt_template"]).replace("{{payload}}", payload_str[:8000])
-    brain = str(hook["brain"])
-
-    if hook["action"] == "kanban":
-        task = container.kanban.create_task(
-            brain=brain,
-            title=f"Webhook: {hook['name']}",
-            description=prompt,
-            mode=str(hook["mode"]),
-            owner_chat=str(hook["owner_chat"]),
-        )
-        return {"ok": True, "action": "kanban", "task_id": task.id}
-
-    res = await container.turn_shell.handle_message(
-        channel="webhook",
-        peer_id=hook_id,
-        text=prompt,
-        run_mode=str(hook["mode"]),
-    )
-    await container.inbox.deliver(
-        brain=brain,
-        source="system",
+    # Only allow a bounded, inert summary. No prompt interpolation, chat, notifications
+    # or executor (even for legacy hooks originally configured for chat/full).
+    summary = {}
+    for key in ("event", "type", "status", "tag", "reference"):
+        if key not in event:
+            continue
+        value = event[key]
+        if not isinstance(value, str) or not re.fullmatch(r"[\w .:+\-]{1,100}", value):
+            raise HTTPException(400, detail=f"Invalid webhook field: {key}")
+        summary[key] = value
+    if not summary:
+        raise HTTPException(400, detail="Expected event, type, status, tag or reference")
+    event_id = event.get("event_id")
+    if event_id is None:
+        # Older senders without IDs can only deduplicate identical event content.
+        canonical = json.dumps(event, sort_keys=True, separators=(",", ":"))
+        key = "digest:" + hashlib.sha256(canonical.encode()).hexdigest()
+    elif isinstance(event_id, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", event_id):
+        key = "id:" + event_id
+    else:
+        raise HTTPException(400, detail="Invalid event_id")
+    task, duplicate = container.kanban.create_manual_task(
+        brain=str(hook["brain"]),
         title=f"Webhook: {hook['name']}",
-        body=str(res.get("reply") or ""),
-        owner_chat=str(hook["owner_chat"]),
+        description="Внешнее событие. Только для ручной проверки.\n" + json.dumps(summary, ensure_ascii=False),
+        source_key=f"webhook:{hook_id}:{key}",
     )
-    return {"ok": True, "action": "chat", "reply": res.get("reply", "")}
+    return {"ok": True, "action": "kanban", "task_id": task.id, "review_only": True, "duplicate": duplicate}
 
 
 @router.post("/hooks/bepaid/{account_id}")

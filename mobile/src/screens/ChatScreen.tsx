@@ -94,7 +94,7 @@ export function ChatScreen({
 
   const [provider, setProvider] = useState(defaultProvider || "openrouter");
   const [model, setModel] = useState(defaultModel || "openrouter/auto");
-  const [runMode, setRunMode] = useState<RunMode>("full");
+  const [runMode, setRunMode] = useState<RunMode>("suggest");
   const orchestratorMode = runMode === "orchestrator";
   const [autoSpeak, setAutoSpeak] = useState(false);
 

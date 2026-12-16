@@ -46,6 +46,18 @@ def _build() -> tempfile.TemporaryDirectory:
     return work
 
 
+def _linux_worker_env(action: Literal["ocr", "pdf"], work: str) -> dict[str, str]:
+    env = {"PATH": _ENV["PATH"], "HOME": work, "TMPDIR": work, "LANG": "C.UTF-8"}
+    if action == "ocr" and (directory := os.getenv("JARVIS_TESSDATA_DIR")):
+        # Optional administrator-supplied model directory. Never forward any
+        # provider keys or inherit the rest of the server's environment.
+        path = Path(directory)
+        if not path.is_absolute() or not path.is_dir():
+            raise LocalDocumentsUnavailable
+        env["TESSDATA_PREFIX"] = str(path)
+    return env
+
+
 def _run(action: Literal["ocr", "pdf"], data: bytes) -> bytes:
     try:
         if not _NATIVE_SLOTS.acquire(blocking=False):
@@ -55,7 +67,7 @@ def _run(action: Literal["ocr", "pdf"], data: bytes) -> bytes:
                 with tempfile.TemporaryDirectory(prefix="jarvis-documents-linux-") as work:
                     result = subprocess.run(
                         [sys.executable, "-I", "-B", str(Path(__file__).with_name("personal_documents_linux.py")), action],
-                        cwd=work, env={"PATH": _ENV["PATH"], "HOME": work, "TMPDIR": work, "LANG": "C.UTF-8"},
+                        cwd=work, env=_linux_worker_env(action, work),
                         timeout=60 if action == "ocr" else 35, input=data,
                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     )

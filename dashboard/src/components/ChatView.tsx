@@ -280,7 +280,7 @@ export function ChatView({
   };
   const [provider, setProvider] = useState(defaultProvider);
   const [model, setModel] = useState(defaultModel);
-  const [runMode, setRunMode] = useState<"suggest" | "auto" | "full" | "consensus" | "debate" | "orchestrator">("full");
+  const [runMode, setRunMode] = useState<"suggest" | "auto" | "full" | "consensus" | "debate" | "orchestrator">("suggest");
   const orchestratorMode = runMode === "orchestrator";
   const [debateManual, setDebateManual] = useState(false);
   const [debateSelection, setDebateSelection] = useState<{first: string; second: string} | null>(null);

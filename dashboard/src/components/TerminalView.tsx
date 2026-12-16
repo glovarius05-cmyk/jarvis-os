@@ -51,7 +51,7 @@ export function TerminalView() {
   const handleCreateWebhook = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!hookName.trim()) return;
-    const created = await api.createWebhook({ name: hookName.trim(), action: "kanban", mode: "auto" });
+    const created = await api.createWebhook({ name: hookName.trim(), action: "kanban", mode: "suggest" });
     setNewHookSecret({ id: created.id, token: created.token });
     setHookName("");
     await refresh();
@@ -143,6 +143,7 @@ export function TerminalView() {
           <Webhook className="h-4 w-4 text-sky-400" />
           <span>{ui("Incoming Webhooks (SHA-256 Token Hash Only)")}</span>
         </div>
+        <p className="text-xs text-zinc-400">{ui("Review only: incoming events go to Tasks. No AI or automatic actions.")}</p>
         <form onSubmit={handleCreateWebhook} className="flex gap-2">
           <input
             value={hookName}
@@ -162,7 +163,7 @@ export function TerminalView() {
           <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 font-mono text-xs text-emerald-200">
             <p className="font-sans font-semibold">{ui("Save this one-time token (only its hash is stored):")}</p>
             <p className="mt-1 break-all">
-              curl -X POST http://127.0.0.1:7777/hooks/{newHookSecret.id} -H &quot;X-Webhook-Token: {newHookSecret.token}&quot; -d &apos;&#123;&quot;event&quot;:&quot;ping&quot;&#125;&apos;
+              curl -X POST http://127.0.0.1:7777/hooks/{newHookSecret.id} -H &quot;X-Webhook-Token: {newHookSecret.token}&quot; -d &apos;&#123;&quot;event_id&quot;:&quot;example-1&quot;,&quot;event&quot;:&quot;ping&quot;&#125;&apos;
             </p>
           </div>
         )}
@@ -172,7 +173,7 @@ export function TerminalView() {
             <div key={w.id} className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-xs">
               <span>
                 <strong className="text-zinc-100">{w.name}</strong>{" "}
-                <span className="font-mono text-zinc-500">/hooks/{w.id} · {w.action}</span>
+                <span className="font-mono text-zinc-500">/hooks/{w.id} · {ui("Review only")}</span>
               </span>
               <button
                 onClick={() => void api.deleteWebhook(w.id).then(refresh)}

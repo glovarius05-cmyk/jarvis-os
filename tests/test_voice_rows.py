@@ -223,12 +223,26 @@ def test_google_readonly_wrong_account_and_target(client, container):
         assert "target" in preview(client, changed)["errors"]
 
 
-def test_google_raw_mapping_one_request_no_note(client, container):
+def header_reply(columns=tuple(LABELS)):
+    return httpx.Response(200, json={
+        "range": "'Тест # O''Brien'!A1:D1", "majorDimension": "ROWS",
+        "values": [[LABELS[field] for field in columns]],
+    })
+
+
+@pytest.mark.parametrize("strict", ["", "require_for_full_tools", "require_for_write_tools"])
+def test_google_raw_mapping_one_write_no_note(client, container, strict):
+    if strict:
+        container.settings.update({"approval": {strict: True}})
     calls = []
 
     def respond(request):
         calls.append(request)
-        return httpx.Response(200, json={"updates": {"updatedRows": 1, "updatedCells": 4}})
+        if request.method == "GET":
+            return header_reply(data["columns"])
+        return httpx.Response(200, json={"updates": {
+            "updatedRows": 1, "updatedCells": 4, "updatedRange": "'Тест # O''Brien'!A9:D9",
+        }})
 
     sheets(container, respond)
     data = draft(google=True)
@@ -237,9 +251,15 @@ def test_google_raw_mapping_one_request_no_note(client, container):
     body = ready(client, data)
     changed = {**body, "target": {**body["target"], "sheet": "Другой"}}
     assert confirm(client, changed) == "failed" and not calls
-    assert confirm(client, body) == "saved"
-    assert confirm(client, body) == "duplicate" and len(calls) == 1
-    request = calls[0]
+    response = client.post(ROOT + "/confirm", json=body).json()
+    assert response["status"] == "saved" and "A9:D9" in response["message"], response
+    assert confirm(client, body) == "duplicate" and len(calls) == 2
+    assert calls[0].method == "GET" and calls[0].url.path.endswith("/values/'Тест # O''Brien'!A1:D1")
+    assert not calls[0].content
+    history = container.approvals.list_history(session_id="voice-row:" + body["draft_id"])
+    assert len(history) == 1 and history[0]["status"] == "consumed"
+    assert "=1+1" not in str(history) and "example_ab-12" not in str(history)
+    request = calls[1]
     assert request.method == "POST" and request.url.host == "sheets.googleapis.com"
     audit = str(container.integrations.list_executions())
     assert "voice-row" in audit and "=1+1" not in audit and "example_ab-12" not in audit
@@ -248,12 +268,14 @@ def test_google_raw_mapping_one_request_no_note(client, container):
     assert json.loads(request.content) == {"values": [["2026-12-15", "=1+1", "EUR", 1200.5]]}
 
 
-@pytest.mark.parametrize("fail", ["timeout", "503", "empty", "two", "bool", "partial"])
+@pytest.mark.parametrize("fail", ["timeout", "503", "empty", "two", "bool", "partial", "missing", "wrong-book", "wrong-tab", "shifted", "spread", "header"])
 def test_google_ambiguous_write_no_blind_replay(client, container, fail):
     calls = []
 
     def respond(request):
         calls.append(request)
+        if request.method == "GET":
+            return header_reply()
         if fail == "timeout":
             raise httpx.ReadTimeout("synthetic", request=request)
         if fail == "503":
@@ -262,14 +284,23 @@ def test_google_ambiguous_write_no_blind_replay(client, container, fail):
             "empty": {}, "two": {"updatedRows": 2, "updatedCells": 4},
             "bool": {"updatedRows": True, "updatedCells": 4}, "partial": {"updatedRows": 1, "updatedCells": 2},
         }
-        return httpx.Response(200, json={"updates": updates[fail]})
+        ranges = {
+            "wrong-tab": "Other!A2:D2", "shifted": "'Тест # O''Brien'!B2:E2",
+            "spread": "'Тест # O''Brien'!A2:D3", "header": "'Тест # O''Brien'!A1:D1",
+        }
+        receipt = updates.get(fail, {"updatedRows": 1, "updatedCells": 4})
+        if fail != "missing":
+            receipt["updatedRange"] = ranges.get(fail, "'Тест # O''Brien'!A2:D2")
+        if fail == "wrong-book":
+            receipt["spreadsheetId"] = "other"
+        return httpx.Response(200, json={"updates": receipt})
 
     sheets(container, respond)
     data = draft(google=True)
     body = ready(client, data)
     assert confirm(client, body) == "uncertain"
     assert confirm(client, body) == "uncertain"
-    assert not preview(client, data)["token"] and len(calls) == 1
+    assert not preview(client, data)["token"] and [call.method for call in calls] == ["GET", "POST"]
     assert "private server reason" not in str(container.integrations.list_executions())
 
 
@@ -304,11 +335,74 @@ def test_stt_local_only_no_keys_no_cloud(client, monkeypatch):
     assert response.json() == {"text": ""} and calls == [{"language": "ru", "local_only": True}]
 
 
-def test_approval_policy_blocks_before_preview(client, container):
-    sheets(container, lambda _: pytest.fail("provider must not be called"))
-    container.settings.update({"approval": {"require_for_write_tools": True}})
-    view = preview(client, draft(google=True))
-    assert "согласование" in view["errors"]["target"] and not view["token"]
+@pytest.mark.parametrize("problem", ["wrong-order", "missing", "wrong-tab", "timeout", "columns"])
+def test_google_header_mismatch_stops_before_write(client, container, problem):
+    calls = []
+
+    def respond(request):
+        calls.append(request.method)
+        if problem == "timeout":
+            raise httpx.ReadTimeout("synthetic", request=request)
+        result = header_reply().json()
+        if problem == "wrong-order":
+            result["values"][0].reverse()
+        if problem == "wrong-tab":
+            result["range"] = "Other!A1:D1"
+        if problem == "missing":
+            result["values"] = []
+        if problem == "columns":
+            result["majorDimension"] = "COLUMNS"
+        return httpx.Response(200, json=result)
+
+    sheets(container, respond)
+    body = ready(client, draft(google=True))
+    assert not calls
+    response = client.post(ROOT + "/confirm", json=body).json()
+    assert response["status"] == "failed" and "A1:D1" in response["message"]
+    assert confirm(client, body) == "failed" and calls == ["GET"]
+
+
+@pytest.mark.parametrize("change", ["sheet", "cells", "account", "identifier", "session", "timeout", "reuse"])
+async def test_strict_row_approval_bound_to_one_exact_append(container, change):
+    from app.hub.permissions import ExecutionContext
+    calls = []
+    account = sheets(container, lambda req: calls.append(req.method) or httpx.Response(200, json={}))
+    args = {"spreadsheet_id": "demo", "range": "'Demo'!A:D", "value_input_option": "RAW",
+            "values": [["Test", "2026-12-15", 12, "EUR"]]}
+    session_id = "voice-row:" + str(uuid.uuid4())
+    brain = "Brain Default"
+    aid = container.approvals.record_confirmed_sheet_row(
+        session_id=session_id, brain=brain, account_id=account.id, account_identifier=account.account_identifier,
+        args=args, timeout_s=0.0000001 if change == "timeout" else 120,
+    )
+    if change == "sheet":
+        args["range"] = "'Other'!A:D"
+    if change == "cells":
+        args["values"][0][2] = 20
+    if change == "session":
+        session_id += "-other"
+    if change == "account":
+        account.id = "other"
+        container.integrations.storage.save_account(account)
+        container.integrations.storage.save_credentials("other", access_token="synthetic-only")
+    if change == "identifier":
+        account.account_identifier = "other@example.invalid"
+        container.integrations.storage.save_account(account)
+    context = ExecutionContext.from_params(
+        session_id=session_id, brain=brain, source="voice-row", run_mode="auto", operation_id=aid,
+    )
+
+    async def execute():
+        return await container.integrations.executor.execute_structured(
+            "sheets_append_values", args, account_id=account.id, run_mode="auto",
+            session_id=session_id, brain=brain, approval_config={"require_for_write_tools": True},
+            context=context, retry_reads=False,
+        )
+
+    if change == "reuse":
+        assert (await execute()).status == "success"
+    assert (await execute()).status == "denied"
+    assert calls == (["POST"] if change == "reuse" else [])
 
 
 def test_missing_owner_session_and_foreign_origin_are_blocked(container):

@@ -28,6 +28,7 @@ from app.engines.data_boundary import (
 )
 from app.engines.router import EngineRouter
 from app.hub.gateway import MCPHubGateway
+from app.hub.permissions import checked_chat_mode
 from app.runtime.honesty_guard import apply_honesty_guard
 from app.runtime.sessions import SessionStore
 from app.runtime.telemetry import TraceStore
@@ -182,7 +183,7 @@ class ChatRuntime:
         user_text: str,
         provider: str = "",
         model: str = "",
-        run_mode: str = "full",
+        run_mode: str = "suggest",
         language: str = "",
         consensus_peer: tuple[str, str] | None = None,
         public_text_only: bool = False,
@@ -197,7 +198,7 @@ class ChatRuntime:
         if session is None:
             raise KeyError(f"Session not found: {session_id}")
 
-        normalized_mode = run_mode if run_mode in {"suggest", "auto", "full", "consensus", "debate", "orchestrator"} else "suggest"
+        normalized_mode = checked_chat_mode(run_mode)
         orchestrating = normalized_mode == "orchestrator"
         if orchestrating:
             if not valid_public_text(text) or len(text) > 12_000:

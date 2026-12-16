@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import email
 from email.mime.text import MIMEText
 from typing import Any
 
@@ -23,20 +22,30 @@ from app.integrations.providers.google_base import build_google_oauth_config, pa
 
 GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
 
-GMAIL_SCOPES = [
-    "https://www.googleapis.com/auth/gmail.readonly",
-    "https://www.googleapis.com/auth/gmail.compose",
-    "https://www.googleapis.com/auth/gmail.modify",
-    "https://www.googleapis.com/auth/gmail.send",
-    "https://www.googleapis.com/auth/userinfo.email",
-]
-
 DEFAULT_GMAIL_SCOPES = [
     "https://www.googleapis.com/auth/gmail.readonly",
-    "https://www.googleapis.com/auth/gmail.compose",
-    "https://www.googleapis.com/auth/gmail.send",
     "https://www.googleapis.com/auth/userinfo.email",
 ]
+_SEND = "https://www.googleapis.com/auth/gmail.send"
+_COMPOSE = "https://www.googleapis.com/auth/gmail.compose"
+# Google grants send with compose. Never request modify or full mailbox access on new connections.
+GMAIL_SCOPES = [*DEFAULT_GMAIL_SCOPES, _SEND, _COMPOSE]
+GMAIL_PRESETS = {
+    "read": DEFAULT_GMAIL_SCOPES,
+    "send": [*DEFAULT_GMAIL_SCOPES, _SEND],
+    "compose": [*DEFAULT_GMAIL_SCOPES, _COMPOSE],
+}
+_DRAFT_SCOPES = {_COMPOSE, "https://www.googleapis.com/auth/gmail.modify", "https://mail.google.com/"}
+_SEND_SCOPES = _DRAFT_SCOPES | {_SEND}
+
+
+def _mail_fields(args: dict[str, Any]) -> tuple[str, str, str]:
+    # Use the exact approved strings; no remote draft lookup or hidden recipient fields.
+    if any(not isinstance(args.get(key), str) or not args[key].strip() for key in ("to", "subject", "body")):
+        raise ValueError("Укажите адресата, тему и текст письма.")
+    if any(c in args[key] for key in ("to", "subject") for c in ("\r", "\n", "\x00")):
+        raise ValueError("Получатель и тема должны быть в одну строку.")
+    return args["to"], args["subject"], args["body"]
 
 
 class GmailProvider(BaseProvider):
@@ -134,15 +143,14 @@ class GmailProvider(BaseProvider):
             ActionDef(
                 id="gmail_send_draft",
                 provider_id="gmail",
-                name="Отправить письмо / черновик",
-                description="Отправить реальное письмо получателю. Требует обязательного подтверждения руководителя.",
+                name="Отправить проверенное письмо",
+                description="После подтверждения отправляет только показанные адрес, тему и текст. Не принимает ID черновика Gmail.",
                 parameters={
                     "type": "object",
                     "properties": {
                         "to": {"type": "string", "description": "Email получателя"},
                         "subject": {"type": "string", "description": "Тема письма"},
                         "body": {"type": "string", "description": "Текст письма"},
-                        "draft_id": {"type": "string", "description": "ID существующего черновика (если отправляется готовый черновик)"},
                     },
                     "required": ["to", "subject", "body"],
                 },
@@ -190,6 +198,17 @@ class GmailProvider(BaseProvider):
     ) -> Any:
         access_token = credentials.get("access_token", "")
         headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
+
+        if action_id == "gmail_create_draft" and _DRAFT_SCOPES.isdisjoint(account.scopes):
+            raise ValueError("Для создания черновиков переподключите Gmail с правом на черновики и отправку.")
+        if action_id == "gmail_send_draft":
+            if args.get("draft_id") not in (None, ""):
+                raise ValueError(
+                    "Черновик в Gmail мог измениться. Проверьте получателя, тему и текст "
+                    "и подтвердите новое письмо без draft_id. Ничего не отправлено."
+                )
+            if _SEND_SCOPES.isdisjoint(account.scopes):
+                raise ValueError("Для отправки переподключите Gmail с правом отправки.")
 
         async with httpx.AsyncClient(timeout=15.0, transport=self._http_transport) as client:
             if action_id == "gmail_get_profile":
@@ -269,9 +288,7 @@ class GmailProvider(BaseProvider):
                 return res.json()
 
             elif action_id == "gmail_create_draft":
-                to = str(args.get("to") or "").strip()
-                subject = str(args.get("subject") or "").strip()
-                body = str(args.get("body") or "").strip()
+                to, subject, body = _mail_fields(args)
                 thread_id = str(args.get("thread_id") or "").strip()
 
                 msg = MIMEText(body, "plain", "utf-8")
@@ -300,27 +317,16 @@ class GmailProvider(BaseProvider):
                 }
 
             elif action_id == "gmail_send_draft":
-                to = str(args.get("to") or "").strip()
-                subject = str(args.get("subject") or "").strip()
-                body = str(args.get("body") or "").strip()
-                draft_id = str(args.get("draft_id") or "").strip()
-
-                if draft_id:
-                    res = await client.post(
-                        f"{GMAIL_API_BASE}/drafts/send",
-                        headers={"Content-Type": "application/json", **headers},
-                        json={"id": draft_id},
-                    )
-                else:
-                    msg = MIMEText(body, "plain", "utf-8")
-                    msg["To"] = to
-                    msg["Subject"] = subject
-                    raw_b64 = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
-                    res = await client.post(
-                        f"{GMAIL_API_BASE}/messages/send",
-                        headers={"Content-Type": "application/json", **headers},
-                        json={"raw": raw_b64},
-                    )
+                to, subject, body = _mail_fields(args)
+                msg = MIMEText(body, "plain", "utf-8")
+                msg["To"] = to
+                msg["Subject"] = subject
+                raw_b64 = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
+                res = await client.post(
+                    f"{GMAIL_API_BASE}/messages/send",
+                    headers={"Content-Type": "application/json", **headers},
+                    json={"raw": raw_b64},
+                )
 
                 self._check_response(res, "gmail_send_draft")
                 sent_data = res.json()

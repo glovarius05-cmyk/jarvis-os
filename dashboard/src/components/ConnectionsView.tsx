@@ -48,6 +48,7 @@ import {
   type IntegrationToolDef,
   type IntegrationExecutionRecord,
 } from "../api/client";
+import { connectionAccess, googleChoices, needsGoogleConsent } from "./googleConsent";
 import { MediaConnections } from "./MediaConnections";
 import { MarketplaceConnections } from "./MarketplaceConnections";
 import { WhatsAppAddressBook } from "./WhatsAppAddressBook";
@@ -232,6 +233,7 @@ export function ConnectionsView() {
 
   // Connect Account Modal state
   const [connectModalProvider, setConnectModalProvider] = useState<IntegrationProviderMeta | null>(null);
+  const [googlePreset, setGooglePreset] = useState("read");
   const [accountLabelInput, setAccountLabelInput] = useState("");
   const [connectingProviderId, setConnectingProviderId] = useState<string | null>(null);
   const [providerConfig, setProviderConfig] = useState<{
@@ -431,6 +433,7 @@ export function ConnectionsView() {
 
   useEffect(() => {
     if (!connectModalProvider) {
+      setGooglePreset("read");
       setProviderConfig(null);
       setClientIdInput("");
       setClientSecretInput("");
@@ -488,8 +491,13 @@ export function ConnectionsView() {
     setConnectingProviderId(provider.id);
     try {
       const redirectUri = `${window.location.origin}/api/integrations/oauth/callback/${provider.id}`;
+      const customScopes = googleChoices(provider).find(option => option.key === googlePreset)?.scopes;
+      if (needsGoogleConsent(provider.id) && !customScopes) {
+        throw new Error(ui("Обновите сервер Jarvis для выбора прав Google."));
+      }
       const res = await api.connectIntegrationAccount({
         provider_id: provider.id,
+        custom_scopes: customScopes,
         account_name: label.trim() || undefined,
         redirect_uri: redirectUri,
       });
@@ -1130,6 +1138,9 @@ export function ConnectionsView() {
                                       <p className="text-[11px] text-zinc-400 font-mono truncate" title={acc.account_identifier}>
                                         {acc.account_identifier}
                                       </p>
+                                      {needsGoogleConsent(prov.id) && (
+                                        <p className="mt-1 text-[11px] text-zinc-300">{ui(connectionAccess(prov, acc.scopes))}</p>
+                                      )}
                                       {acc.last_error && (
                                         <p className="text-[10px] text-rose-400 truncate mt-0.5" title={acc.last_error}>
                                           {acc.last_error}
@@ -1147,7 +1158,15 @@ export function ConnectionsView() {
                                       {prov.auth_type === "oauth2" ? (
                                         <button
                                           type="button"
-                                          onClick={() => void handleInitiateConnect(prov, acc.account_name)}
+                                          onClick={() => {
+                                            if (needsGoogleConsent(prov.id)) {
+                                              setGooglePreset("read");
+                                              setConnectModalProvider(prov);
+                                              setAccountLabelInput(acc.account_name);
+                                            } else {
+                                              void handleInitiateConnect(prov, acc.account_name);
+                                            }
+                                          }}
                                           className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300 hover:bg-amber-500/20 transition"
                                           title={ui("Обновить OAuth токены")}
                                         >
@@ -2221,10 +2240,12 @@ export function ConnectionsView() {
       {/* MODAL 1: Connect Account Modal */}
       {connectModalProvider && (() => {
         const isOAuth = connectModalProvider.auth_type === "oauth2";
+        const choices = googleChoices(connectModalProvider);
+        const missingChoice = needsGoogleConsent(connectModalProvider.id) && !choices.some(c => c.key === googlePreset);
         const callbackUrl = `${window.location.origin}/api/integrations/oauth/callback/${connectModalProvider.id}`;
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/80 backdrop-blur-sm p-4">
-            <div className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-zinc-900 p-6 space-y-4 shadow-xl">
+            <div className="max-h-[90vh] overflow-y-auto w-full max-w-lg rounded-2xl border border-zinc-800 bg-zinc-900 p-6 space-y-4 shadow-xl">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950">
@@ -2251,6 +2272,29 @@ export function ConnectionsView() {
                   <p className="text-xs text-zinc-300 leading-relaxed">
                     Авторизация выполняется напрямую между Jarvis OS и серверами {connectModalProvider.name} по протоколу OAuth 2.0 PKCE без сторонних облачных посредников.
                   </p>
+
+                  {needsGoogleConsent(connectModalProvider.id) && (
+                    <fieldset className="space-y-2 rounded-xl border border-zinc-700 p-3 text-xs text-zinc-200"
+                      disabled={connectingProviderId === connectModalProvider.id}>
+                      <legend className="px-1 font-medium">{ui("Права при подключении Google")}</legend>
+                      {choices.map(choice => (
+                        <label key={choice.key} className="flex items-center gap-2">
+                          <input type="radio" name="googleAccess" value={choice.key}
+                            checked={googlePreset === choice.key} onChange={() => setGooglePreset(choice.key)} />
+                          {ui(choice.label)}
+                        </label>
+                      ))}
+                      {missingChoice ? (
+                        <p role="alert" className="text-rose-300">{ui("Обновите сервер Jarvis для выбора прав Google.")}</p>
+                      ) : (
+                        <p className="text-zinc-400">
+                          {ui("При повторном входе выберите права заново. Адрес почты нужен для выбора аккаунта.")}
+                          {connectModalProvider.id === "gmail" && googlePreset !== "read" &&
+                            " " + ui("Перед отправкой каждого письма Jarvis запросит подтверждение.")}
+                        </p>
+                      )}
+                    </fieldset>
+                  )}
 
                   {/* OAuth Keys Status & Configuration */}
                   {providerConfig?.is_ready && !showKeysConfig ? (
@@ -2464,7 +2508,7 @@ export function ConnectionsView() {
                   <button
                     type="button"
                     onClick={() => void handleInitiateConnect(connectModalProvider, accountLabelInput)}
-                    disabled={connectingProviderId === connectModalProvider.id || (!providerConfig?.is_ready && !clientIdInput.trim())}
+                    disabled={missingChoice || connectingProviderId === connectModalProvider.id || (!providerConfig?.is_ready && !clientIdInput.trim())}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition disabled:opacity-50"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />

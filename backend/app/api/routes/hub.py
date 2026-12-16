@@ -22,6 +22,7 @@ from app.api.deps import get_container
 from app.container import AppContainer
 from app.hub.marketplaces import MARKETPLACES
 from app.hub.mcp_client import MCPConnection
+from app.hub.permissions import checked_chat_mode
 
 router = APIRouter(tags=["hub"])
 
@@ -73,7 +74,10 @@ async def hub_mcp_rpc(request: Request, container: AppContainer = Depends(get_co
             raise HTTPException(status_code=400, detail="Invalid MCP brain header") from exc
     else:
         brain = (request.headers.get("x-jarvis-brain") or active_brain).strip()
-    run_mode = (request.headers.get("x-jarvis-mode") or "full").strip().lower()
+    try:
+        run_mode = checked_chat_mode((request.headers.get("x-jarvis-mode") or "suggest").strip().lower())
+    except ValueError as exc:
+        raise HTTPException(403, detail=str(exc)) from exc
     session_id = (request.headers.get("x-jarvis-session") or "").strip()
 
     if "id" not in body and isinstance(body.get("method"), str):
@@ -1212,7 +1216,7 @@ async def initiate_agensi_connect(
     elif is_localhost:
         cb_url = f"http://{parsed.netloc}/api/hub/agensi/callback"
     else:
-        # Remote IP access over plain HTTP (e.g. http://202.71.13.37:7777).
+        # Remote IP access over plain HTTP (e.g. http://192.0.2.1:7777).
         # We use http://localhost:7777/api/hub/agensi/callback so Agensi accepts registration.
         # Works out-of-the-box via SSH port forward or manual code/URL exchange.
         cb_url = "http://localhost:7777/api/hub/agensi/callback"
