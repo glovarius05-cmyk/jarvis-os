@@ -78,7 +78,7 @@ class ScriptedModel:
 
 def run_browser_case(
     tmp_path, project_root, monkeypatch, *, enabled, cookie=True, use_command=True,
-    missing=False, decline=False, question=None, fact=FACT, page=PAGE,
+    missing=False, decline=False, question=None, fact=FACT, page=PAGE, disabled_command=False,
 ):
     question = question or ("`NonexistentZXQ` spectral measurement?" if missing else "Смета объекта Север?")
     monkeypatch.setenv("JARVIS_PUBLIC_WEB_CONTEXT", "1" if enabled else "0")
@@ -118,13 +118,17 @@ def run_browser_case(
         assert ws.receive_json()["type"] == "hello"
         ws.send_json({
             "type": "send", "session_id": session.id,
-            "content": (f"/веб-контекст {URL} " if enabled and use_command and cookie else "") + question,
+            "content": (f"/веб-контекст {URL} " if (enabled and use_command and cookie) or disabled_command else "") + question,
             "mode": "suggest", "provider": "local-llama",
             # A forged identity in the public message is ignored.
             "public_web_owner": "untrusted",
         })
         for _ in range(20):
             frame = ws.receive_json()
+            if disabled_command:
+                assert frame["type"] == "error"
+                assert frame["content"] == "Режим веб-контекста выключен. Команда не отправлена модели."
+                break
             assert frame["type"] != "error", frame
             events.append(frame)
             if frame["type"] == "final":
@@ -136,8 +140,17 @@ def run_browser_case(
                 break
         else:
             pytest.fail("No final event")
+    if disabled_command:
+        assert requests == [] and not model.indexes
+        assert [m.content for m in ctr.sessions.list_messages(session.id)] == ["PRIVATE_QA_HISTORY_SENTINEL"]
+        return model, 0
     assert requests == [("GET", URL)], "Search must not perform another HTTP read"
     messages = ctr.sessions.list_messages(session.id)
+    if enabled and use_command and cookie:
+        if missing:
+            assert "public_web_quote" not in messages[-1].meta
+        else:
+            assert messages[-1].meta["public_web_quote"] == {"text": fact, "source": URL}
     persisted = json.dumps([m.content for m in messages] + [m.meta for m in messages], ensure_ascii=False)
     assert page not in persisted and FORBIDDEN_UNRELATED not in persisted
     serialized = json.dumps(events, ensure_ascii=False)
@@ -183,6 +196,10 @@ def test_cross_language_pilot_preserves_evidence_and_refusal(tmp_path, project_r
     )
     assert raw_count == 0
     assert len(model.indexes) == (0 if missing else 1)
+
+
+def test_disabled_command_never_reaches_any_provider(tmp_path, project_root, monkeypatch):
+    run_browser_case(tmp_path, project_root, monkeypatch, enabled=False, disabled_command=True)
 
 
 def test_token_only_socket_keeps_existing_path(tmp_path, project_root, monkeypatch):
