@@ -53,6 +53,7 @@ BACKLOG_MAX = 400
 HISTORY_MAX_MESSAGES = 60
 PUBLIC_WEB_COMMAND = "/веб-контекст"
 PUBLIC_WEB_NO_EVIDENCE = "Не нашёл подтверждения на странице."
+PUBLIC_WEB_DISABLED = "Режим веб-контекста выключен. Команда не отправлена модели."
 
 
 def coalesce_event(backlog: deque[dict[str, Any]], event: dict[str, Any]) -> None:
@@ -205,6 +206,9 @@ class ChatRuntime:
         text = (user_text or "").strip()
         if not text:
             raise ValueError("Message content cannot be empty")
+        public_web_command = text.split(maxsplit=1)[0] == PUBLIC_WEB_COMMAND
+        if public_web_command and not public_web_context_enabled():
+            raise ValueError(PUBLIC_WEB_DISABLED)
         if self.is_running(session_id):
             raise RuntimeError("A turn is already running for this session")
 
@@ -250,7 +254,7 @@ class ChatRuntime:
 
         compact_owner = None
         public_web_url = None
-        if public_web_context_enabled() and text.split(maxsplit=1)[0] == PUBLIC_WEB_COMMAND:
+        if public_web_command:
             if (
                 not public_web_owner
                 or session.channel != "web"
@@ -637,6 +641,7 @@ class ChatRuntime:
                 )
 
             if not had_error:
+                public_web_quote = None
                 job = self._jobs.get(session_id)
                 raw_answer = final_text or (job.accumulated_text if job is not None else "")
                 if web_index is not None:
@@ -647,7 +652,8 @@ class ChatRuntime:
                         # server's highest-ranked passage remains a source quotation.
                         chosen = int(selected) - 1 if match and int(selected) <= len(public_passages) else 0
                         passage = public_passages[chosen]
-                        # Escape Markdown from remote text (no inline links, images or markup).
+                        public_web_quote = {"text": passage, "source": public_web_url}
+                        # Keep escaped text for clients and exports without the quote renderer.
                         passage = re.sub(r"([\\`*_{}\[\]<>()#!|~])", r"\\\1", passage)
                         raw_answer = f"Выдержка по запросу:\n\n> {passage}\n\nИсточник: <{public_web_url}>"
                     else:
@@ -702,6 +708,7 @@ class ChatRuntime:
                         "empty_answer_fallback": empty_fallback,
                         "trace_id": trace_handle.trace_id if trace_handle is not None else "",
                         "tools": tool_history,
+                        **({"public_web_quote": public_web_quote} if public_web_quote is not None else {}),
                     },
                 )
                 if self._usage is not None:

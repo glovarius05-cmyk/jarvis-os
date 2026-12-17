@@ -47,6 +47,7 @@ import { dispatchMediaCommand, explicitlyNamesMediaService, formatMediaResult, s
 import { getSavedVoice, isFemaleVoice, VOICE_CATALOG } from "../voiceCatalog";
 import { speechLocale, type UiLang } from "../i18n";
 import { MarkdownText } from "./MarkdownText";
+import { PublicWebQuote, readPublicWebQuote } from "./PublicWebQuote";
 import { PrivateChat } from "./PrivateChat";
 
 export interface AttachedFileItem {
@@ -2075,7 +2076,7 @@ export function ChatView({
                             </div>
                           </div>
                         )}
-                        <MarkdownText content={m.content} />
+                        <ChatMessageBody message={m} />
                       </div>
                       {isUser && (
                         <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-800 text-zinc-300">
@@ -2735,4 +2736,10 @@ export function ChatView({
       </section>
     </div>
   );
+}
+
+
+function ChatMessageBody({ message }: { message: MessageItem }) {
+  const quote = message.role === "assistant" ? readPublicWebQuote(message.meta?.public_web_quote) : null;
+  return quote ? <PublicWebQuote quote={quote} /> : <MarkdownText content={message.content} />;
 }
