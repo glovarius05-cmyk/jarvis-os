@@ -243,4 +243,89 @@ class PublicWebContext:
             return _json(**fields)
 
 
+    def evidence(self, fetched: str, question: str) -> list[str]:
+        """Rank short passages server-side. A model never sees the index or result ID."""
+        with self._lock:
+            if not self.is_active():
+                return []
+            if fetched.startswith("URL: "):
+                _, sep, body = fetched.partition("\n\n")
+                chunks = [body] if sep else []
+            else:
+                try:
+                    obj = json.loads(fetched)
+                    rid = obj.get("result_id") if isinstance(obj, dict) else None
+                    if not self._db or not isinstance(rid, str) or rid not in self._sources:
+                        return []
+                    chunks = [
+                        row[0] for row in self._db.execute(
+                            "SELECT body FROM pages WHERE result_id = ? ORDER BY rowid", (rid,),
+                        )
+                    ]
+                except (ValueError, sqlite3.Error):
+                    return []
+            return rank_passages(chunks, question)
+
+
+_COMMON_WORDS = frozenset("""
+a an and are as at about after before by cite could did do does for from give has how i if in into is it
+linked link find me method or on of page paragraph please search section show source standard tell text
+that the them their there these this to url use used using was were what when where which who will with
+would you your also answer about short preview insufficient fetched documentation example
+а без был в вам во вот где для до его есть и из или к как какая какой ли мне на над не но о об он
+она от по под при про пожалуйста расскажи с со там то тут у через что это этой здесь страница
+странице найди найти ответ ссылка ссылку когда какой какую какие
+""".split())
+
+
+def _terms(text: str) -> set[str]:
+    words = re.findall(r"[^\W_]+(?:_[^\W_]+)*", text.casefold())
+    return {w for w in words if len(w) >= 3 and w not in _COMMON_WORDS}
+
+
+def rank_passages(chunks: list[str], question: str) -> list[str]:
+    # Bounded local ranking; uncommon terms outweigh general words. High-specificity
+    # named identifiers must occur in the same span to avoid broad topical guesses.
+    query = _terms(question[:4000])
+    if not query:
+        return []
+    required = {
+        w.casefold() for w in re.findall(r"`([\w]{3,64})`", question)
+    }
+    required |= {
+        w.casefold() for w in re.findall(r"\b(?:[A-Z][a-z]+[A-Z][A-Za-z0-9]*|[A-Za-z]+[0-9][A-Za-z0-9]*)\b", question)
+    }
+    candidates = []
+    for chunk in chunks:
+        for line in re.split(r"\n\s*\n", chunk) + chunk.splitlines():
+            line = " ".join(line.split())
+            if len(line) < 10 or re.match(r"^\d+(?:\.\d+)+\.?\s", line):
+                continue
+            if len(line.encode()) <= 640:
+                candidates.append(line)
+            else:
+                words = line.split()
+                for start in range(0, len(words), 30):
+                    part = " ".join(words[start:start + 65])
+                    candidates.append(part.encode()[:640].decode(errors="ignore"))
+    candidates = list(dict.fromkeys(candidates))
+    overlaps = [query & _terms(part) for part in candidates]
+    counts = {q: sum(q in hit for hit in overlaps) for q in query}
+    ranked = sorted(
+        zip(candidates, overlaps),
+        key=lambda pair: (-len(pair[1]), -sum(1.0 / (1 + counts[w]) ** .5 for w in pair[1]), len(pair[0])),
+    )
+    minimum = min(len(query), max(2, (len(query) + 2) // 3))
+    selected: list[str] = []
+    for part, hit in ranked:
+        if len(hit) < minimum or not required <= _terms(part):
+            continue
+        if any(part in previous for previous in selected):
+            continue
+        selected.append(part)
+        if len(selected) == 3:
+            break
+    return selected
+
+
 active_public_web_context: ContextVar[PublicWebContext | None] = ContextVar("jarvis_public_web_context", default=None)
