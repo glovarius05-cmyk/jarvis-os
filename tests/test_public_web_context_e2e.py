@@ -27,13 +27,21 @@ ROWS[58] += FORBIDDEN_UNRELATED
 ROWS[137] = FACT
 PAGE = "\n".join(ROWS)
 SEARCH = "jarvis_search_tool_output"
+PAGE_NOTE = (
+    "Exceptions have a method add_note(note) that accepts a string and adds it to the exception’s notes list. "
+    "The standard traceback rendering includes all notes, in the order they were added, after the exception."
+)
+RU_NOTE = "Как добавить заметку к исключению Python и где она появится в traceback?"
+RU_REMOVE = "Как удалить заметку к исключению Python и где она появится в traceback?"
+EN_NOTE = "Which method adds notes to exceptions and where does the traceback show them?"
 
 
 class ScriptedModel:
     """Records the same tool-return messages a model adapter receives, with no network model."""
 
-    def __init__(self, decline: bool = False) -> None:
+    def __init__(self, decline: bool = False, *, question="Смета объекта Север?", fact=FACT) -> None:
         self.decline = decline
+        self.question, self.fact = question, fact
         self.results = []
         self.indexes = []
         self.search_ids = []
@@ -45,13 +53,13 @@ class ScriptedModel:
             assert request.tools == [] and request.tool_executor is None
             assert "PRIVATE_QA_HISTORY_SENTINEL" not in request.system_prompt
             data = json.loads(request.messages[0]["content"])
-            assert data["question"] == "Смета объекта Север?"
-            assert FACT in data["passages"].values()
+            assert data["question"] == self.question
+            assert self.fact in data["passages"].values()
             self.results.append((request.messages[0]["content"], ""))
             assert index._sources
             self.search_ids.extend(index._sources)
             yield EngineEvent(type="text", content="UNVERIFIED_STREAM_TEXT")
-            selection = "NONE" if self.decline else next(k for k, v in data["passages"].items() if v == FACT)
+            selection = "NONE" if self.decline else next(k for k, v in data["passages"].items() if v == self.fact)
             yield EngineEvent(type="final", content=selection)
             return
         assert request.tool_executor is not None
@@ -68,10 +76,14 @@ class ScriptedModel:
         yield EngineEvent(type="final", content=f"{FACT} Источник: {URL}")
 
 
-def run_browser_case(tmp_path, project_root, monkeypatch, *, enabled, cookie=True, use_command=True, missing=False, decline=False):
+def run_browser_case(
+    tmp_path, project_root, monkeypatch, *, enabled, cookie=True, use_command=True,
+    missing=False, decline=False, question=None, fact=FACT, page=PAGE,
+):
+    question = question or ("`NonexistentZXQ` spectral measurement?" if missing else "Смета объекта Север?")
     monkeypatch.setenv("JARVIS_PUBLIC_WEB_CONTEXT", "1" if enabled else "0")
     monkeypatch.setenv("JARVIS_ALLOWED_HOSTS", "testserver,localhost")
-    model = ScriptedModel(decline)
+    model = ScriptedModel(decline, question=question, fact=fact)
     ctr = AppContainer.build(
         code_dir=project_root, state_dir=tmp_path / "state", brains_dir=tmp_path / "brains",
         engine_override=model, force_login=True,
@@ -82,7 +94,7 @@ def run_browser_case(tmp_path, project_root, monkeypatch, *, enabled, cookie=Tru
         requests.append((req.method, str(req.url)))
         assert (req.method, str(req.url)) == ("GET", URL)
         assert "cookie" not in req.headers and "authorization" not in req.headers
-        return httpx.Response(200, text=PAGE, headers={"Content-Type": "text/plain; charset=utf-8"})
+        return httpx.Response(200, text=page, headers={"Content-Type": "text/plain; charset=utf-8"})
 
     gateway = MCPHubGateway(
         code_dir=project_root, state_dir=ctr.paths.state_dir, port=ctr.port,
@@ -106,7 +118,7 @@ def run_browser_case(tmp_path, project_root, monkeypatch, *, enabled, cookie=Tru
         assert ws.receive_json()["type"] == "hello"
         ws.send_json({
             "type": "send", "session_id": session.id,
-            "content": (f"/веб-контекст {URL} " if enabled and use_command and cookie else "") + ("`NonexistentZXQ` spectral measurement?" if missing else "Смета объекта Север?"),
+            "content": (f"/веб-контекст {URL} " if enabled and use_command and cookie else "") + question,
             "mode": "suggest", "provider": "local-llama",
             # A forged identity in the public message is ignored.
             "public_web_owner": "untrusted",
@@ -119,14 +131,15 @@ def run_browser_case(tmp_path, project_root, monkeypatch, *, enabled, cookie=Tru
                 if missing:
                     assert frame["content"] == "Не нашёл подтверждения на странице."
                 else:
-                    assert FACT in frame["content"] and URL in frame["content"]
+                    assert fact.replace("_", r"\_").replace("(", r"\(").replace(")", r"\)") in frame["content"]
+                    assert URL in frame["content"]
                 break
         else:
             pytest.fail("No final event")
     assert requests == [("GET", URL)], "Search must not perform another HTTP read"
     messages = ctr.sessions.list_messages(session.id)
     persisted = json.dumps([m.content for m in messages] + [m.meta for m in messages], ensure_ascii=False)
-    assert PAGE not in persisted and FORBIDDEN_UNRELATED not in persisted
+    assert page not in persisted and FORBIDDEN_UNRELATED not in persisted
     serialized = json.dumps(events, ensure_ascii=False)
     assert FORBIDDEN_UNRELATED not in serialized and "UNVERIFIED_STREAM_TEXT" not in serialized
     if model.search_ids:
@@ -159,6 +172,17 @@ def test_model_declines_but_server_can_quote_ranked_evidence(tmp_path, project_r
 def test_missing_evidence_returns_without_model(tmp_path, project_root, monkeypatch):
     model, raw_count = run_browser_case(tmp_path, project_root, monkeypatch, enabled=True, missing=True)
     assert not model.indexes and raw_count == 0
+
+
+@pytest.mark.parametrize(("question", "missing"), [(RU_NOTE, False), (RU_REMOVE, True), (EN_NOTE, False)])
+def test_cross_language_pilot_preserves_evidence_and_refusal(tmp_path, project_root, monkeypatch, question, missing):
+    page = PAGE.replace(FACT, PAGE_NOTE)
+    model, raw_count = run_browser_case(
+        tmp_path, project_root, monkeypatch, enabled=True, question=question, fact=PAGE_NOTE,
+        page=page, missing=missing, decline=True,
+    )
+    assert raw_count == 0
+    assert len(model.indexes) == (0 if missing else 1)
 
 
 def test_token_only_socket_keeps_existing_path(tmp_path, project_root, monkeypatch):
