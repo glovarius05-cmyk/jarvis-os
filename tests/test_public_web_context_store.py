@@ -228,3 +228,16 @@ def test_claim_fetch_is_atomic_once_even_when_first_fetch_fails(context):
     closed = web.PublicWebContext(SCOPE)
     closed.close()
     assert not closed.claim_fetch()
+
+
+def test_passage_ranking_keeps_wrapped_paragraph_and_rejects_absent_identifier():
+    from app.hub.public_web_context import rank_passages
+
+    sample = """8.10. Enriching Exceptions with Notes
+
+This method adds notes to caught exceptions.
+Use add_note(note). The traceback displays them
+after the exception."""
+    hits = rank_passages([sample], "Which method adds notes to exceptions and where does the traceback show them?")
+    assert "add_note(note)" in hits[0] and "after the exception." in hits[0]
+    assert not rank_passages([sample], "What traceback notes identify `MissingXZQ`?")

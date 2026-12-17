@@ -32,50 +32,46 @@ SEARCH = "jarvis_search_tool_output"
 class ScriptedModel:
     """Records the same tool-return messages a model adapter receives, with no network model."""
 
-    def __init__(self) -> None:
+    def __init__(self, decline: bool = False) -> None:
+        self.decline = decline
         self.results = []
         self.indexes = []
         self.search_ids = []
 
     async def stream(self, request):
-        assert request.tool_executor is not None
         index = active_public_web_context.get()
         self.indexes.append(index)
-        fetch = await request.tool_executor("web_fetch", {"url": URL})
-        names = {t["name"] for t in request.tools}
-        if SEARCH in names:
-            assert index is not None
-            assert names == {"web_fetch", SEARCH}
-            assert request.messages == [{"role": "user", "content": f"{URL} Какая смета у Севера?"}]
+        if index is not None:
+            assert request.tools == [] and request.tool_executor is None
             assert "PRIVATE_QA_HISTORY_SENTINEL" not in request.system_prompt
-            first = json.loads(fetch)
-            result_id = first["result_id"]
-            self.search_ids.append(result_id)
-            answer = await request.tool_executor(SEARCH, {"result_id": result_id, "query": "смета объекта Север"})
-            assert (await request.tool_executor("vault_read", {"path": "unrelated.md"})).startswith("ERROR:")
-            assert (await request.tool_executor("web_fetch", {"url": URL + "/different"})).startswith("ERROR:")
-            assert (await request.tool_executor("web_fetch", {"url": URL})).startswith("ERROR:")
-            assert len(answer.encode()) <= 4096
-            assert URL in answer
-        else:
-            assert index is None
-            match = re.search(r"ref_id=(res_[a-f0-9]{12})", fetch)
-            assert match is not None
-            answer = await request.tool_executor(
-                "jarvis_query", {"ref_id": match[1], "offset": 130, "limit": 20}
-            )
-            assert URL in fetch
-        assert FACT in answer
+            data = json.loads(request.messages[0]["content"])
+            assert data["question"] == "Смета объекта Север?"
+            assert FACT in data["passages"].values()
+            self.results.append((request.messages[0]["content"], ""))
+            assert index._sources
+            self.search_ids.extend(index._sources)
+            yield EngineEvent(type="text", content="UNVERIFIED_STREAM_TEXT")
+            selection = "NONE" if self.decline else next(k for k, v in data["passages"].items() if v == FACT)
+            yield EngineEvent(type="final", content=selection)
+            return
+        assert request.tool_executor is not None
+        fetch = await request.tool_executor("web_fetch", {"url": URL})
+        match = re.search(r"ref_id=(res_[a-f0-9]{12})", fetch)
+        assert match is not None
+        answer = await request.tool_executor(
+            "jarvis_query", {"ref_id": match[1], "offset": 130, "limit": 20}
+        )
+        assert URL in fetch and FACT in answer
         self.results.append((fetch, answer))
         yield EngineEvent(type="tool_result", tool_name="web_fetch", content=fetch)
-        yield EngineEvent(type="tool_result", tool_name=SEARCH if SEARCH in names else "jarvis_query", content=answer)
+        yield EngineEvent(type="tool_result", tool_name="jarvis_query", content=answer)
         yield EngineEvent(type="final", content=f"{FACT} Источник: {URL}")
 
 
-def run_browser_case(tmp_path, project_root, monkeypatch, *, enabled, cookie=True, use_command=True):
+def run_browser_case(tmp_path, project_root, monkeypatch, *, enabled, cookie=True, use_command=True, missing=False, decline=False):
     monkeypatch.setenv("JARVIS_PUBLIC_WEB_CONTEXT", "1" if enabled else "0")
     monkeypatch.setenv("JARVIS_ALLOWED_HOSTS", "testserver,localhost")
-    model = ScriptedModel()
+    model = ScriptedModel(decline)
     ctr = AppContainer.build(
         code_dir=project_root, state_dir=tmp_path / "state", brains_dir=tmp_path / "brains",
         engine_override=model, force_login=True,
@@ -110,7 +106,7 @@ def run_browser_case(tmp_path, project_root, monkeypatch, *, enabled, cookie=Tru
         assert ws.receive_json()["type"] == "hello"
         ws.send_json({
             "type": "send", "session_id": session.id,
-            "content": (f"/веб-контекст {URL} " if enabled and use_command and cookie else "") + "Какая смета у Севера?",
+            "content": (f"/веб-контекст {URL} " if enabled and use_command and cookie else "") + ("`NonexistentZXQ` spectral measurement?" if missing else "Смета объекта Север?"),
             "mode": "suggest", "provider": "local-llama",
             # A forged identity in the public message is ignored.
             "public_web_owner": "untrusted",
@@ -120,7 +116,10 @@ def run_browser_case(tmp_path, project_root, monkeypatch, *, enabled, cookie=Tru
             assert frame["type"] != "error", frame
             events.append(frame)
             if frame["type"] == "final":
-                assert FACT in frame["content"] and URL in frame["content"]
+                if missing:
+                    assert frame["content"] == "Не нашёл подтверждения на странице."
+                else:
+                    assert FACT in frame["content"] and URL in frame["content"]
                 break
         else:
             pytest.fail("No final event")
@@ -129,7 +128,7 @@ def run_browser_case(tmp_path, project_root, monkeypatch, *, enabled, cookie=Tru
     persisted = json.dumps([m.content for m in messages] + [m.meta for m in messages], ensure_ascii=False)
     assert PAGE not in persisted and FORBIDDEN_UNRELATED not in persisted
     serialized = json.dumps(events, ensure_ascii=False)
-    assert FORBIDDEN_UNRELATED not in serialized
+    assert FORBIDDEN_UNRELATED not in serialized and "UNVERIFIED_STREAM_TEXT" not in serialized
     if model.search_ids:
         assert all(rid not in serialized and rid not in persisted for rid in model.search_ids)
     with sqlite3.connect(ctr.paths.state_dir / "tool_results.sqlite3") as db:
@@ -150,6 +149,16 @@ def test_browser_pilot_uses_less_model_context_and_does_not_save_raw(tmp_path, p
     # Context is destroyed even if the caller kept the earlier Python object.
     stale = pilot.indexes[0]
     assert FACT not in stale.search(stale.scope, pilot.search_ids[0], "смета объекта Север")
+
+
+def test_model_declines_but_server_can_quote_ranked_evidence(tmp_path, project_root, monkeypatch):
+    model, raw_count = run_browser_case(tmp_path, project_root, monkeypatch, enabled=True, decline=True)
+    assert len(model.indexes) == 1 and raw_count == 0
+
+
+def test_missing_evidence_returns_without_model(tmp_path, project_root, monkeypatch):
+    model, raw_count = run_browser_case(tmp_path, project_root, monkeypatch, enabled=True, missing=True)
+    assert not model.indexes and raw_count == 0
 
 
 def test_token_only_socket_keeps_existing_path(tmp_path, project_root, monkeypatch):
@@ -214,9 +223,17 @@ async def test_stop_immediately_closes_active_context(tmp_path, project_root, mo
         code_dir=project_root, state_dir=tmp_path / "state", brains_dir=tmp_path / "brains",
         engine_override=BlockedModel(),
     )
+    async def transport(req: httpx.Request) -> httpx.Response:
+        assert str(req.url) == URL
+        return httpx.Response(200, text=PAGE, headers={"Content-Type": "text/plain"})
+
+    ctr.chat_runtime._hub = MCPHubGateway(
+        code_dir=project_root, state_dir=ctr.paths.state_dir, port=ctr.port,
+        vaults=ctr.vaults, secrets_store=ctr.secrets, http_transport=httpx.MockTransport(transport),
+    )
     session = ctr.sessions.create_session(brain="Brain Default", title="QA", channel="web")
     ctr.chat_runtime.start_turn(
-        session_id=session.id, user_text=f"/веб-контекст {URL} Факт?",
+        session_id=session.id, user_text=f"/веб-контекст {URL} Смета объекта Север?",
         provider="local-llama", public_web_owner="test-authorized-owner",
     )
     try:
