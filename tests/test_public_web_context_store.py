@@ -241,3 +241,25 @@ after the exception."""
     hits = rank_passages([sample], "Which method adds notes to exceptions and where does the traceback show them?")
     assert "add_note(note)" in hits[0] and "after the exception." in hits[0]
     assert not rank_passages([sample], "What traceback notes identify `MissingXZQ`?")
+
+
+def test_local_russian_aliases_preserve_intent_and_constraints():
+    from app.hub.public_web_context import rank_passages
+
+    note = "Add a note to an exception. The traceback renders the note after the exception."
+    handle = "Open the file for reading using the open() function before reading its contents."
+    example = "Add a note to an exception: >>> e.add_note('Note'). Traceback: TypeError then Note."
+    assert rank_passages(
+        [example, note], "Как добавить заметку к исключению и где она появится в traceback?"
+    ) == [note]
+    assert not rank_passages([example], "Как добавить заметку к исключению и где она появится в traceback?")
+    assert rank_passages([handle], "Как открыть файл для чтения?") == [handle]
+    for question in (
+        "Как удалить заметку к исключению и где она появится в traceback?",
+        "Как не добавлять заметку к исключению в traceback?",
+        "Как добавить цифровую заметку к исключению в traceback?",
+        "Как добавить заметку к исключению `MissingThing` в traceback?",
+        "Как удалить заметку в Python traceback ScaryThing?",
+        "Как добавить?",
+    ):
+        assert not rank_passages([note], question)

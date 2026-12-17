@@ -283,6 +283,46 @@ def _terms(text: str) -> set[str]:
     return {w for w in words if len(w) >= 3 and w not in _COMMON_WORDS}
 
 
+# Conservative offline aliases for common technical documentation. Unknown Russian
+# content words disable this fallback instead of silently dropping a constraint.
+_RU_QUERY_FILLER = frozenset("""
+меня нам них чем чему чтобы можно нужно должен должна появится появятся появиться
+показывает покажет показаны выводится выводятся отображается отображаются виден видна
+могу можем правильно каким каким образом способ способом будет будут
+""".split())
+_RU_CYRILLIC = re.compile(r"[а-яё]")
+_RU_EN_ALIASES = tuple(
+    (re.compile(source), re.compile(target, re.IGNORECASE))
+    for source, target in (
+        (r"добав(?:ить|лять|ляется|ляют|ь|ление|ления)", r"\badd(?:s|ed|ing|ition)?\b|\badd_\w+"),
+        (r"удал(?:ить|ять|яется|яют|и|ение|ения)", r"\b(?:delet(?:e|es|ed|ing|ion)|remov(?:e|es|ed|ing|al))\b|\b(?:delete|remove)_\w+"),
+        (r"заметк(?:а|и|у|е|ой|ою|ам|ами|ах)?|заметок|примечани(?:е|я|й|ю|ем|ям|ями|ях)", r"\b(?:notes?|annotations?)\b|\b\w+_notes?\b"),
+        (r"исключени(?:е|я|й|ю|ем|ям|ями|ях)", r"\bexceptions?\b"),
+        (r"трассировк(?:а|и|у|е|ой)|трейсб[эе]к(?:а|у|е|ом)?", r"\btracebacks?\b|\bstack trace\b"),
+        (r"откры(?:ть|вать|вает|тие|тия)", r"\bopen(?:s|ed|ing)?\b|\bopen_\w+"),
+        (r"закры(?:ть|вать|вает|тие|тия)", r"\bclos(?:e|es|ed|ing|ure)\b|\bclose_\w+"),
+        (r"файл(?:а|ы|ов|у|е|ом|ам|ами|ах)?", r"\bfiles?\b"),
+        (r"чита(?:ть|ет|ют|ется)|прочита(?:ть|ет|ют)|чтени(?:е|я|ю)", r"\bread(?:s|ing)?\b|\bread_\w+"),
+        (r"записа(?:ть|но)|записыва(?:ть|ет|ют|ется)|запис(?:ь|и|ью)", r"\bwrit(?:e|es|ing|ten)\b|\bwrite_\w+"),
+        (r"ошиб(?:ка|ки|ку|ке|кой|ок|кам|ками|ках)", r"\berrors?\b"),
+    )
+)
+
+
+def _russian_search_aliases(query: set[str]) -> tuple[re.Pattern[str], ...]:
+    words = {word for word in query if _RU_CYRILLIC.search(word)} - _RU_QUERY_FILLER
+    if not words:
+        return ()
+    matches = set()
+    for word in words:
+        alias = next((target for source, target in _RU_EN_ALIASES if source.fullmatch(word)), None)
+        if alias is None:
+            return ()
+        matches.add(alias)
+    # One translated keyword is too weak, even if it appears many times.
+    return tuple(matches) if len(matches) >= 2 else ()
+
+
 def rank_passages(chunks: list[str], question: str) -> list[str]:
     # Bounded local ranking; uncommon terms outweigh general words. High-specificity
     # named identifiers must occur in the same span to avoid broad topical guesses.
@@ -316,9 +356,42 @@ def rank_passages(chunks: list[str], question: str) -> list[str]:
         key=lambda pair: (-len(pair[1]), -sum(1.0 / (1 + counts[w]) ** .5 for w in pair[1]), len(pair[0])),
     )
     minimum = min(len(query), max(2, (len(query) + 2) // 3))
+    russian_content = any(_RU_CYRILLIC.search(term) for term in query - _RU_QUERY_FILLER)
     selected: list[str] = []
     for part, hit in ranked:
+        if russian_content and not _RU_CYRILLIC.search(part):
+            continue
         if len(hit) < minimum or not required <= _terms(part):
+            continue
+        if any(part in previous for previous in selected):
+            continue
+        selected.append(part)
+        if len(selected) == 3:
+            break
+    if selected:
+        return selected
+
+    # The alias table does not encode negation or contrastive questions.
+    if re.search(r"\b(?:не|ни|нельзя|без|кроме)\b", question.casefold()):
+        return []
+    aliases = _russian_search_aliases(query)
+    if not aliases:
+        return []
+    # Generic language names are context, not evidence. Other Latin terms and
+    # named identifiers must still occur verbatim, along with every alias group.
+    latin = {term for term in query if not _RU_CYRILLIC.search(term)} - {"python"}
+    asks_traceback_position = bool(
+        re.search(r"\bгде\b", question.casefold())
+        and re.search(r"\b(?:traceback|трассировк\w*|трейсб[эе]к\w*)\b", question.casefold())
+    )
+    for part, _ in ranked:
+        if _RU_CYRILLIC.search(part) or not (required | latin) <= _terms(part):
+            continue
+        if asks_traceback_position and not re.search(
+            r"\b(?:after|before|above|below|at the (?:start|end))\b", part, re.IGNORECASE
+        ):
+            continue
+        if not all(alias.search(part) for alias in aliases):
             continue
         if any(part in previous for previous in selected):
             continue
